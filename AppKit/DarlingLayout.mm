@@ -32,19 +32,15 @@ class Layout {
         case NSLayoutAttributeLeading: attr = rtl ? NSLayoutAttributeRight : NSLayoutAttributeLeft; break;
         case NSLayoutAttributeTrailing: attr = rtl ? NSLayoutAttributeLeft : NSLayoutAttributeRight; break;
         }
-        // Auto Layout y values increase downwards in AppKit too, so an unflipped
-        // root's y is measured from its top edge.
-        bool flipped = [root isFlipped];
-        double top = NSMaxY([root bounds]);
         switch (attr) {
         case NSLayoutAttributeLeft: return kiwi::Term(g.x);
         case NSLayoutAttributeRight: return g.x + g.width;
-        case NSLayoutAttributeTop: return flipped ? kiwi::Expression(kiwi::Term(g.y)) : top - (g.y + g.height);
-        case NSLayoutAttributeBottom: return flipped ? g.y + g.height : top - g.y;
+        case NSLayoutAttributeTop: return [root isFlipped] ? kiwi::Expression(kiwi::Term(g.y)) : g.y + g.height;
+        case NSLayoutAttributeBottom: return [root isFlipped] ? g.y + g.height : kiwi::Expression(kiwi::Term(g.y));
         case NSLayoutAttributeWidth: return kiwi::Term(g.width);
         case NSLayoutAttributeHeight: return kiwi::Term(g.height);
         case NSLayoutAttributeCenterX: return g.x + g.width * 0.5;
-        case NSLayoutAttributeCenterY: return flipped ? g.y + g.height * 0.5 : top - (g.y + g.height * 0.5);
+        case NSLayoutAttributeCenterY: return g.y + g.height * 0.5;
         default:
             [NSException raise:NSInvalidArgumentException format:@"Unsupported layout attribute: %ld", (long)attr];
             return kiwi::Expression();
@@ -108,40 +104,11 @@ public:
             NSView *view = entry.first;
             Geometry &g = entry.second;
             NSRect frame = view == root ? [root bounds] : [view convertRect:[view bounds] toView:root];
-            if (view == root) {
+            add(g.width >= 0.0); add(g.height >= 0.0);
+            if (view == root || [view translatesAutoresizingMaskIntoConstraints]) {
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
                 add(g.width == frame.size.width); add(g.height == frame.size.height);
-            } else if ([view translatesAutoresizingMaskIntoConstraints]) {
-                NSUInteger mask = [view autoresizingMask];
-                auto p_found = geometry.find([view superview]);
-                // Full resizing mask covers container-filling views.
-                // TODO: handle partial autoresizing masks (e.g. single-axis flexible, margins)
-                if (p_found != geometry.end() && (mask & (NSViewWidthSizable | NSViewHeightSizable)) == (NSViewWidthSizable | NSViewHeightSizable)) {
-                    Geometry &p = p_found->second;
-                    NSRect curFrame = [view frame];
-                    NSView *parentView = [view superview];
-                    NSRect pBounds = [parentView bounds];
-                    CGFloat leftMargin = curFrame.origin.x - pBounds.origin.x;
-                    CGFloat rightMargin = (pBounds.origin.x + pBounds.size.width) - (curFrame.origin.x + curFrame.size.width);
-                    CGFloat bottomMargin, topMargin;
-                    if ([parentView isFlipped]) {
-                        topMargin = curFrame.origin.y - pBounds.origin.y;
-                        bottomMargin = (pBounds.origin.y + pBounds.size.height) - (curFrame.origin.y + curFrame.size.height);
-                    } else {
-                        bottomMargin = curFrame.origin.y - pBounds.origin.y;
-                        topMargin = (pBounds.origin.y + pBounds.size.height) - (curFrame.origin.y + curFrame.size.height);
-                    }
-
-                    add(g.x == p.x + leftMargin);
-                    add(g.y == p.y + bottomMargin);
-                    add(g.width == p.width - (leftMargin + rightMargin));
-                    add(g.height == p.height - (bottomMargin + topMargin));
-                } else {
-                    add(g.x == frame.origin.x); add(g.y == frame.origin.y);
-                    add(g.width == frame.size.width); add(g.height == frame.size.height);
-                }
             } else {
-                add(g.width >= 0.0); add(g.height >= 0.0);
                 intrinsic(view, g);
             }
         }
@@ -167,21 +134,11 @@ public:
         NSMutableArray *views = [NSMutableArray array];
         NSMutableArray *frames = [NSMutableArray array];
         for (NSView *view : traversal) {
-            if (view == root) continue;
-            if ([view translatesAutoresizingMaskIntoConstraints]) {
-                NSUInteger mask = [view autoresizingMask];
-                if ((mask & (NSViewWidthSizable | NSViewHeightSizable)) != (NSViewWidthSizable | NSViewHeightSizable))
-                    continue;
-            }
-            auto g_it = geometry.find(view);
-            if (g_it == geometry.end()) continue;
-            Geometry &g = g_it->second;
-            NSView *parent = [view superview];
-            if (!parent) continue;
-            auto p_it = geometry.find(parent);
-            if (p_it == geometry.end()) continue;
-            Geometry &p = p_it->second;
+            if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
+            Geometry &g = geometry.at(view);
             NSRect absolute = NSMakeRect(g.x.value(), g.y.value(), g.width.value(), g.height.value());
+            NSView *parent = [view superview];
+            Geometry &p = geometry.at(parent);
             NSRect relative = NSMakeRect(absolute.origin.x - p.x.value(), absolute.origin.y - p.y.value(), absolute.size.width, absolute.size.height);
             if ([parent isFlipped] != [root isFlipped])
                 relative.origin.y = p.height.value() - relative.origin.y - relative.size.height;
@@ -198,6 +155,6 @@ public:
 void DarlingLayoutSubtree(NSView *root) {
     try { Layout(root).run(); }
     catch (const std::exception &error) {
-        NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
+        [NSException raise:NSInternalInconsistencyException format:@"Constraint solver failed: %s", error.what()];
     }
 }
