@@ -317,6 +317,7 @@ set(AppKit_sources
 	NSColor.subproj/NSColor_CGColor.m
 	NSColor.subproj/NSColor_assetCatalog.m
 	NSColor.subproj/NSColor_dynamic.m
+	NSAssetCatalog.m
 
 	NSTableCornerView.m
 	NSTabView.m
