@@ -553,6 +553,12 @@ static NSTextView *s_targetTextView = nil;
     [self setNeedsDisplay: YES];
 }
 
+// Whether a text view holds a strong reference to its text storage. Here it does: -initWithFrame:, -initWithCoder: and
+// the container initializers all own and retain the storage and release it in -dealloc.
++ (BOOL) stronglyReferencesTextStorage {
+    return YES;
+}
+
 - (NSLayoutManager *) layoutManager {
     return [_textContainer layoutManager];
 }
