@@ -100,12 +100,14 @@ struct __CTFont {
     CGFontRef cgFont;
     CGFloat size;
     CFArrayRef cascade;
-    const void *client;
+    CFTypeRef client;
 };
 
 static void finalizeFont(CFTypeRef value) {
     struct __CTFont *font = (struct __CTFont *)value;
     CGFontRelease(font->cgFont);
+    if (font->client != NULL)
+        CFRelease(font->client);
     if (font->cascade != NULL)
         CFRelease(font->cascade);
 }
@@ -945,9 +947,11 @@ uint32_t CTGetCoreTextVersion(void)
     return 0x000C0000;
 }
 
-// A pointer that the font's class keeps in the font: the bridge class stores its own object here. The signatures are a
-// GUESS from the names (a font and one pointer); the pointer is kept as given, neither retained nor released.
-// Only fonts that keep their state themselves have room for it, and any other font stops here by name.
+// An object that the font's class keeps in the font: the bridge class stores its own object here. The font retains it,
+// as its owner may release its own reference at once (a stored object that is not retained dangles, and the cache's
+// code then crashes in the runtime on a stale pointer). The signatures (a font and one object) and the retain are a
+// GUESS from the names, found by observation of that crash, no Apple code read. Only fonts that hold their state
+// themselves (the bridged class) have room for it; any other font stops here by name.
 static struct __CTFont *clientFont(CTFontRef font, const char *name) {
     if (font == NULL || !isStateFont(font)) {
         fprintf(stderr, "CoreText: %s needs a font made by this CoreText as a bridged class\n", name);
@@ -963,7 +967,12 @@ void *CTFontGetClientObject(CTFontRef font)
 
 void CTFontSetClientObject(CTFontRef font, void *object)
 {
-    clientFont(font, "CTFontSetClientObject")->client = object;
+    struct __CTFont *state = clientFont(font, "CTFontSetClientObject");
+    if (object != NULL)
+        CFRetain(object);
+    if (state->client != NULL)
+        CFRelease(state->client);
+    state->client = object;
 }
 
 // Questions that the cache's NSCTFont asks of every font. None of this CoreText's fonts is marked as a system UI

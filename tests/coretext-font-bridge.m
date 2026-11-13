@@ -150,11 +150,19 @@ int main(int argc, char **argv)
         CFRelease(attributes);
         CFRelease(cascade);
 
-        int marker;
+        NSObject *client = [[NSObject alloc] init];
+        CFIndex before = CFGetRetainCount((CFTypeRef)client);
         expect(CTFontGetClientObject(font) == NULL, @"no client object at first");
-        CTFontSetClientObject(font, &marker);
-        expect(CTFontGetClientObject(font) == &marker, @"the client object is kept in the font");
+        CTFontSetClientObject(font, client);
+        expect(CTFontGetClientObject(font) == client, @"the client object is kept in the font");
+        expect(CFGetRetainCount((CFTypeRef)client) == before + 1, @"and retained by it");
         CTFontSetClientObject(font, NULL);
+        expect(CFGetRetainCount((CFTypeRef)client) == before, @"released when replaced");
+        CTFontRef holder = CTFontCreateWithName(CFSTR("DejaVu Sans"), 12, NULL);
+        CTFontSetClientObject(holder, client);
+        CFRelease(holder);
+        expect(CFGetRetainCount((CFTypeRef)client) == before, @"and when the font goes");
+        [client release];
 
         // Held through both retain families.
         NSArray *held = [NSArray arrayWithObject:(id)font];
