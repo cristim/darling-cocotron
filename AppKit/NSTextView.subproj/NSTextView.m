@@ -553,6 +553,12 @@ static NSTextView *s_targetTextView = nil;
     [self setNeedsDisplay: YES];
 }
 
+// Whether a text view holds a strong reference to its text storage. Here the storage is held by the layout manager's
+// owner chain, not by the view, so the answer is no.
++ (BOOL) stronglyReferencesTextStorage {
+    return NO;
+}
+
 - (NSLayoutManager *) layoutManager {
     return [_textContainer layoutManager];
 }
