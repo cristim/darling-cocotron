@@ -31,6 +31,9 @@ static Class registerBridge(void)
     return bridge;
 }
 
+// Not in the public headers: cache frameworks import it.
+extern CTFontDescriptorRef CTFontDescriptorCreateForUIType(CTFontUIFontType uiType, CGFloat size, CFStringRef language);
+
 static CTFontDescriptorRef makeDescriptor(void)
 {
     const void *keys[] = {kCTFontNameAttribute, kCTFontSizeAttribute};
@@ -69,6 +72,14 @@ static void checkAttributes(CTFontDescriptorRef descriptor)
     expect(matches != NULL && CFArrayGetCount(matches) == 1 && CFEqual(CFArrayGetValueAtIndex(matches, 0), descriptor),
            @"matching with options returns the descriptor");
     CFRelease(matches);
+
+    CTFontDescriptorRef menu = CTFontDescriptorCreateForUIType(kCTFontUIFontMenuItem, 13, NULL);
+    expect(menu != NULL && CFGetTypeID(menu) == CTFontDescriptorGetTypeID(), @"a UI type has a descriptor");
+    CFTypeRef menuSize = CTFontDescriptorCopyAttribute(menu, kCTFontSizeAttribute);
+    double points = 0;
+    expect(menuSize != NULL && CFNumberGetValue(menuSize, kCFNumberDoubleType, &points) && points == 13, @"UI type size");
+    CFRelease(menuSize);
+    CFRelease(menu);
 }
 
 int main(int argc, char **argv)

@@ -12,6 +12,8 @@ CFDictionaryRef KTCoreTextObjectDictionary(CFTypeRef object);
 // descriptor goes through this. A descriptor made by another CoreText cannot be read here: it reads as having no
 // attributes, and its class is reported once.
 CFDictionaryRef KTCoreTextDescriptorAttributes(CTFontDescriptorRef descriptor);
+// Not in the public headers: cache frameworks import it.
+CTFontDescriptorRef CTFontDescriptorCreateForUIType(CTFontUIFontType uiType, CGFloat size, CFStringRef language);
 // True for anything that can stand for a descriptor in a cascade list or collection.
 bool KTCoreTextIsDescriptor(CFTypeRef object);
 

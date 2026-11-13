@@ -13,6 +13,7 @@
 #include <pthread.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 
 const CFStringRef kCTFontURLAttribute = CFSTR("NSCTFontFileURLAttribute");
 const CFStringRef kCTFontNameAttribute = CFSTR("NSFontNameAttribute");
@@ -277,4 +278,22 @@ CTFontDescriptorRef CTFontDescriptorCreateCopyWithVariation(CTFontDescriptorRef 
     CTFontDescriptorRef result = CTFontDescriptorCreateCopyWithAttributes(descriptor, (CFDictionaryRef)changes);
     [variations release];
     return result;
+}
+
+// The descriptor of the UI font of a type: the font CTFontCreateUIFontForLanguage makes for it, described by its
+// PostScript name and size. That function knows only the menu types, so any other type stops here by name, with the
+// type, rather than returning a descriptor for a font nobody chose.
+CTFontDescriptorRef CTFontDescriptorCreateForUIType(CTFontUIFontType uiType, CGFloat size, CFStringRef language)
+{
+    CTFontRef font = CTFontCreateUIFontForLanguage(uiType, size, language);
+    if (font == NULL) {
+        fprintf(stderr, "CoreText: CTFontDescriptorCreateForUIType has no font for UI font type %d\n", (int)uiType);
+        abort();
+    }
+    CFStringRef name = CTFontCopyPostScriptName(font);
+    CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithNameAndSize(name, CTFontGetSize(font));
+    if (name != NULL)
+        CFRelease(name);
+    CFRelease(font);
+    return descriptor;
 }
