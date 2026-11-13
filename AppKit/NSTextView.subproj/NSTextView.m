@@ -2991,6 +2991,25 @@ static NSTextView *s_targetTextView = nil;
         [self setFrameSize: size];
 }
 
+// Sets the frame size to desiredSize, constrained by the view's minimum and maximum size on each axis that can resize;
+// an axis that cannot resize keeps its current length. A maximum of 0 on an axis means no maximum there, as for the
+// text system's default (NSText documents the limits as the sizes the view may grow and shrink to).
+- (void) setConstrainedFrameSize: (NSSize) desiredSize {
+    NSSize size = [self frame].size;
+
+    if ([self isHorizontallyResizable]) {
+        size.width = MAX(desiredSize.width, _minSize.width);
+        if (_maxSize.width > 0)
+            size.width = MIN(size.width, _maxSize.width);
+    }
+    if ([self isVerticallyResizable]) {
+        size.height = MAX(desiredSize.height, _minSize.height);
+        if (_maxSize.height > 0)
+            size.height = MIN(size.height, _maxSize.height);
+    }
+    [self setFrameSize: size];
+}
+
 - (void) scrollRangeToVisible: (NSRange) range {
     NSRect rect = [self _viewRectForCharacterRange: range];
 
