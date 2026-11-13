@@ -349,6 +349,20 @@ NSString *const NSTextDidChangeNotification = @"NSTextDidChangeNotification";
             return NO;
     }
 
+    // A wrapper writes itself, onto a destination that is not created first (creating it made the write fail on
+    // Apple's Foundation): -[NSFileWrapper writeToURL:options:originalContentsURL:error:]. Always atomically: a
+    // non-atomic write over an existing directory removes it first and, when the write then fails, leaves nothing
+    // (a Stickies note was lost that way), where an atomic one keeps the old item until the new one is in place.
+    // Darling's own Foundation has only the deprecated writeToFile:atomically:updateFilenames:.
+    if (rtfd != nil) {
+        if ([rtfd respondsToSelector: @selector(writeToURL:options:originalContentsURL:error:)])
+            return [rtfd writeToURL: [NSURL fileURLWithPath: path]
+                            options: NSFileWrapperWritingAtomic
+                originalContentsURL: nil
+                              error: NULL];
+        return [rtfd writeToFile: path atomically: atomically updateFilenames: NO];
+    }
+
     NSFileManager *fileManager = [NSFileManager defaultManager];
     BOOL isDirectory = NO;
     if ([fileManager fileExistsAtPath: path isDirectory: &isDirectory] && !isDirectory &&
@@ -356,9 +370,7 @@ NSString *const NSTextDidChangeNotification = @"NSTextDidChangeNotification";
         return NO;
     if (![fileManager createDirectoryAtPath: path withIntermediateDirectories: YES attributes: nil error: NULL])
         return NO;
-    if (rtfd == nil)
-        return [data writeToFile: [path stringByAppendingPathComponent: @"TXT.rtf"] atomically: atomically];
-    return [rtfd writeToFile: path atomically: atomically updateFilenames: NO];
+    return [data writeToFile: [path stringByAppendingPathComponent: @"TXT.rtf"] atomically: atomically];
 }
 
 @end
