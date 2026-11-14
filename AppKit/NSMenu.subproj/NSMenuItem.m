@@ -185,6 +185,8 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
     copy->_actionImage = [_actionImage retain];
     copy->_toolTip = [_toolTip copyWithZone: zone];
     copy->_view = [_view retain];
+    // NSCopyObject copied the owner pointer without retaining it: a copy belongs to no menu.
+    copy->_menu = nil;
     return copy;
 }
 
@@ -334,6 +336,7 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
     title = [title copy];
     [_title release];
     _title = title;
+    [_menu itemChanged: self];
 }
 
 - (void) setAttributedTitle: (NSAttributedString *) title {
@@ -370,13 +373,17 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
 }
 
 - (void) setState: (NSControlStateValue) state {
+    BOOL changed = _state != state;
     _state = state;
+    if (changed)
+        [_menu itemChanged: self];
 }
 
 - (void) setKeyEquivalent: (NSString *) keyEquivalent {
     keyEquivalent = [keyEquivalent copy];
     [_keyEquivalent release];
     _keyEquivalent = keyEquivalent;
+    [_menu itemChanged: self];
 }
 
 - (void) setKeyEquivalentModifierMask: (unsigned) mask {
@@ -387,6 +394,7 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
     image = [image retain];
     [_image release];
     _image = image;
+    [_menu itemChanged: self];
 }
 
 - (void) setOnStateImage: (NSImage *) image {
@@ -417,11 +425,17 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
 }
 
 - (void) setEnabled: (BOOL) flag {
+    BOOL changed = _enabled != flag;
     _enabled = flag;
+    if (changed)
+        [_menu itemChanged: self];
 }
 
 - (void) setHidden: (BOOL) flag {
+    BOOL changed = _hidden != flag;
     _hidden = flag;
+    if (changed)
+        [_menu itemChanged: self];
 }
 
 + (NSDictionary *) keyNames {
