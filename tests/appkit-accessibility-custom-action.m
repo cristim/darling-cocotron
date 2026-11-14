@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 
 #define EXPECT(cond, msg) do { if (!(cond)) { printf("FAIL: %s\n", msg); return 1; } } while (0)
@@ -15,6 +16,12 @@ static int gHandlerSaw;
     return YES;
 }
 @end
+
+// The handler pointer as stored, read from the ivar: the getter retains and autoreleases it, which crashes on a dead stack block
+// (a crash is not a failed check).
+static void *storedHandler(id action) {
+    return (void *) object_getIvar(action, class_getInstanceVariable([action class], "_handler"));
+}
 
 // The literal captures a local, so it is a stack block that dies when this function returns: the action has to copy it.
 __attribute__((noinline)) static void installStackHandler(id action, int token, void **stackAddress) {
@@ -60,14 +67,14 @@ int main(void) {
 
     void *stackAddress = NULL;
     installStackHandler(nilHandler, 41, &stackAddress);
-    EXPECT(stackAddress != NULL && (void *) nilHandler.handler != stackAddress,
+    EXPECT(stackAddress != NULL && storedHandler(nilHandler) != stackAddress,
            "the action holds a heap copy of the handler, not the caller's stack block");
     gHandlerSaw = 0;
     EXPECT(nilHandler.handler() == YES && gHandlerSaw == 41, "the copied handler still has the value it captured after the installing function returned");
 
     void *initAddress = NULL;
     NSAccessibilityCustomAction *byStack = makeStackAction(cls, 17, &initAddress);
-    EXPECT(initAddress != NULL && (void *) byStack.handler != initAddress,
+    EXPECT(initAddress != NULL && storedHandler(byStack) != initAddress,
            "the initialiser holds a heap copy of the handler, not the caller's stack block");
     gHandlerSaw = 0;
     EXPECT(byStack.handler() == YES && gHandlerSaw == 17, "the handler given to the initialiser still works after the calling function returned");
@@ -75,9 +82,9 @@ int main(void) {
     Performer *performer = [[Performer alloc] init];
     NSUInteger before = [performer retainCount];
     NSAccessibilityCustomAction *byTarget = [[[cls alloc] initWithName: @"Perform" target: performer selector: @selector(perform)] autorelease];
+    EXPECT([performer retainCount] == before, "the target is not retained (the documentation calls it weak)");
     EXPECT([byTarget.name isEqual: @"Perform"] && byTarget.target == performer && byTarget.selector == @selector(perform),
            "the target form keeps the name, target and selector");
-    EXPECT([performer retainCount] == before, "the target is not retained (the documentation calls it weak)");
     EXPECT(byTarget.handler == nil, "GUESS: the target form leaves the handler nil");
 
     Performer *dying = [[Performer alloc] init];
