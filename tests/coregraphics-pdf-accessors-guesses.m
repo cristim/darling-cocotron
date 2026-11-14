@@ -86,6 +86,22 @@ static int aborts(CopyDataFn copyData, CGPDFStreamRef stream) {
     return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && strstr(message, "CGPDFStreamCopyData") != NULL;
 }
 
+static int childCopy(CopyDataFn copyData, CGPDFStreamRef stream, const unsigned char *expected, size_t length, int expectedFormat) {
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+        int format = -1;
+        CFDataRef data = copyData(stream, &format);
+        if (data == NULL) _exit(1);
+        if ((size_t) CFDataGetLength(data) != length || memcmp(CFDataGetBytePtr(data), expected, length) != 0) _exit(2);
+        _exit(format == expectedFormat ? 0 : 3);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 100 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     GetDictFn getDict = (GetDictFn) dlsym(RTLD_DEFAULT, "CGPDFDictionaryGetDictionary");
@@ -149,16 +165,10 @@ int main(void) {
 
     CGPDFStreamRef dct = NULL, jpx = NULL, chain = NULL;
     if (!getStream(dict, "Dct", &dct) || !getStream(dict, "Jpx", &jpx) || !getStream(dict, "Chain", &chain)) { printf("FAIL: setup (image streams)\n"); return 1; }
-    format = -1;
-    data = copyData(dct, &format);
-    EXPECT_GUESS(data != NULL && CFDataGetLength(data) == (CFIndex) sizeof fakeJPEG && memcmp(CFDataGetBytePtr(data), fakeJPEG, sizeof fakeJPEG) == 0, "a DCT stream is returned still encoded");
-    EXPECT_DOC(format == 1, "the format of a DCT stream is JPEG encoded (1)");
-    if (data) CFRelease(data);
-    format = -1;
-    data = copyData(jpx, &format);
-    EXPECT_GUESS(data != NULL && CFDataGetLength(data) == (CFIndex) sizeof fakeJPX && memcmp(CFDataGetBytePtr(data), fakeJPX, sizeof fakeJPX) == 0, "a JPX stream is returned still encoded");
-    EXPECT_DOC(format == 2, "the format of a JPX stream is JPEG 2000 (2)");
-    if (data) CFRelease(data);
+    // The image streams are read in a child: a copy that decodes the image instead of returning it encoded can crash,
+    // and a crash must read as a failed expectation. Exit codes: 0 right, 1 no data, 2 wrong bytes, 3 wrong format.
+    EXPECT_GUESS(childCopy(copyData, dct, fakeJPEG, sizeof fakeJPEG, 1) == 0, "a DCT stream is returned still encoded (the same bytes) with the JPEG encoded format (1)");
+    EXPECT_GUESS(childCopy(copyData, jpx, fakeJPX, sizeof fakeJPX, 2) == 0, "a JPX stream is returned still encoded (the same bytes) with the JPEG 2000 format (2)");
     EXPECT_GUESS(aborts(copyData, chain), "a filter chain ending in an image filter after other filters aborts naming CGPDFStreamCopyData");
 
     CGPDFDocumentRelease(document);
