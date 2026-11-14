@@ -117,6 +117,7 @@ set(CoreGraphics_sources
 	CGSUnimplemented.c
 	CGSSpaceSPI.c
 	CGBitmapContextSPI.c
+	CGPrivateFailLoud.c
 	CGEvent.m
 	CGEventSource.m
 	CGEventTap.m

@@ -37,6 +37,7 @@ set(CoreText_sources
 	stubs.c
 	CTUnimplemented.c
 	CTFontNameSPI.c
+	CTFontSampleLettersSPI.c
 )
 
 set_source_files_properties(${CoreText_sources} LANGUAGE C)
