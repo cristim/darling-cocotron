@@ -162,3 +162,19 @@ bool CGImageIsMask(CGImageRef self) {
 CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef self) {
     return O2ImageGetAlphaInfo((O2ImageRef)self);
 }
+
+// Private. GUESS (not in the public documentation, not observed): the prototype is bool(CGImageRef), and an image
+// has alpha when its alpha info stores an alpha channel: any kind except None and the two that skip the alpha
+// component. A NULL image has none.
+bool CGImageHasAlpha(CGImageRef self) {
+    if (self == NULL)
+        return false;
+    switch (CGImageGetAlphaInfo(self)) {
+    case kCGImageAlphaNone:
+    case kCGImageAlphaNoneSkipLast:
+    case kCGImageAlphaNoneSkipFirst:
+        return false;
+    default:
+        return true;
+    }
+}

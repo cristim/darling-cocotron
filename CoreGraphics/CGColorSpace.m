@@ -18,6 +18,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CGColorSpace.h>
+#include <stdio.h>
+#include <stdlib.h>
 #import <Onyx2D/O2ColorSpace.h>
 
 const CFStringRef kCGColorSpaceDisplayP3 = CFSTR("kCGColorSpaceDisplayP3");
@@ -95,6 +97,50 @@ CGColorSpaceRef CGColorSpaceCreateLab(const CGFloat *whitePoint, const CGFloat *
 
 CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef self) {
     return (CGColorSpaceModel)O2ColorSpaceGetModel((O2ColorSpaceRef)self);
+}
+
+// Private; WebKit's CoreGraphicsSPI.h declares bool CGColorSpaceEqualToColorSpace(CGColorSpaceRef, CGColorSpaceRef).
+// GUESS (not in the public documentation, not observed): two spaces are equal when they are the same object, or
+// when both are plain Onyx2D spaces (a device space or a named one) of the same model with the same name or both
+// without a name. Spaces of any other class (indexed, DeviceN) carry parameters Onyx2D cannot compare, so two
+// different objects of those are reported as not equal rather than guessed equal. Two NULLs are equal, a NULL
+// and a space are not.
+bool CGColorSpaceEqualToColorSpace(CGColorSpaceRef first, CGColorSpaceRef second) {
+    if (first == second)
+        return true;
+    if (first == NULL || second == NULL)
+        return false;
+    O2ColorSpaceRef a = (O2ColorSpaceRef)first, b = (O2ColorSpaceRef)second;
+    if ([a class] != [O2ColorSpace class] || [b class] != [O2ColorSpace class])
+        return false;
+    if (O2ColorSpaceGetModel(a) != O2ColorSpaceGetModel(b))
+        return false;
+    CFStringRef nameA = O2ColorSpaceGetName(a), nameB = O2ColorSpaceGetName(b);
+    if (nameA == NULL || nameB == NULL)
+        return nameA == nameB;
+    return CFEqual(nameA, nameB);
+}
+
+// Private. GUESS (not in the public documentation, not observed): the prototype is
+// CGColorSpaceModel(CGColorSpaceRef) and, for a space whose colors are process colors (gray, RGB, CMYK, Lab), the
+// process color model is the model of the space. For an indexed, DeviceN or pattern space the answer would be the
+// model of an underlying space this call cannot know, so it aborts with a message that names the function.
+// NULL answers kCGColorSpaceModelUnknown.
+CGColorSpaceModel CGColorSpaceGetProcessColorModel(CGColorSpaceRef space) {
+    if (space == NULL)
+        return kCGColorSpaceModelUnknown;
+    CGColorSpaceModel model = CGColorSpaceGetModel(space);
+    switch (model) {
+    case kCGColorSpaceModelMonochrome:
+    case kCGColorSpaceModelRGB:
+    case kCGColorSpaceModelCMYK:
+    case kCGColorSpaceModelLab:
+        return model;
+    default:
+        fprintf(stderr, "CoreGraphics: CGColorSpaceGetProcessColorModel is not implemented for an indexed, DeviceN or "
+                        "pattern color space\n");
+        abort();
+    }
 }
 
 size_t CGColorSpaceGetNumberOfComponents(CGColorSpaceRef self) {

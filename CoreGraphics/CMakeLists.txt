@@ -121,6 +121,7 @@ set(CoreGraphics_sources
 	CGBitmapAlignment.c
 	CGContextCompositeOperation.m
 	CGFloatIsValid.c
+	CGSWindowServerGuesses.c
 	CGEvent.m
 	CGEventSource.m
 	CGEventTap.m

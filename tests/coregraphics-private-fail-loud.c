@@ -43,7 +43,7 @@ static int check(const char *name) {
 
 int main(void) {
     static const char *names[] = {
-        "CGBitmapGetAlignedBytesPerRow", "CGBitmapContextCreateWithDictionary", "CGSCopySpaces",
+        "CGBitmapGetAlignedBytesPerRow", "CGBitmapContextCreateWithDictionary",
         "CGSDisableUpdateToken",
         "CGSReenableUpdateToken", "CGFontGetParserFont",
     };
