@@ -68,16 +68,10 @@ CGContextRef CGPDFContextCreate(CGDataConsumerRef consumer,
 }
 
 // GUESS (not in the public documentation): the context writes to the file the URL names, which is created (or
-// truncated) at once; a URL that is not a file URL, or a file that cannot be created, gives NULL. A NULL media box
-// means 612 x 792, as the documentation says.
+// truncated) at once; a file that cannot be created gives NULL (documented). A URL that is not a file URL is refused by
+// the data consumer (O2DataConsumerCreateWithURL), so it also gives NULL. A NULL media box means 612 x 792.
 CGContextRef CGPDFContextCreateWithURL(CFURLRef url, const CGRect *mediaBox, CFDictionaryRef auxiliaryInfo) {
     if (url == NULL)
-        return NULL;
-    CFStringRef scheme = CFURLCopyScheme(url);
-    bool isFile = scheme != NULL && CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
-    if (scheme != NULL)
-        CFRelease(scheme);
-    if (!isFile)
         return NULL;
     CGDataConsumerRef consumer = CGDataConsumerCreateWithURL(url);
     if (consumer == NULL)
@@ -87,8 +81,11 @@ CGContextRef CGPDFContextCreateWithURL(CFURLRef url, const CGRect *mediaBox, CFD
     return context;
 }
 
+// One rule for a call whose effect the PDF writer cannot produce: abort naming the function when a VISIBLE or
+// interactive effect would be lost (CGPDFContextSetURLForRect, a link a reader clicks); write one note to stderr when only
+// accessibility metadata is lost (the tag calls below: the PDF is still valid and reads the same).
 // GUESS (not in the public documentation): tagged PDF structure is accessibility metadata. The PDF writer has no
-// structure tree, so the tags are accepted and the PDF stays untagged; the first call says so on stderr.
+// structure tree, so the tags are accepted and the PDF stays untagged; the first call says so on stderr (rule above).
 static void noteTagsDropped(const char *name) {
     static int reported;
     if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
@@ -104,9 +101,8 @@ void CGPDFContextEndTag(CGContextRef context) {
     noteTagsDropped("CGPDFContextEndTag");
 }
 
-// A link annotation is content the reader of the PDF clicks, and the PDF writer has no annotation support: a
-// silent no-op would drop it, so the call aborts naming itself (the prototype is documented; the effect is not
-// implemented).
+// A link is interactive content the reader of the PDF clicks and the PDF writer has no link annotations: by the rule
+// above the call aborts naming itself (the prototype is documented; the effect is not implemented).
 void CGPDFContextSetURLForRect(CGContextRef context, CFURLRef url, CGRect rect) {
     fprintf(stderr, "CoreGraphics: CGPDFContextSetURLForRect is not implemented (the PDF writer has no link annotations)\n");
     abort();
