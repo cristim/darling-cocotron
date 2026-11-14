@@ -17,16 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// From Apple's documentation: the default style is split; a split button shows a menu control that someone must click to
+// show the menu; a unified button hides that control and shows its menu in response to a long press; clicking the title or
+// image performs the default action; the button does not use a cell and takes no contextual menu.
 // GUESS (not in the public documentation, not observed on a Mac), all of it:
 //  - the raw values of NSComboButtonStyle (split 0, unified 1);
-//  - the defaults: style unified, imageScaling NSImageScaleProportionallyDown, title @"";
+//  - the other defaults: imageScaling NSImageScaleProportionallyDown, title @"", enabled;
+//  - the menu control of a split button is the trailing 20 pt; a long press is a mouse-down held for 0.5 s without a
+//    mouse-up (the duration is not documented), after which the menu pops up and no action is sent;
 //  - a nil menu is replaced by an empty one (the documentation declares the menu non-optional);
-//  - a click in a unified button sends the action when one is set and pops the menu otherwise; in a split button a
-//    click on the trailing menu indicator pops the menu and a click anywhere else sends the action;
 //  - -performClick: sends the action when one is set and does nothing otherwise (as NSControl's does: a menu cannot
 //    be popped up without an event); a disabled button ignores clicks (the enabled state is kept here because the
 //    button has no cell, which is where NSControl keeps it).
-// Drawing is a plain rounded bezel with the image, the title and a chevron; it is not Apple's artwork.
+// Drawing is a plain rounded bezel with the image and the title, plus a chevron and divider in split style; it is not
+// Apple's artwork.
 
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSBezierPath.h>
@@ -40,6 +44,7 @@
 #import <AppKit/NSStringDrawing.h>
 
 static const CGFloat kIndicatorWidth = 20;
+static const NSTimeInterval kLongPressSeconds = 0.5;
 
 @implementation NSComboButton {
     NSString *_title;
@@ -57,7 +62,7 @@ static const CGFloat kIndicatorWidth = 20;
     if ((self = [super initWithFrame: frame])) {
         _title = @"";
         _imageScaling = NSImageScaleProportionallyDown;
-        _style = NSComboButtonStyleUnified;
+        _style = NSComboButtonStyleSplit;
         _enabled = YES;
         [super setMenu: [[[NSMenu alloc] initWithTitle: @""] autorelease]];
     }
@@ -159,13 +164,26 @@ static const CGFloat kIndicatorWidth = 20;
     if (!_enabled) {
         return;
     }
-    NSPoint point = [self convertPoint: [event locationInWindow] fromView: nil];
-    BOOL onIndicator = _style == NSComboButtonStyleSplit && point.x >= NSMaxX([self bounds]) - kIndicatorWidth;
-    if (onIndicator || [self action] == NULL) {
+    [self clickAtPoint: [self convertPoint: [event locationInWindow] fromView: nil] event: event];
+}
+
+// Routes one click at a point in the button's coordinates; the test drives it with and without a window.
+- (void) clickAtPoint: (NSPoint) point event: (NSEvent *) event {
+    if (_style == NSComboButtonStyleSplit && point.x >= NSMaxX([self bounds]) - kIndicatorWidth) {
         [NSMenu popUpContextMenu: [self menu] withEvent: event forView: self];
-    } else {
-        [self performClick: self];
+        return;
     }
+    if (_style == NSComboButtonStyleUnified) {
+        NSEvent *up = [NSApp nextEventMatchingMask: NSLeftMouseUpMask
+                                         untilDate: [NSDate dateWithTimeIntervalSinceNow: kLongPressSeconds]
+                                            inMode: NSEventTrackingRunLoopMode
+                                           dequeue: YES];
+        if (up == nil) {
+            [NSMenu popUpContextMenu: [self menu] withEvent: event forView: self];
+            return;
+        }
+    }
+    [self performClick: self];
 }
 
 - (void) drawRect: (NSRect) rect {
@@ -177,7 +195,9 @@ static const CGFloat kIndicatorWidth = 20;
     [bezel stroke];
 
     NSRect content = NSInsetRect(bounds, 6, 2);
-    content.size.width -= kIndicatorWidth;
+    if (_style == NSComboButtonStyleSplit) {
+        content.size.width -= kIndicatorWidth;
+    }
     if (_image) {
         NSSize size = [_image size];
         NSRect imageRect = NSMakeRect(content.origin.x, NSMidY(content) - size.height / 2, size.width, size.height);
@@ -196,14 +216,14 @@ static const CGFloat kIndicatorWidth = 20;
     [_title drawInRect: NSMakeRect(content.origin.x, NSMidY(content) - textSize.height / 2, content.size.width, textSize.height)
         withAttributes: attributes];
 
-    NSRect indicator = NSMakeRect(NSMaxX(bounds) - kIndicatorWidth, bounds.origin.y, kIndicatorWidth, bounds.size.height);
-    NSBezierPath *chevron = [NSBezierPath bezierPath];
-    [chevron moveToPoint: NSMakePoint(NSMidX(indicator) - 3, NSMidY(indicator) - 1.5)];
-    [chevron lineToPoint: NSMakePoint(NSMidX(indicator), NSMidY(indicator) + 1.5)];
-    [chevron lineToPoint: NSMakePoint(NSMidX(indicator) + 3, NSMidY(indicator) - 1.5)];
-    [textColor setStroke];
-    [chevron stroke];
     if (_style == NSComboButtonStyleSplit) {
+        NSRect indicator = NSMakeRect(NSMaxX(bounds) - kIndicatorWidth, bounds.origin.y, kIndicatorWidth, bounds.size.height);
+        NSBezierPath *chevron = [NSBezierPath bezierPath];
+        [chevron moveToPoint: NSMakePoint(NSMidX(indicator) - 3, NSMidY(indicator) - 1.5)];
+        [chevron lineToPoint: NSMakePoint(NSMidX(indicator), NSMidY(indicator) + 1.5)];
+        [chevron lineToPoint: NSMakePoint(NSMidX(indicator) + 3, NSMidY(indicator) - 1.5)];
+        [textColor setStroke];
+        [chevron stroke];
         [[NSColor separatorColor] setStroke];
         [NSBezierPath strokeLineFromPoint: NSMakePoint(indicator.origin.x, indicator.origin.y + 3)
                                   toPoint: NSMakePoint(indicator.origin.x, NSMaxY(indicator) - 3)];

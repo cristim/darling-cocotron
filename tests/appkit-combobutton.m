@@ -14,6 +14,18 @@
 - (void) click: (id) sender { self.clicks++; }
 @end
 
+// A menu delegate: -[NSMenu popUpContextMenu:...] calls -update first, so an empty menu counts pop-ups without a window.
+@interface MenuProbe : NSObject <NSMenuDelegate>
+@property NSInteger updates;
+@end
+@implementation MenuProbe
+- (void) menuNeedsUpdate: (NSMenu *) menu { self.updates++; }
+@end
+
+@interface NSComboButton (TestHook)
+- (void) clickAtPoint: (NSPoint) point event: (NSEvent *) event;
+@end
+
 static unsigned char alphaAt(NSBitmapImageRep *rep, int x, int y) {
     return [rep bitmapData][y * [rep bytesPerRow] + x * 4 + 3];
 }
@@ -41,8 +53,8 @@ int main(void) {
     NSComboButton *button = [combo comboButtonWithTitle: @"Send" menu: menu target: target action: @selector(click:)];
     EXPECT([button.title isEqual: @"Send"] && button.menu == menu && button.target == target &&
            button.action == @selector(click:) && button.image == nil, "factory: title, menu, target, action");
-    EXPECT(button.style == NSComboButtonStyleUnified && button.imageScaling == NSImageScaleProportionallyDown,
-           "GUESS: defaults are the unified style and proportional-down image scaling");
+    EXPECT(button.style == NSComboButtonStyleSplit, "the default style is split (documented)");
+    EXPECT(button.imageScaling == NSImageScaleProportionallyDown, "GUESS: the default image scaling is proportional-down");
     EXPECT(NSComboButtonStyleSplit == 0 && NSComboButtonStyleUnified == 1, "GUESS: style raw values split 0, unified 1");
     NSComboButton *withImage = [combo comboButtonWithImage: image menu: menu target: nil action: NULL];
     EXPECT(withImage.image == image && [withImage.title isEqual: @""], "image factory: image set, title empty");
@@ -58,10 +70,25 @@ int main(void) {
     [button setEnabled: YES];
     EXPECT([withImage action] == NULL, "no action set");
     [withImage performClick: nil];
-    button.style = NSComboButtonStyleSplit;
     button.title = nil;
-    EXPECT(button.style == NSComboButtonStyleSplit && [button.title isEqual: @""],
-           "GUESS: the style is stored; a nil title becomes empty");
+    EXPECT([button.title isEqual: @""], "GUESS: a nil title becomes empty");
+
+    MenuProbe *probe = [[MenuProbe new] autorelease];
+    menu.delegate = probe;
+    [button clickAtPoint: NSMakePoint(10, 12) event: nil];
+    EXPECT(target.clicks == 2 && probe.updates == 0, "split: a click on the title or image sends the action and does not pop the menu");
+    [button clickAtPoint: NSMakePoint(75, 12) event: nil];
+    EXPECT(target.clicks == 2 && probe.updates == 1, "GUESS: split: a click on the trailing menu control pops the menu and sends no action");
+    button.style = NSComboButtonStyleUnified;
+    EXPECT(button.style == NSComboButtonStyleUnified, "the style is stored");
+    NSEvent *up = [NSEvent mouseEventWithType: NSLeftMouseUp location: NSMakePoint(75, 12) modifierFlags: 0 timestamp: 0
+                                 windowNumber: 0 context: nil eventNumber: 1 clickCount: 1 pressure: 0];
+    [NSApp postEvent: up atStart: YES];
+    [button clickAtPoint: NSMakePoint(75, 12) event: nil];
+    EXPECT(target.clicks == 3 && probe.updates == 1, "unified: a click released at once sends the action; there is no menu control to click");
+    [button clickAtPoint: NSMakePoint(10, 12) event: nil];
+    EXPECT(target.clicks == 3 && probe.updates == 2, "GUESS: unified: a press held without release for 0.5 s pops the menu and sends no action");
+    button.style = NSComboButtonStyleSplit;
     NSBitmapImageRep *rep = drawn(button);
     EXPECT(alphaAt(rep, 3, 12) != 0,
            "GUESS: the button draws a bezel (not Apple's artwork)");
