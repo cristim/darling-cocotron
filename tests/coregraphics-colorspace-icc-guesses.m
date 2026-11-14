@@ -3,6 +3,9 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 // CGColorSpaceCreateWithICCData, CGColorSpaceCreateICCBased, CGColorSpaceCopyICCData, CGColorSpaceCreateIndexed,
 // CGColorSpaceCopyPropertyList and CGColorSpaceCreateWithPropertyList. The call contracts the documentation states
@@ -36,6 +39,8 @@ static CFDataRef profile(const char *colorSpace, const char *signature, size_t l
     free(bytes);
     return data;
 }
+
+static const unsigned char *table_bytes(void) { static const unsigned char t[3] = { 1, 2, 3 }; return t; }
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -156,6 +161,45 @@ int main(void) {
     NSDictionary *shortTable = @{ @"kCGIndexedBaseColorSpaceKey": (id) kCGColorSpaceSRGB, @"kCGLastIndexKey": @2,
                                   @"kCGIndexedColorTableKey": [NSData dataWithBytes:table length:8] };
     EXPECT_GUESS(withPlist(shortTable) == NULL, "an indexed dictionary whose table is too short gives NULL");
+
+    // lastIndex 255: the last index must survive the property list (it does not fit a signed byte).
+    {
+        unsigned char big[256 * 3];
+        for (int k = 0; k < 256 * 3; k++) big[k] = (unsigned char) (k * 5);
+        CGColorSpaceRef full = indexed(srgb, 255, big);
+        CFTypeRef bigPlist = full ? copyPlist(full) : NULL;
+        CGColorSpaceRef again = bigPlist ? withPlist(bigPlist) : NULL;
+        EXPECT_GUESS(again != NULL && CGColorSpaceGetModel(again) == kCGColorSpaceModelIndexed, "an indexed space with lastIndex 255 survives a property list round trip");
+        CFTypeRef plist2 = again ? copyPlist(again) : NULL;
+        CFNumberRef n = plist2 && CFGetTypeID(plist2) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(plist2, CFSTR("kCGLastIndexKey")) : NULL;
+        SInt32 last = -1;
+        EXPECT_GUESS(n != NULL && CFNumberGetValue(n, kCFNumberSInt32Type, &last) && last == 255, "the property list of the rebuilt space still holds last index 255");
+        CFDataRef t = plist2 && CFGetTypeID(plist2) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(plist2, CFSTR("kCGIndexedColorTableKey")) : NULL;
+        EXPECT_GUESS(t != NULL && CFDataGetLength(t) == 256 * 3 && memcmp(CFDataGetBytePtr(t), big, 256 * 3) == 0, "the rebuilt space keeps all 256 entries");
+    }
+
+    // A deeply nested dictionary (it may come from another process) must give NULL, not overflow the stack. Built and
+    // read in a child; the nest is not released (releasing it would recurse as deep).
+    {
+        fflush(stdout);
+        pid_t child = fork();
+        if (child == 0) {
+            setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+            alarm(60);
+            CFDataRef table = CFDataCreate(NULL, table_bytes(), 3);
+            CFNumberRef zero = CFNumberCreate(NULL, kCFNumberSInt32Type, &(SInt32){ 0 });
+            CFTypeRef nested = CFRetain(kCGColorSpaceSRGB);
+            const void *keys[] = { CFSTR("kCGIndexedBaseColorSpaceKey"), CFSTR("kCGLastIndexKey"), CFSTR("kCGIndexedColorTableKey") };
+            for (int level = 0; level < 200000; level++) {
+                const void *values[] = { nested, zero, table };
+                nested = CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+            }
+            _exit(withPlist(nested) == NULL ? 0 : 1);
+        }
+        int status = 0;
+        waitpid(child, &status, 0);
+        EXPECT_GUESS(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a property list nested 200000 levels deep gives NULL without overflowing the stack");
+    }
 
     [pool release];
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

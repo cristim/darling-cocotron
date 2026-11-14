@@ -341,8 +341,13 @@ CFPropertyListRef CGColorSpaceCopyPropertyList(CGColorSpaceRef space) {
     return NULL;
 }
 
-CGColorSpaceRef CGColorSpaceCreateWithPropertyList(CFPropertyListRef plist) {
-    if (plist == NULL)
+// The property list of an indexed space nests its base space's list, and a base can never be an indexed space, so a
+// valid list is at most two levels deep; anything deeper is refused before it can exhaust the stack (the list may
+// come from another process).
+static const int kMaxPropertyListDepth = 2;
+
+static CGColorSpaceRef spaceFromPropertyList(CFPropertyListRef plist, int depth) {
+    if (plist == NULL || depth >= kMaxPropertyListDepth)
         return NULL;
     CFTypeID type = CFGetTypeID(plist);
     if (type == CFStringGetTypeID())
@@ -359,7 +364,7 @@ CGColorSpaceRef CGColorSpaceCreateWithPropertyList(CFPropertyListRef plist) {
     SInt32 lastIndex;
     if (!CFNumberGetValue(last, kCFNumberSInt32Type, &lastIndex) || lastIndex < 0 || lastIndex > 255)
         return NULL;
-    CGColorSpaceRef baseSpace = CGColorSpaceCreateWithPropertyList(base);
+    CGColorSpaceRef baseSpace = spaceFromPropertyList(base, depth + 1);
     if (baseSpace == NULL)
         return NULL;
     CGColorSpaceRef result = NULL;
@@ -367,4 +372,8 @@ CGColorSpaceRef CGColorSpaceCreateWithPropertyList(CFPropertyListRef plist) {
         result = CGColorSpaceCreateIndexed(baseSpace, (size_t)lastIndex, CFDataGetBytePtr(table));
     CGColorSpaceRelease(baseSpace);
     return result;
+}
+
+CGColorSpaceRef CGColorSpaceCreateWithPropertyList(CFPropertyListRef plist) {
+    return spaceFromPropertyList(plist, 0);
 }
