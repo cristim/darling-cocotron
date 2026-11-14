@@ -31,6 +31,11 @@ static Class registerBridge(void)
     return bridge;
 }
 
+extern bool CTFontDescriptorIsSystemUIFont(CTFontDescriptorRef descriptor);
+extern bool CTFontDescriptorIsAppleFont(CTFontDescriptorRef descriptor);
+extern bool CTFontDescriptorHasPostScriptNameAlias(CTFontDescriptorRef descriptor);
+extern bool CTFontDescriptorIsValid(CTFontDescriptorRef descriptor);
+
 static CTFontDescriptorRef makeDescriptor(void)
 {
     const void *keys[] = {kCTFontNameAttribute, kCTFontSizeAttribute};
@@ -61,13 +66,23 @@ static void checkAttributes(CTFontDescriptorRef descriptor)
     CFRelease(copiedName);
     CFRelease(bold);
 
+    expect(!CTFontDescriptorIsSystemUIFont(descriptor) && !CTFontDescriptorIsAppleFont(descriptor) && !CTFontDescriptorHasPostScriptNameAlias(descriptor), @"an ordinary descriptor is none of the special kinds");
+    expect(CTFontDescriptorIsValid(descriptor), @"it is valid");
     CFStringRef language = (CFStringRef)descriptor;
     CFTypeRef localized = CTFontDescriptorCopyLocalizedAttribute(descriptor, kCTFontNameAttribute, &language);
     expect(localized != NULL && CFEqual(localized, CFSTR("TestFont")) && language == NULL, @"localized attribute");
     CFRelease(localized);
     CFArrayRef matches = CTFontDescriptorCreateMatchingFontDescriptorsWithOptions(descriptor, NULL, NULL);
-    expect(matches != NULL && CFArrayGetCount(matches) == 1 && CFEqual(CFArrayGetValueAtIndex(matches, 0), descriptor),
-           @"matching with options returns the descriptor");
+    expect(matches != NULL && CFArrayGetCount(matches) == 1, @"matching with options returns one descriptor");
+    CTFontDescriptorRef matched = (CTFontDescriptorRef)CFArrayGetValueAtIndex(matches, 0);
+    CFTypeRef matchedName = CTFontDescriptorCopyAttribute(matched, kCTFontNameAttribute);
+    expect(matchedName != NULL && CFEqual(matchedName, CFSTR("TestFont")), @"the match keeps what the descriptor says");
+    CFRelease(matchedName);
+    CFTypeRef family = CTFontDescriptorCopyAttribute(matched, kCTFontFamilyNameAttribute);
+    CFTypeRef face = CTFontDescriptorCopyAttribute(matched, kCTFontPostScriptNameAttribute);
+    expect(family != NULL && face != NULL, @"the match carries the family and PostScript names");
+    CFRelease(family);
+    CFRelease(face);
     CFRelease(matches);
 }
 
