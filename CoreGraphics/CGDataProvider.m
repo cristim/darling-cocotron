@@ -43,6 +43,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     CGDataProviderSequentialCallbacks _seq;
     pthread_mutex_t _lock;
     BOOL _materialized;
+    BOOL _materializing;
 }
 @end
 
@@ -50,13 +51,27 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (instancetype)initWithInfo:(void *)info {
     _info = info;
-    pthread_mutex_init(&_lock, NULL);
+    // Recursive, so that a callback that touches the provider it belongs to reaches the check in -materialize and
+    // aborts loudly instead of deadlocking on its own lock.
+    pthread_mutexattr_t attributes;
+    pthread_mutexattr_init(&attributes);
+    pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&_lock, &attributes);
+    pthread_mutexattr_destroy(&attributes);
     return self;
 }
 
 - (void)materialize {
     pthread_mutex_lock(&_lock);
+    if (_materializing) {
+        // GUESS (not in the public documentation): a callback may not use its own provider; there is no byte to
+        // return yet, so the call aborts naming the problem.
+        fprintf(stderr, "CoreGraphics: a CGDataProvider callback used the provider it belongs to while its data was "
+                        "being read (GUESS: not in the public documentation)\n");
+        abort();
+    }
     if (!_materialized) {
+        _materializing = YES;
         NSMutableData *all = [[NSMutableData alloc] init];
         uint8_t chunk[CALLBACK_CHUNK];
         if (_sequential) {
@@ -92,6 +107,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         [_inputStream open];
         _isDirectAccess = YES;
         _materialized = YES;
+        _materializing = NO;
     }
     pthread_mutex_unlock(&_lock);
 }

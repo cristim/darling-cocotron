@@ -3,7 +3,10 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 // CGDataProviderCreateDirect, CGDataProviderCreateSequential and CGDataProviderCreateWithURL. The callback contracts
@@ -76,6 +79,38 @@ static int sameBytes(CFDataRef data, size_t length) {
     return data != NULL && (size_t) CFDataGetLength(data) == length && memcmp(CFDataGetBytePtr(data), source, length) == 0;
 }
 
+typedef struct { CGDataProviderRef provider; } ReentrantInfo;
+static const void *reentrantPointer(void *info) {
+    CFDataRef again = CGDataProviderCopyData(((ReentrantInfo *) info)->provider);
+    if (again) CFRelease(again);
+    return source;
+}
+
+// A callback that reads its own provider: runs in a child; 0 = the child finished (a deadlock would be killed by the
+// alarm), the message names the problem and the child aborted.
+static int reentrantAborts(DirectFn createDirect) {
+    int fds[2];
+    pipe(fds);
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        dup2(fds[1], STDERR_FILENO); close(fds[0]); close(fds[1]);
+        setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+        alarm(20);
+        ReentrantInfo info = {0};
+        CGDataProviderDirectCallbacks cb = { 0, reentrantPointer, NULL, NULL, NULL };
+        info.provider = createDirect(&info, 10, &cb);
+        CFDataRef d = CGDataProviderCopyData(info.provider);
+        _exit(d != NULL ? 0 : 1);
+    }
+    close(fds[1]);
+    char message[512] = {0}; size_t length = 0; ssize_t got;
+    while ((got = read(fds[0], message + length, sizeof message - 1 - length)) > 0) length += (size_t) got;
+    close(fds[0]);
+    int status = 0; waitpid(child, &status, 0);
+    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && strstr(message, "callback used the provider it belongs to") != NULL;
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     DirectFn createDirect = (DirectFn) dlsym(RTLD_DEFAULT, "CGDataProviderCreateDirect");
@@ -103,6 +138,8 @@ int main(void) {
         CGDataProviderRelease(p);
         EXPECT_GUESS(info.releaseInfoCalls == 1, "releaseInfo runs exactly once when the provider dies");
     }
+
+    EXPECT_GUESS(reentrantAborts(createDirect), "a callback that reads its own provider aborts with a message instead of deadlocking");
 
     // Direct, getBytesAtPosition only, more than one 64 KiB chunk.
     {
