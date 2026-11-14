@@ -44,12 +44,17 @@ int main(void) {
     EXPECT([decoded isKindOfClass: info] && [decoded.URL isEqual: url] && [decoded.tagNames isEqual: (@[ @"red", @"work" ])] &&
            decoded.orientation == NSLandscapeOrientation && NSEqualSizes(decoded.paperSize, NSMakeSize(595, 842)) &&
            [decoded.attributes isEqual: @{ @"k" : @"v" }], "an archive round trip keeps every property");
+    EXPECT(decoded.fileExtensionHidden, "an archive round trip keeps fileExtensionHidden");
+    pdf.tagNames = nil;
+    EXPECT(pdf.tagNames != nil && [pdf.tagNames count] == 0, "GUESS: a nil tagNames becomes an empty array");
 
     NSPDFPanel *pdfPanel = [panel panel];
-    EXPECT(pdfPanel != nil && pdfPanel.accessoryController == nil && [pdfPanel.defaultFileName isEqual: @""] &&
-           pdfPanel.options == NSPDFPanelShowsPaperSize, "GUESS: panel defaults (GNUstep's): paper size option, empty file name");
+    EXPECT(pdfPanel != nil && pdfPanel.accessoryController == nil && [pdfPanel.defaultFileName isEqual: @"Untitled"] &&
+           pdfPanel.options == NSPDFPanelShowsPaperSize, "the default file name is \"Untitled\" (documented); GUESS: the default option is the paper size flag (GNUstep's)");
     EXPECT(NSPDFPanelShowsPaperSize == (1 << 2) && NSPDFPanelShowsOrientation == (1 << 3) && NSPDFPanelRequestsParentDirectory == (1 << 24),
            "GUESS: option raw values are GNUstep's");
+    pdfPanel.defaultFileName = nil;
+    EXPECT([pdfPanel.defaultFileName isEqual: @""], "GUESS: a nil default file name becomes empty");
     pdfPanel.options = NSPDFPanelShowsOrientation | NSPDFPanelRequestsParentDirectory;
     pdfPanel.defaultFileName = @"Report";
     EXPECT(pdfPanel.options == (NSPDFPanelShowsOrientation | NSPDFPanelRequestsParentDirectory) &&

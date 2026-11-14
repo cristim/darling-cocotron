@@ -17,8 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// GUESS (not in the public documentation, not observed on a Mac): a new panel shows the paper size menu and has an
-// empty default file name (the defaults of the GNUstep implementation, LGPL). There is no PDF panel on Darling, and
+// From Apple's documentation: the default file name is "Untitled".
+// GUESS (not in the public documentation, not observed on a Mac): a new panel shows the paper size menu (the default of
+// the GNUstep implementation, LGPL), and a nil default file name becomes empty. There is no PDF panel on Darling, and
 // answering "cancelled" would drop an export the app asked for without a trace, so presenting the panel raises
 // NSInternalInconsistencyException and never calls the completion handler.
 
@@ -38,7 +39,7 @@
 - (instancetype) init {
     if ((self = [super init])) {
         _options = NSPDFPanelShowsPaperSize;
-        _defaultFileName = @"";
+        _defaultFileName = @"Untitled";
     }
     return self;
 }
