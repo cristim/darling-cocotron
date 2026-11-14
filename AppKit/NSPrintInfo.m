@@ -39,10 +39,6 @@ NSPrintInfoAttributeKey const NSPrintVerticallyCentered = @"NSVerticallyCentered
 NSPrintInfoAttributeKey const NSPrintHorizontalPagination = @"NSHorizonalPagination";
 NSPrintInfoAttributeKey const NSPrintVerticalPagination = @"NSVerticalPagination";
 
-// GUESS (not in the public documentation, not observed on a Mac): self-named. Photos and ColorSync Utility import
-// it; nothing in this tree reads a job style hint, so it only has to be a distinct, stable string.
-NSString *const NSPrintPhotoJobStyleHint = @"NSPrintPhotoJobStyleHint";
-
 NSPrintInfoAttributeKey const NSPrintAllPages = @"NSPrintAllPages";
 NSPrintInfoAttributeKey const NSPrintCopies = @"NSCopies";
 NSPrintInfoAttributeKey const NSPrintDetailedErrorReporting = @"NSDetailedErrorReporting";

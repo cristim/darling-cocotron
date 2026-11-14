@@ -6,6 +6,12 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 
+// The name and type are documented; the value is not. GUESS (not in the public documentation, not observed on a Mac): the
+// string equals the symbol name. Counter-evidence: the print info attribute keys here drop the "Print" (NSPrintCopies is
+// @"NSCopies"), so the real value may be @"NSPhotoJobStyleHint". Nothing in this tree reads a job style hint, so it only has
+// to be a distinct, stable string. Photos and ColorSync Utility import it.
+NSPrintPanelJobStyleHint const NSPrintPhotoJobStyleHint = @"NSPrintPhotoJobStyleHint";
+
 @implementation NSPrintPanel
 
 + (NSPrintPanel *) printPanel {
