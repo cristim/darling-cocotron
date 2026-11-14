@@ -89,6 +89,9 @@ bool CTFontManagerUnregisterFontsForURL(CFURLRef fontURL, CTFontManagerScope sco
         CFRelease(info);
         CFRelease(urls);
     }
+    return false;
+}
+
 // GUESS (rung 6): no public header or documentation gives the signature of CTFontManagerEnableSystemVisibleFonts, and the name
 // is all that is known (Notes imports it and calls it while launching). Cocotron CoreText has no set of installed fonts that
 // are hidden from a process, so every font is already visible and the request has nothing to do. It returns 0 (false, or NULL
