@@ -23,7 +23,6 @@
 // Keeps the menu and indicator flag it is given; the menu is not yet shown by
 // a click or press-and-hold on the item.
 @implementation NSMenuToolbarItem
-@synthesize menu = _menu;
 @synthesize showsIndicator = _showsIndicator;
 
 - (instancetype) initWithItemIdentifier: (NSToolbarItemIdentifier) identifier {
@@ -31,6 +30,25 @@
     if (self != nil)
         _showsIndicator = YES;
     return self;
+}
+
+// GUESS, not in the public documentation: the menu is made on first read, so every way of building the item (including a nib,
+// which never calls the initialiser above) answers a non-nil menu, as the documented non-optional type says.
+- (NSMenu *) menu {
+    @synchronized(self) {
+        if (_menu == nil)
+            _menu = [[NSMenu alloc] initWithTitle: @""];
+        return _menu;
+    }
+}
+
+- (void) setMenu: (NSMenu *) menu {
+    @synchronized(self) {
+        if (menu != _menu) {
+            [_menu release];
+            _menu = [menu retain];
+        }
+    }
 }
 
 // NSToolbarItem copies with NSCopyObject, which shares _menu without retaining it.

@@ -28,8 +28,10 @@
     BOOL _showsIndicator;
 }
 
+// The documentation declares the menu as non-optional. GUESS, not in the public documentation: an item that was given no menu (or nil)
+// answers a fresh empty menu, never nil.
 @property(retain) NSMenu *menu;
-// Documented default: YES.
+// GUESS, not in the public documentation: YES by default (GNUstep's choice; the documentation gives no default).
 @property BOOL showsIndicator;
 
 @end
