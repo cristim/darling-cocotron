@@ -24,6 +24,7 @@
 #include <CoreGraphics/CoreGraphicsExport.h>
 #include <CoreGraphics/CGContext.h>
 #include <CoreGraphics/CGDataConsumer.h>
+#include <CoreFoundation/CFURL.h>
 
 COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextKeywords;
 COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextTitle;
@@ -45,10 +46,20 @@ CF_IMPLICIT_BRIDGING_ENABLED
 COREGRAPHICS_EXPORT CGContextRef
 CGPDFContextCreate(CGDataConsumerRef consumer, const CGRect *mediaBox,
                    CFDictionaryRef auxiliaryInfo);
+COREGRAPHICS_EXPORT CGContextRef _Nullable
+CGPDFContextCreateWithURL(CFURLRef url, const CGRect * _Nullable mediaBox, CFDictionaryRef _Nullable auxiliaryInfo);
 COREGRAPHICS_EXPORT void CGPDFContextClose(CGContextRef self);
 COREGRAPHICS_EXPORT void CGPDFContextBeginPage(CGContextRef self,
                                              CFDictionaryRef pageInfo);
 COREGRAPHICS_EXPORT void CGPDFContextEndPage(CGContextRef self);
+
+// The structure type of a tagged PDF element. Its enumerators are not declared here: the tag is not interpreted.
+typedef int32_t CGPDFTagType;
+
+// BeginTag/EndTag: GUESS (not in the public documentation, see CGPDFContext.m). SetURLForRect aborts: see CGPDFContext.m.
+COREGRAPHICS_EXPORT void CGPDFContextBeginTag(CGContextRef context, CGPDFTagType tagType, CFDictionaryRef _Nullable tagProperties);
+COREGRAPHICS_EXPORT void CGPDFContextEndTag(CGContextRef context);
+COREGRAPHICS_EXPORT void CGPDFContextSetURLForRect(CGContextRef context, CFURLRef url, CGRect rect);
 
 CF_IMPLICIT_BRIDGING_DISABLED
 
