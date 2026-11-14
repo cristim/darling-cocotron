@@ -240,6 +240,10 @@ int main(void) {
         EXPECT_GUESS(createWithURL(httpWithPath) == NULL, "a non-file URL gives NULL even when its path names a readable file");
         CFRelease(httpWithPath); CFRelease(cfspec);
         unlink(path2);
+        // A device or FIFO is not a regular file: /dev/zero would be read without limit and a FIFO would block forever.
+        CFURLRef devNull = CFURLCreateWithFileSystemPath(NULL, CFSTR("/dev/null"), kCFURLPOSIXPathStyle, false);
+        EXPECT_GUESS(createWithURL(devNull) == NULL, "a file URL that names a device (/dev/null) gives NULL: only regular files are read");
+        CFRelease(devNull);
         EXPECT_DOC(createWithURL(NULL) == NULL, "a NULL URL gives NULL");
         CFRelease(cfpath);
     }
