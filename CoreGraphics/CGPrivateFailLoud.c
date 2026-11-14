@@ -32,6 +32,12 @@ CG_FAIL_LOUD(CGBitmapGetAlignedBytesPerRow)        // Maps
 CG_FAIL_LOUD(CGBitmapContextCreateWithDictionary)  // ColorSync Utility
 
 // The window server (CGS) calls QuickTime Player, TV and ColorSync Utility import.
+CG_FAIL_LOUD(CGSSetHotKey)                        // no-op would collide with upstream Cocotron's X11 hot key grabs
+CG_FAIL_LOUD(CGSSetHotKeyEnabled)
+CG_FAIL_LOUD(CGSRemoveHotKey)
+CG_FAIL_LOUD(CGSSetWindowCaptureExcludeShape)     // a privacy request must not be dropped silently
+CG_FAIL_LOUD(CGSSpaceCreate)                      // no public caller constrains the prototype
+CG_FAIL_LOUD(CGSSpaceDestroy)
 CG_FAIL_LOUD(CGSIsZoomed)
 CG_FAIL_LOUD(CGSOffsetRegion)
 CG_FAIL_LOUD(CGSCopySpecifiedWindowShape)

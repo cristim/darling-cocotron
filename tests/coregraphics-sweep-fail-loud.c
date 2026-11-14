@@ -43,6 +43,12 @@ static int check(const char *name) {
 
 int main(void) {
     static const char *names[] = {
+        "CGSSetHotKey",
+        "CGSSetHotKeyEnabled",
+        "CGSRemoveHotKey",
+        "CGSSetWindowCaptureExcludeShape",
+        "CGSSpaceCreate",
+        "CGSSpaceDestroy",
         "CGSIsZoomed",
         "CGSOffsetRegion",
         "CGSCopySpecifiedWindowShape",
