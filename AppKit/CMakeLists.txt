@@ -415,6 +415,7 @@ set(AppKit_sources
 	NSAccessibilityRemoteUIElement.m
 	NSKeyValueBinding.m
 	NSCandidateListTouchBarItem.m
+	NSButtonTouchBarItem.m
 	NSCollectionViewFlowLayout.m
 	NSTouchBarItem.m
 	NSLayoutConstraint.m
@@ -471,6 +472,7 @@ set(AppKit_sources
 	NSTextFinder.m
 	NSScrubber.m
 	NSScrubberItemView.m
+	NSScrubberLayoutAttributes.m
 	NSUserInterfaceItemIdentification.m
 )
 
