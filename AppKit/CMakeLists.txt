@@ -253,6 +253,7 @@ set(AppKit_sources
 	NSTextView.subproj/NSLayoutManager+NSTextViewSupport.m
 	NSTextView.subproj/NSArray+NSRangeSearch.m
 	NSTextSystemConstants.m
+	UIFontDesignNames.m
 	NSTextView.subproj/NSSecureTextView.m
 
 	NSTableColumn.m
