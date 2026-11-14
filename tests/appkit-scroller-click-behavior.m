@@ -2,8 +2,8 @@
 #import <objc/message.h>
 #include <stdio.h>
 
-// Mac Catalyst clients read +[NSScroller clickBehavior] (not declared in any public header) and abort on an unrecognized
-// selector. Darling answers the default setting, "jump to the next page" (0).
+// Mac Catalyst clients read +[NSScroller clickBehavior] (not in the public documentation) and abort on an unrecognized
+// selector. Darling answers 0; the return type and the meaning of 0 are GUESS.
 int main(void) {
     @autoreleasepool {
         SEL selector = NSSelectorFromString(@"clickBehavior");

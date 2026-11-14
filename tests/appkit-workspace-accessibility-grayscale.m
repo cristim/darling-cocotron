@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 // Mac Catalyst clients ask the shared workspace whether the "use grayscale" display preference is on
-// (-accessibilityDisplayShouldUseGrayscale, not declared in any public header) and abort on an unrecognized selector.
+// (-accessibilityDisplayShouldUseGrayscale, not in the public documentation) and abort on an unrecognized selector.
 // Darling reports the standard, unmodified display mode like the other accessibility display preferences.
 int main(void) {
     @autoreleasepool {

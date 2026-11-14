@@ -2,8 +2,9 @@
 #import <objc/message.h>
 #include <stdio.h>
 
-// Mac Catalyst clients send +[CATransaction activate] (not declared in any public header) and abort on an unrecognized
+// Mac Catalyst clients send +[CATransaction activate] (not in the public documentation) and abort on an unrecognized
 // selector. Darling accepts it without side effects: it opens no transaction and leaves an open one open.
+// GUESS: those two side-effect assertions pin the stand-in, not a known contract; a real implementation may change them.
 static BOOL hasOpenTransaction(void) {
     return ((BOOL (*)(id, SEL)) objc_msgSend)([CATransaction class], NSSelectorFromString(@"hasOpenTransaction"));
 }
