@@ -127,7 +127,7 @@ int main(void) {
     if (indexedClass == Nil || deviceNClass == Nil) { printf("FAIL: Onyx2D's indexed and DeviceN classes exist\n"); return 1; }
     CGColorSpaceRef indexed1 = (CGColorSpaceRef) [[indexedClass alloc] initWithColorSpace:rgb hival:1 bytes:palette];
     CGColorSpaceRef indexed2 = (CGColorSpaceRef) [[indexedClass alloc] initWithColorSpace:rgb hival:1 bytes:palette];
-    const char *names[2] = { "Spot A", "Spot B" };
+    const char *names[3] = { "Spot A", "Spot B", NULL };  // Onyx2D counts names up to the NULL
     CGColorSpaceRef deviceN1 = (CGColorSpaceRef) [[deviceNClass alloc] initWithComponentNames:names alternateSpace:rgb tintTransform:NULL];
     CGColorSpaceRef deviceN2 = (CGColorSpaceRef) [[deviceNClass alloc] initWithComponentNames:names alternateSpace:rgb tintTransform:NULL];
     EXPECT(indexed1 && indexed2 && deviceN1 && deviceN2, "the indexed and DeviceN spaces were made");
