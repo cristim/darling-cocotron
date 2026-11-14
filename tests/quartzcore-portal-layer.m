@@ -16,7 +16,7 @@ static int failures;
     } while (0)
 
 static NSArray *booleanKeys(void) {
-    return @[ @"matchesPosition", @"matchesTransform", @"matchesOpacity", @"hidesSourceLayer", @"allowsBackdropGroups" ];
+    return @[ @"matchesPosition", @"matchesTransform", @"matchesOpacity", @"hidesSourceLayer" ];
 }
 
 // The six names raise NSUnknownKeyException on a plain CALayer subclass (the state before this change): a raised
@@ -65,8 +65,8 @@ int main(void) {
         EXPECT(readKey(portal, @"sourceLayer") == nil, "sourceLayer starts nil");
         // Callers also send the accessors by selector.
         for (NSString *name in @[ @"setSourceLayer:", @"setMatchesPosition:", @"setMatchesTransform:", @"setMatchesOpacity:",
-                                  @"setHidesSourceLayer:", @"setAllowsBackdropGroups:", @"sourceLayer", @"matchesPosition",
-                                  @"matchesTransform", @"matchesOpacity", @"hidesSourceLayer", @"allowsBackdropGroups" ]) {
+                                  @"setHidesSourceLayer:", @"sourceLayer", @"matchesPosition",
+                                  @"matchesTransform", @"matchesOpacity", @"hidesSourceLayer" ]) {
             NSString *message = [name stringByAppendingString: @" is a method"];
             EXPECT([portal respondsToSelector: NSSelectorFromString(name)], [message UTF8String]);
         }

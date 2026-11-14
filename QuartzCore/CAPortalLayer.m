@@ -31,8 +31,8 @@
 // - CAPortalLayer is a CALayer subclass with no other behaviour: nothing mirrors the source layer, so a portal draws
 //   nothing and hidesSourceLayer hides nothing (hiding a source that no portal draws would remove content from the
 //   screen).
-// - The five booleans start NO. `allowsBackdropGroups` is a name that open-source callers set on a UIKit portal view, not
-//   on a layer; its presence on the layer is a guess.
+// - The four booleans start NO. (`allowsBackdropGroups` is set by open-source callers on a UIKit portal view, not on a
+//   layer, and no app is known to need it on the layer: it is not added.)
 // - A copy made by -initWithLayer: carries the source layer and the booleans; an archive carries the booleans but not the
 //   source layer (it is a weak reference to a layer elsewhere in the tree, and archiving it would archive that tree).
 //   The archive keys are made up.
@@ -42,14 +42,12 @@
     BOOL _matchesTransform;
     BOOL _matchesOpacity;
     BOOL _hidesSourceLayer;
-    BOOL _allowsBackdropGroups;
 }
 @property(assign, nonatomic) CALayer *sourceLayer;
 @property(assign, nonatomic) BOOL matchesPosition;
 @property(assign, nonatomic) BOOL matchesTransform;
 @property(assign, nonatomic) BOOL matchesOpacity;
 @property(assign, nonatomic) BOOL hidesSourceLayer;
-@property(assign, nonatomic) BOOL allowsBackdropGroups;
 @end
 
 @implementation CAPortalLayer
@@ -74,7 +72,6 @@
 @synthesize matchesTransform = _matchesTransform;
 @synthesize matchesOpacity = _matchesOpacity;
 @synthesize hidesSourceLayer = _hidesSourceLayer;
-@synthesize allowsBackdropGroups = _allowsBackdropGroups;
 
 - initWithLayer: (id) layer {
     self = [super initWithLayer: layer];
@@ -85,7 +82,6 @@
         _matchesTransform = other->_matchesTransform;
         _matchesOpacity = other->_matchesOpacity;
         _hidesSourceLayer = other->_hidesSourceLayer;
-        _allowsBackdropGroups = other->_allowsBackdropGroups;
     }
     return self;
 }
@@ -96,7 +92,6 @@
     [coder encodeBool: _matchesTransform forKey: @"matchesTransform"];
     [coder encodeBool: _matchesOpacity forKey: @"matchesOpacity"];
     [coder encodeBool: _hidesSourceLayer forKey: @"hidesSourceLayer"];
-    [coder encodeBool: _allowsBackdropGroups forKey: @"allowsBackdropGroups"];
 }
 
 - initWithCoder: (NSCoder *) coder {
@@ -106,7 +101,6 @@
         _matchesTransform = [coder decodeBoolForKey: @"matchesTransform"];
         _matchesOpacity = [coder decodeBoolForKey: @"matchesOpacity"];
         _hidesSourceLayer = [coder decodeBoolForKey: @"hidesSourceLayer"];
-        _allowsBackdropGroups = [coder decodeBoolForKey: @"allowsBackdropGroups"];
     }
     return self;
 }
