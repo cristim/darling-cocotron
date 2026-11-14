@@ -26,8 +26,13 @@ int main(void)
         NSMenuToolbarItem *item = [[NSMenuToolbarItem alloc] initWithItemIdentifier:@"menu"];
         expect([item isKindOfClass:[NSToolbarItem class]], @"is a toolbar item");
         expect([[item itemIdentifier] isEqualToString:@"menu"], @"keeps its identifier");
-        expect(item.showsIndicator, @"indicator defaults to YES");
-        expect(item.menu == nil, @"no menu by default");
+        expect(item.showsIndicator, @"GUESS: indicator defaults to YES (not in the public documentation)");
+        NSMenu *emptyMenu = [item.menu retain];
+        expect(emptyMenu != nil && [emptyMenu numberOfItems] == 0, @"GUESS: with no menu given, the menu is an empty menu, not nil (the documented type is non-optional)");
+        expect(item.menu == emptyMenu, @"GUESS: the default menu is the same menu on every read");
+        item.menu = nil;
+        expect(item.menu != nil && item.menu != emptyMenu && [item.menu numberOfItems] == 0, @"GUESS: setting nil installs a fresh empty menu");
+        [emptyMenu release];
 
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"m"];
         item.menu = menu;
