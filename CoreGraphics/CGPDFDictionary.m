@@ -1,6 +1,7 @@
 #import <CoreGraphics/CGPDFDictionary.h>
 #import <Onyx2D/O2PDFArray.h>
 #import <Onyx2D/O2PDFDictionary.h>
+#import <Onyx2D/O2PDFFilter.h>
 #import <Onyx2D/O2PDFStream.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,8 +24,8 @@ bool CGPDFDictionaryGetString(CGPDFDictionaryRef dict, const char *key, CGPDFStr
 // GetDictionary, GetNumber, GetStream and CGPDFStreamCopyData follow the public documentation (a false result leaves
 // *value untouched, a number is an integer or a real object, the data is a new object the caller releases). What is
 // NOT in the public documentation, a GUESS: a NULL `value` still reports whether the key matched, a NULL dictionary or
-// stream gives false or NULL instead of undefined behaviour, and a stream whose filters end in DCTDecode or JPXDecode
-// after other filters is not handled (it aborts naming the function rather than return bytes of a wrong format).
+// stream gives false or NULL instead of undefined behaviour, and a stream whose last filter is DCTDecode or JPXDecode is
+// returned with the filters before it applied and that one left undone.
 bool CGPDFDictionaryGetDictionary(CGPDFDictionaryRef dict, const char *key, CGPDFDictionaryRef *value) {
     if (dict == NULL || key == NULL)
         return false;
@@ -75,12 +76,21 @@ CFDataRef CGPDFStreamCopyData(CGPDFStreamRef stream, CGPDFDataFormat *format) {
         kind = CGPDFDataFormatJPEG2000;
     NSData *data;
     if (kind != CGPDFDataFormatRaw) {
-        if (filterCount != 1) {
-            fprintf(stderr, "CoreGraphics: CGPDFStreamCopyData is not implemented for a filter chain that ends in an image "
-                            "filter after other filters (GUESS: not in the public documentation)\n");
-            abort();
-        }
+        // The filters before the image filter run as O2PDFStream's own decoding would run them.
         data = [object mutableData];
+        O2PDFArray *parameterArray = nil;
+        if (filterCount > 1 && ![dictionary getArrayForKey:"DecodeParms" value:&parameterArray])
+            parameterArray = nil;
+        for (NSUInteger i = 0; i + 1 < filterCount && data != nil; i++) {
+            const char *filterName;
+            O2PDFDictionary *parameters = nil;
+            if (![filters getNameAtIndex:i value:&filterName])
+                return NULL;
+            if (![parameterArray getDictionaryAtIndex:i value:&parameters])
+                parameters = nil;
+            size_t bytesPerRow = 0;
+            data = [O2PDFFilter decodeWithName:filterName data:data parameters:parameters bytesPerRow:&bytesPerRow];
+        }
     } else {
         data = [object data];
     }

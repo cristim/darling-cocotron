@@ -12,8 +12,7 @@
 // CGPDFPageGetDictionary. The result conventions are public documentation (EXPECT_DOC). Not in the public
 // documentation, a GUESS (EXPECT_GUESS): a NULL out-parameter still reports whether the key matched, a stream is not
 // a plain dictionary for GetDictionary, a NULL dictionary gives false, a DCT or JPX stream is returned still encoded
-// with its format constant, and a filter chain that ends in an image filter after other filters aborts naming the
-// function. The names are looked up with dlsym: the stock link line of the harness does not export them.
+// with its format constant (the filters before it applied). The names are looked up with dlsym: the stock link line of the harness does not export them.
 typedef bool (*GetDictFn)(CGPDFDictionaryRef, const char *, CGPDFDictionaryRef *);
 typedef bool (*GetNumberFn)(CGPDFDictionaryRef, const char *, CGFloat *);
 typedef bool (*GetStreamFn)(CGPDFDictionaryRef, const char *, CGPDFStreamRef *);
@@ -30,6 +29,22 @@ static const char contents[] = "0 0 10 10 re f";
 static const unsigned char fakeJPEG[] = { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0xFF, 0xD9 };
 static const unsigned char fakeJPX[] = { 0x00, 0x00, 0x00, 0x0C, 'j', 'P', ' ', ' ', 0x0D, 0x0A, 0x87, 0x0A };
 
+// A zlib stream holding `data` in one stored (uncompressed) block, so the test needs no compressor.
+static unsigned char chainStored[64];
+static size_t chainLength;
+static void makeChain(const unsigned char *data, size_t length) {
+    unsigned a = 1, b = 0;
+    for (size_t i = 0; i < length; i++) { a = (a + data[i]) % 65521; b = (b + a) % 65521; }
+    size_t n = 0;
+    chainStored[n++] = 0x78; chainStored[n++] = 0x01;
+    chainStored[n++] = 0x01;
+    chainStored[n++] = length & 0xFF; chainStored[n++] = (length >> 8) & 0xFF;
+    chainStored[n++] = ~length & 0xFF; chainStored[n++] = (~length >> 8) & 0xFF;
+    memcpy(chainStored + n, data, length); n += length;
+    chainStored[n++] = (b >> 8) & 0xFF; chainStored[n++] = b & 0xFF; chainStored[n++] = (a >> 8) & 0xFF; chainStored[n++] = a & 0xFF;
+    chainLength = n;
+}
+
 static NSData *fixture(void) {
     NSMutableData *data = [NSMutableData dataWithData:[@"%PDF-1.4\n" dataUsingEncoding:NSASCIIStringEncoding]];
     struct { const char *dict; const void *bytes; size_t length; } objects[] = {
@@ -40,7 +55,7 @@ static NSData *fixture(void) {
         { "<< /Length %zu >>", contents, sizeof contents - 1 },
         { "<< /Length %zu /Filter /DCTDecode >>", fakeJPEG, sizeof fakeJPEG },
         { "<< /Length %zu /Filter /JPXDecode >>", fakeJPX, sizeof fakeJPX },
-        { "<< /Length %zu /Filter [/FlateDecode /DCTDecode] >>", fakeJPEG, sizeof fakeJPEG },
+        { "<< /Length %zu /Filter [/FlateDecode /DCTDecode] >>", chainStored, chainLength },
     };
     enum { N = 7 };
     NSUInteger offsets[N];
@@ -64,26 +79,6 @@ static NSData *fixture(void) {
         [data appendData:[[NSString stringWithFormat:@"%010lu 00000 n \n", (unsigned long) offsets[i]] dataUsingEncoding:NSASCIIStringEncoding]];
     [data appendData:[[NSString stringWithFormat:@"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%lu\n%%%%EOF\n", N + 1, (unsigned long) xref] dataUsingEncoding:NSASCIIStringEncoding]];
     return data;
-}
-
-// Runs copyData(stream) in a child; returns 1 when it aborted with a message that names the function.
-static int aborts(CopyDataFn copyData, CGPDFStreamRef stream) {
-    int fds[2];
-    pipe(fds);
-    fflush(stdout);
-    pid_t child = fork();
-    if (child == 0) {
-        dup2(fds[1], STDERR_FILENO); close(fds[0]); close(fds[1]);
-        setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
-        copyData(stream, NULL);
-        _exit(0);
-    }
-    close(fds[1]);
-    char message[512] = {0}; size_t length = 0; ssize_t got;
-    while ((got = read(fds[0], message + length, sizeof message - 1 - length)) > 0) length += (size_t) got;
-    close(fds[0]);
-    int status = 0; waitpid(child, &status, 0);
-    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && strstr(message, "CGPDFStreamCopyData") != NULL;
 }
 
 static int childCopy(CopyDataFn copyData, CGPDFStreamRef stream, const unsigned char *expected, size_t length, int expectedFormat) {
@@ -112,6 +107,7 @@ int main(void) {
     if (!getDict || !getNumber || !getStream || !copyData || !pageDict) { printf("FAIL: the five PDF accessors are exported\n"); return 1; }
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 
+    makeChain(fakeJPEG, sizeof fakeJPEG);
     CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) fixture());
     CGPDFDocumentRef document = CGPDFDocumentCreateWithProvider(provider);
     CGDataProviderRelease(provider);
@@ -169,7 +165,7 @@ int main(void) {
     // and a crash must read as a failed expectation. Exit codes: 0 right, 1 no data, 2 wrong bytes, 3 wrong format.
     EXPECT_GUESS(childCopy(copyData, dct, fakeJPEG, sizeof fakeJPEG, 1) == 0, "a DCT stream is returned still encoded (the same bytes) with the JPEG encoded format (1)");
     EXPECT_GUESS(childCopy(copyData, jpx, fakeJPX, sizeof fakeJPX, 2) == 0, "a JPX stream is returned still encoded (the same bytes) with the JPEG 2000 format (2)");
-    EXPECT_GUESS(aborts(copyData, chain), "a filter chain ending in an image filter after other filters aborts naming CGPDFStreamCopyData");
+    EXPECT_GUESS(childCopy(copyData, chain, fakeJPEG, sizeof fakeJPEG, 1) == 0, "a [FlateDecode DCTDecode] chain returns the JPEG bytes (the Flate filter applied, the DCT one left undone) with the JPEG encoded format (1)");
 
     CGPDFDocumentRelease(document);
     [pool release];
