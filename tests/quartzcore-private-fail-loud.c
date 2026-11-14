@@ -42,7 +42,7 @@ static int check(const char *name) {
 }
 
 int main(void) {
-    static const char *names[] = { "CARenderServerSnapshot", "CALayerMapGeometry", "CATransform3DInterpolate" };
+    static const char *names[] = { "CARenderServerSnapshot", "CALayerMapGeometry" };
     int failures = 0;
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) failures += check(names[i]);
     if (failures == 0) printf("PASS: the private QuartzCore names fail loudly\n");

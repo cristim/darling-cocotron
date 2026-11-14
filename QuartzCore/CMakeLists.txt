@@ -60,6 +60,7 @@ set(QuartzCore_sources
 	CAFilter.m
 	CAPrivateNames.m
 	CAPrivateFailLoud.m
+	CATransform3DInterpolate.m
 	CAGradientLayer.m
 	CAShapeLayer.m
 	CAMediaTiming.m

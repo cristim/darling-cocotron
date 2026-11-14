@@ -31,4 +31,3 @@
 
 CA_FAIL_LOUD(CARenderServerSnapshot)     // Freeform
 CA_FAIL_LOUD(CALayerMapGeometry)         // Freeform
-CA_FAIL_LOUD(CATransform3DInterpolate)   // Freeform
