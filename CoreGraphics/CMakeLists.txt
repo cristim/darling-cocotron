@@ -119,6 +119,7 @@ set(CoreGraphics_sources
 	CGBitmapContextSPI.c
 	CGPrivateFailLoud.c
 	CGBitmapAlignment.c
+	CGContextCompositeOperation.m
 	CGEvent.m
 	CGEventSource.m
 	CGEventTap.m
