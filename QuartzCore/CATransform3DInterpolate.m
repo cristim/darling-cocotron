@@ -25,17 +25,30 @@
 // GUESS (not in the public documentation, not observed): the prototype is
 //     CATransform3D CATransform3DInterpolate(CATransform3D from, CATransform3D to, CGFloat t);
 // and the result is the transform a CABasicAnimation would show at fraction t between from (t = 0) and to (t = 1).
+// ARM64 ONLY: on arm64 a 128-byte struct argument is passed by reference, so (from, to, t) and a pointer form of the
+// same function look alike in x0, x1, d0; on x86_64 and i386 a struct goes on the stack, where a wrong prototype would
+// read garbage. The prototype is unconfirmed, so every other architecture keeps the fail-loud stub below.
 // The interpolation is the decomposition one: each matrix is split into translation, scale, skew, perspective and a
-// rotation, those are blended (linear, and a shortest-arc slerp for the rotation) and the result is composed again.
-// This is the algorithm of the W3C "CSS Transforms Module Level 2" specification (section "Interpolation of
-// Matrices", "Decomposing a 3D matrix", after Graphics Gems II, "unmatrix") that WebKit
-// (Source/WebCore/platform/graphics/transforms/TransformationMatrix.cpp, blend4) follows; the code here is written from
-// the specification text for the row-vector convention of CATransform3D, not copied. Why it was preferred to blending
-// the sixteen entries one by one: that makes a half-way rotation a shrunk one (halfway from 0 to 90 degrees about z
-// gives m11 = 0.5 where a rotation has 0.707), which no animation of a rotating layer shows.
+// rotation, those are blended (linear, and a slerp for the rotation) and the result is composed again. This follows the
+// W3C "CSS Transforms Module Level 2" specification (section 13, "Interpolation of Matrices": decomposing a 3D matrix,
+// blending, recomposing; after Graphics Gems II, "unmatrix"), as WebKit
+// (Source/WebCore/platform/graphics/transforms/TransformationMatrix.cpp, blend4) does. It is written from the
+// specification text for the row-vector convention of CATransform3D, not copied, and departs from it in two places
+// (both deliberate, both GUESS about what the real function does):
+//   1. The slerp negates the second quaternion when the dot product is negative, so the rotation takes the shortest arc;
+//      the specification's slerp does not.
+//   2. The rotation matrix is composed for the row-vector convention: its entries are the transpose of the matrix the
+//      specification writes for column vectors (the specification's rotationMatrix[0][1] = 2(xy - zw) is m21 here).
+//      Decomposition and recomposition use the same placement, so a matrix interpolated with itself comes back.
+// Why decomposition was preferred to blending the sixteen entries one by one: that makes a half-way rotation a shrunk one
+// (half-way from 0 to 90 degrees about z gives m11 = 0.5 where a rotation has 0.707), which no animation of a rotating
+// layer shows.
 // Where the guess can be wrong: a matrix the decomposition cannot split (m44 == 0, a non-finite entry, or a singular
-// upper 3x3, for instance a scale of 0) is not blended: as in the specification and in WebKit the result is `from` for
-// t < 0.5 and `to` otherwise. t is not clamped, so a spring that overshoots extrapolates.
+// upper 3x3, for instance a scale of 0) is not blended: as css-transforms-1 section 13 says for matrices that cannot be
+// decomposed (and WebKit does), the result is `from` for t < 0.5 and `to` otherwise (t = 0.5 gives `to`). t is not clamped,
+// so a spring that overshoots extrapolates.
+
+#if defined(__arm64__)
 
 typedef struct {
     double scale[3];       // sx, sy, sz (all negated together when the rotation would be a reflection)
@@ -229,3 +242,16 @@ __attribute__((visibility("default"))) CATransform3D CATransform3DInterpolate(CA
     slerp(blended.quaternion, a.quaternion, b.quaternion, t);
     return recompose(&blended);
 }
+
+#else
+
+#include <stdio.h>
+#include <stdlib.h>
+
+// Not arm64: the prototype is unconfirmed (see above), so a call names the function and aborts.
+__attribute__((visibility("default"))) CATransform3D CATransform3DInterpolate(CATransform3D from, CATransform3D to, CGFloat t) {
+    fprintf(stderr, "QuartzCore: CATransform3DInterpolate is not implemented on this architecture\n");
+    abort();
+}
+
+#endif
