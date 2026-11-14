@@ -425,12 +425,10 @@ set(AppKit_sources
 	NSGlassEffectView.m
 	NSSharingServiceItemProvider.m
 	NSPrivateUnimplemented.m
-	NSATSTypesetter.m
 	NSOpenGLLayer.m
 	NSCollectionViewLayout.m
 
 	NSSharingService.m
-	NSUserInterfaceCompressionOptions.m
 	MacWorkspace.m
 	NSCoder+AppKit.m
 
