@@ -20,6 +20,33 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreGraphics/CGColor.h>
 #import <Onyx2D/O2Color.h>
 #import <Onyx2D/O2ColorSpace.h>
+#import <objc/runtime.h>
+
+// Content headroom of a color (CGColorCreateWithContentHeadroom). Its existence and types are public; what the
+// numbers mean is not in the public documentation, and everything below that is not a type is a GUESS: the headroom
+// is stored as given on the color object (an associated object, so it dies with the color; a copy of the color does
+// not carry it), a color made any other way has headroom 0 ("no headroom information"), and the color space must
+// be an RGB one or the creation gives NULL (the Swift initializer is failable).
+static char kColorHeadroomKey;
+
+CGColorRef CGColorCreateWithContentHeadroom(float headroom, CGColorSpaceRef space, CGFloat red, CGFloat green,
+                                            CGFloat blue, CGFloat alpha)
+{
+    if (space == NULL || CGColorSpaceGetModel(space) != kCGColorSpaceModelRGB)
+        return NULL;
+    const CGFloat components[] = { red, green, blue, alpha };
+    CGColorRef color = CGColorCreate(space, components);
+    if (color != NULL)
+        objc_setAssociatedObject((id)color, &kColorHeadroomKey, [NSNumber numberWithFloat:headroom], OBJC_ASSOCIATION_RETAIN);
+    return color;
+}
+
+float CGColorGetContentHeadroom(CGColorRef color) {
+    if (color == NULL)
+        return 0;
+    NSNumber *headroom = objc_getAssociatedObject((id)color, &kColorHeadroomKey);
+    return headroom != nil ? [headroom floatValue] : 0;
+}
 
 CGColorRef CGColorRetain(CGColorRef self) {
     return (CGColorRef)O2ColorRetain((O2ColorRef)self);

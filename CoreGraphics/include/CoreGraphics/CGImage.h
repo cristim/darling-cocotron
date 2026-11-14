@@ -112,6 +112,7 @@ COREGRAPHICS_EXPORT CGBitmapInfo CGImageGetBitmapInfo(CGImageRef self);
 COREGRAPHICS_EXPORT CGDataProviderRef CGImageGetDataProvider(CGImageRef self);
 COREGRAPHICS_EXPORT const CGFloat *CGImageGetDecode(CGImageRef self);
 COREGRAPHICS_EXPORT bool CGImageGetShouldInterpolate(CGImageRef self);
+COREGRAPHICS_EXPORT float CGImageGetContentHeadroom(CGImageRef _Nullable image);
 COREGRAPHICS_EXPORT CGColorRenderingIntent
 CGImageGetRenderingIntent(CGImageRef self);
 

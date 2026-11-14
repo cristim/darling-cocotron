@@ -246,6 +246,7 @@ CGContextSetCalibratedRGBFillColor(CGContextRef context, CGFloat red,
                                    CGFloat green, CGFloat blue, CGFloat alpha);
 
 COREGRAPHICS_EXPORT void CGContextSetAlpha(CGContextRef context, CGFloat alpha);
+COREGRAPHICS_EXPORT bool CGContextSetEDRTargetHeadroom(CGContextRef context, float headroom);
 
 COREGRAPHICS_EXPORT void CGContextSetPatternPhase(CGContextRef context,
                                                   CGSize phase);

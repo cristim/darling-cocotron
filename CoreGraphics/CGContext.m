@@ -18,6 +18,7 @@ AN ACTION OF CONTRACT,TORT OR OTHERWISE,ARISING FROM,OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #include <limits.h>
+#include <stdio.h>
 
 #import "CGConversions.h"
 #import "CGGradientPrivate.h"
@@ -793,4 +794,15 @@ void CGContextShowGlyphsAtPositions(CGContextRef context,
     CGContextShowGlyphsWithAdvances(context, glyphs, advances,
                                     (unsigned) count);
     free(advances);
+}
+
+// GUESS (not in the public documentation): there is no EDR display path, so the target headroom cannot be set. The
+// Swift signature returns Bool and a caller must already handle false for a context that cannot do HDR; the
+// first call says so on stderr.
+bool CGContextSetEDRTargetHeadroom(CGContextRef context, float headroom) {
+    static int reported;
+    if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "CoreGraphics: CGContextSetEDRTargetHeadroom: there is no EDR display, the target headroom "
+                        "is not set (GUESS: not in the public documentation)\n");
+    return false;
 }
