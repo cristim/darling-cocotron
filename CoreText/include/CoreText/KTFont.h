@@ -44,3 +44,9 @@ enum { CGNullGlyph = 0x0 };
 // from +load. Raises if CoreText has already created a font, or if another
 // class is already registered: fonts must never be of two classes.
 CORETEXT_EXPORT void _CTFontSetConcreteClass(Class fontClass);
+
+// Makes CoreText create every font descriptor made from now on as an instance of descriptorClass, which must answer
+// -initWithFontAttributes:, -fontAttributes, -isEqual:, -hash and -_cfTypeID (CTFontDescriptorGetTypeID()). The stand-in
+// UIFoundation registers NSFontDescriptor from +load. Descriptors made earlier stay plain CF objects, which CoreText
+// reads as well, so registering late is not an error; registering a second, different class raises.
+CORETEXT_EXPORT void _CTFontDescriptorSetConcreteClass(Class descriptorClass);

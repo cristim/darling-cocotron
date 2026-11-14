@@ -2,6 +2,7 @@
 #import <CoreText/CTFont.h>
 #import "KTCoreTextInternal.h"
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSSet.h>
@@ -46,6 +47,14 @@ const CFStringRef kCTFontDescriptorLanguageAttribute = CFSTR("CocotronFontDescri
 // cache's UIFoundation defines one, toll-free bridged to CTFontDescriptor), descriptors are made instances of it, so
 // that class's methods, which call the functions below with self, find the attributes in the object. Without such a
 // class they keep CF's own class. The class is looked up, never assumed.
+//
+// A class registered with _CTFontDescriptorSetConcreteClass takes precedence over both: every descriptor made after the
+// registration is an instance of it and keeps its attributes in the instance, the way fonts are NSFont instances. The
+// stand-in UIFoundation registers its NSFontDescriptor, so that a CTFontDescriptorRef that cache code casts to
+// NSFontDescriptor answers that class's methods instead of stopping on an unrecognized selector in __NSCFType.
+// GUESS (not in the public documentation; needs a real-Mac probe of class(CTFontDescriptorRef) and of
+// isKindOfClass: NSFontDescriptor): that a CTFontDescriptorRef is an NSFontDescriptor. The public NSFontDescriptor
+// documentation says nothing about bridging to CTFontDescriptorRef, and says that the class does not support subclassing.
 struct __CTFontDescriptor {
     CFRuntimeBase base;
     CFDictionaryRef attributes;
@@ -81,6 +90,47 @@ CFTypeID CTFontDescriptorGetTypeID(void)
 {
     pthread_once(&descriptorTypeOnce, registerDescriptorType);
     return descriptorType;
+}
+
+// Set once, never cleared: a descriptor of a registered class must not outlive the knowledge that it is one.
+static Class concreteDescriptorClass;
+static pthread_mutex_t concreteDescriptorClassLock = PTHREAD_MUTEX_INITIALIZER;
+
+static Class registeredDescriptorClass(void)
+{
+    pthread_mutex_lock(&concreteDescriptorClassLock);
+    Class registered = concreteDescriptorClass;
+    pthread_mutex_unlock(&concreteDescriptorClassLock);
+    return registered;
+}
+
+// Descriptors made before the registration stay plain CF objects, and CoreText reads both kinds, so registering late
+// is not an error. A second, different class is: descriptors must never be of two registered classes.
+void _CTFontDescriptorSetConcreteClass(Class newClass)
+{
+    if (newClass == Nil)
+        [NSException raise:NSInvalidArgumentException format:@"_CTFontDescriptorSetConcreteClass(Nil)"];
+    pthread_mutex_lock(&concreteDescriptorClassLock);
+    Class existing = concreteDescriptorClass;
+    if (existing == Nil)
+        concreteDescriptorClass = newClass;
+    pthread_mutex_unlock(&concreteDescriptorClassLock);
+    if (existing != Nil && existing != newClass)
+        [NSException raise:NSInternalInconsistencyException
+                    format:@"_CTFontDescriptorSetConcreteClass(%@): CoreText already creates %@ descriptors", newClass, existing];
+}
+
+// Whether the object is an instance of the registered class (or a subclass). Walks the class chain without sending
+// a message, so it is safe on anything, including a plain CF descriptor whose second word is not an instance variable.
+static bool isConcreteDescriptor(CFTypeRef object)
+{
+    Class registered = registeredDescriptorClass();
+    if (registered == Nil)
+        return false;
+    for (Class c = object_getClass((id)object); c != Nil; c = class_getSuperclass(c))
+        if (c == registered)
+            return true;
+    return false;
 }
 
 static pthread_once_t bridgeOnce = PTHREAD_ONCE_INIT;
@@ -149,10 +199,12 @@ CFDictionaryRef KTCoreTextDescriptorAttributesFrom(CTFontDescriptorRef descripto
 {
     if (descriptor == NULL)
         return NULL;
-    if (KTCoreTextIsDescriptor(descriptor))
+    id object = (id)descriptor;
+    // An instance of the registered class has the CF type of descriptors too (its -_cfTypeID says so) but not this
+    // struct: its attributes are read through -fontAttributes below, never from the struct's offset.
+    if (!isConcreteDescriptor(descriptor) && KTCoreTextIsDescriptor(descriptor))
         return ((struct __CTFontDescriptor *)descriptor)->attributes;
 
-    id object = (id)descriptor;
     if ([object isKindOfClass:[NSDictionary class]])
         return (CFDictionaryRef)object;
     if (!isCacheDescriptorClass(object) && [object respondsToSelector:@selector(fontAttributes)]) {
@@ -171,6 +223,12 @@ CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attribu
             ? CFDictionaryCreateCopy(kCFAllocatorDefault, attributes)
             : CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks,
                                  &kCFTypeDictionaryValueCallBacks);
+    Class concrete = registeredDescriptorClass();
+    if (concrete != Nil) {
+        CTFontDescriptorRef made = (CTFontDescriptorRef)[[concrete alloc] initWithFontAttributes:(NSDictionary *)snapshot];
+        CFRelease(snapshot);
+        return made;
+    }
     pthread_once(&bridgeOnce, bridgeDescriptorClass);
     struct __CTFontDescriptor *descriptor = (struct __CTFontDescriptor *)_CFRuntimeCreateInstance(
             kCFAllocatorDefault, CTFontDescriptorGetTypeID(), sizeof(*descriptor) - sizeof(CFRuntimeBase), NULL);
