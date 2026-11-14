@@ -19,7 +19,10 @@
 
 // GUESS (not in the public documentation, not observed on a Mac), all of it:
 //  - the raw values of NSMediaLibrary (audio 1, image 2, movie 4);
-//  - defaults: not visible, a zero frame, all three libraries.
+//  - defaults: not visible, a zero frame, and the audio library (the documentation says one library is in use at a time and
+//    gives no default; the dossier proposed all three, which the documentation rules out; audio is the lowest value).
+// From Apple's documentation: only one nonzero library value is supported at a time; combined values use the lowest, which
+// the setter applies.
 // There is no Media Library Browser panel on Darling (the MediaLibrary framework does not exist), and a controller that
 // answered "visible" without showing anything would drop the effect without a trace, so asking it to become visible,
 // by setVisible:YES or togglePanel:, raises NSInternalInconsistencyException. The state that Mail and Notes read at
@@ -43,7 +46,7 @@
 
 - (instancetype) init {
     if ((self = [super init])) {
-        _mediaLibraries = NSMediaLibraryAudio | NSMediaLibraryImage | NSMediaLibraryMovie;
+        _mediaLibraries = NSMediaLibraryAudio;
     }
     return self;
 }
@@ -71,7 +74,7 @@
 }
 
 - (void) setMediaLibraries: (NSMediaLibrary) libraries {
-    _mediaLibraries = libraries;
+    _mediaLibraries = libraries & (0 - libraries);
 }
 
 - (IBAction) togglePanel: (id) sender {

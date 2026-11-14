@@ -23,13 +23,17 @@ int main(void) {
     NSMediaLibraryBrowserController *shared = [browser sharedMediaLibraryBrowserController];
     EXPECT(shared != nil && shared == [browser sharedMediaLibraryBrowserController], "the controller is a singleton");
     EXPECT(!shared.visible && NSEqualRects(shared.frame, NSZeroRect) &&
-           shared.mediaLibraries == (NSMediaLibraryAudio | NSMediaLibraryImage | NSMediaLibraryMovie),
-           "GUESS: defaults are not visible, a zero frame, all three libraries");
+           shared.mediaLibraries == NSMediaLibraryAudio,
+           "GUESS: defaults are not visible, a zero frame, the audio library (a single library: the documentation allows one at a time)");
     EXPECT(NSMediaLibraryAudio == 1 && NSMediaLibraryImage == 2 && NSMediaLibraryMovie == 4, "GUESS: library raw values 1, 2, 4");
     shared.frame = NSMakeRect(1, 2, 3, 4);
     shared.mediaLibraries = NSMediaLibraryImage;
     EXPECT(NSEqualRects(shared.frame, NSMakeRect(1, 2, 3, 4)) && shared.mediaLibraries == NSMediaLibraryImage,
            "frame and mediaLibraries are stored");
+    shared.mediaLibraries = NSMediaLibraryImage | NSMediaLibraryMovie;
+    EXPECT(shared.mediaLibraries == NSMediaLibraryImage, "combined library values use the lowest (documented)");
+    shared.mediaLibraries = 0;
+    EXPECT(shared.mediaLibraries == 0, "an empty library mask stays empty");
     shared.visible = NO;
     EXPECT(!shared.visible, "hiding the panel is accepted");
     EXPECT([raisedName(^{ shared.visible = YES; }) isEqual: NSInternalInconsistencyException] && !shared.visible,
