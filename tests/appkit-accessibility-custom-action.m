@@ -89,13 +89,17 @@ int main(void) {
 
     Performer *dying = [[Performer alloc] init];
     NSAccessibilityCustomAction *byDying = [[[cls alloc] initWithName: @"Dying" target: dying selector: @selector(perform)] autorelease];
-    EXPECT(byDying.target == dying, "the target is readable while it is alive");
+    // Reading a weak property autoreleases a retain: read inside a pool so that releasing the target really deallocates it.
+    BOOL readable;
+    @autoreleasepool { readable = byDying.target == dying; }
+    EXPECT(readable, "the target is readable while it is alive");
     [dying release];
     EXPECT(byDying.target == nil, "the target is weak: it reads nil once the target is gone");
 
     Performer *dyingBySetter = [[Performer alloc] init];
     byDying.target = dyingBySetter;
-    EXPECT(byDying.target == dyingBySetter, "the setter stores the target");
+    @autoreleasepool { readable = byDying.target == dyingBySetter; }
+    EXPECT(readable, "the setter stores the target");
     [dyingBySetter release];
     EXPECT(byDying.target == nil, "a target set through the setter is weak too");
 
