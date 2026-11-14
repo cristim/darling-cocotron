@@ -30,27 +30,14 @@
 
 CG_FAIL_LOUD(CGBitmapGetAlignedBytesPerRow)        // Maps
 CG_FAIL_LOUD(CGBitmapContextCreateWithDictionary)  // ColorSync Utility
-CG_FAIL_LOUD(CGSCopySpaces)                        // QuickTime Player
 
 // The window server (CGS) calls QuickTime Player, TV and ColorSync Utility import.
-CG_FAIL_LOUD(CGSRegisterConnectionNotifyProc)
-CG_FAIL_LOUD(CGSRemoveConnectionNotifyProc)
-CG_FAIL_LOUD(CGSSpaceCreate)
-CG_FAIL_LOUD(CGSSpaceDestroy)
-CG_FAIL_LOUD(CGSSpaceSetAbsoluteLevel)
-CG_FAIL_LOUD(CGSShowSpaces)
-CG_FAIL_LOUD(CGSHideSpaces)
-CG_FAIL_LOUD(CGSRemoveWindowsFromSpaces)
-CG_FAIL_LOUD(CGSSetHotKey)
-CG_FAIL_LOUD(CGSSetHotKeyEnabled)
-CG_FAIL_LOUD(CGSRemoveHotKey)
 CG_FAIL_LOUD(CGSIsZoomed)
 CG_FAIL_LOUD(CGSUnionRegion)
 CG_FAIL_LOUD(CGSOffsetRegion)
 CG_FAIL_LOUD(CGSReleaseRegion)
 CG_FAIL_LOUD(CGSGetRegionBounds)
 CG_FAIL_LOUD(CGSCopySpecifiedWindowShape)
-CG_FAIL_LOUD(CGSSetWindowCaptureExcludeShape)
 CG_FAIL_LOUD(CGSInputModifierKeyState)
 CG_FAIL_LOUD(CGSSetCursorFromData)
 CG_FAIL_LOUD(CGSSetSystemDefinedCursor)
