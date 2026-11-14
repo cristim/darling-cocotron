@@ -179,7 +179,5 @@ CGDataProviderCreateWithData(void *info, const void *data, size_t size,
 }
 
 COREGRAPHICS_EXPORT CFDataRef CGDataProviderCopyData(CGDataProviderRef self) {
-    if ([(id)self isKindOfClass:[CGCallbackDataProvider class]])
-        return (CFDataRef)[[NSData alloc] initWithData:[(id)self data]];
     return (CFDataRef) O2DataProviderCopyData((O2DataProviderRef)self);
 }
