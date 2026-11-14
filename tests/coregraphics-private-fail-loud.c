@@ -44,8 +44,7 @@ static int check(const char *name) {
 int main(void) {
     static const char *names[] = {
         "CGBitmapGetAlignedBytesPerRow", "CGBitmapContextCreateWithDictionary", "CGSCopySpaces",
-        "CGSDisableUpdateToken",
-        "CGSReenableUpdateToken", "CGFontGetParserFont",
+        "CGFontGetParserFont",
     };
     int failures = 0;
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) failures += check(names[i]);

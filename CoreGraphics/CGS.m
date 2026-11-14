@@ -25,6 +25,7 @@
 #import <CoreGraphics/CGWindowPrivate.h>
 #import <CoreGraphics/CGSSurface.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <unistd.h>
 
 static NSMutableDictionary<NSNumber*, CGSConnection*>* g_connections = nil;
@@ -315,6 +316,26 @@ CGError CGSSetWindowTransform(CGSConnectionID cid, CGSWindowID wid, CGAffineTran
 {
 	return CGSSetWindowTransformAtPlacement(cid, wid, 0, 0, transform);
 }
+
+// Calendar imports CGSDisableUpdateToken and CGSReenableUpdateToken. No permitted source documents them, so what
+// follows is a GUESS (not in the public documentation, not observed): by their names they are a balanced pair that
+// holds back and then releases the window server's screen updates for a window or connection, as the public
+// NSDisableScreenUpdates / NSEnableScreenUpdates pair does for an application. Without a window server a window's
+// contents are never composited behind the application's back, so there is nothing to hold back: both calls are
+// accepted and have no effect. They never read their arguments, which stays correct whatever the real prototype is,
+// and return 0, the CGError success value, in case a caller checks a result or keeps the first call's result as a
+// token for the second. The first call of each prints a note to stderr, so the call is never silent.
+#define CGS_UPDATE_TOKEN_NO_EFFECT(name) \
+	int name(void) \
+	{ \
+		static int reported; \
+		if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED)) \
+			fprintf(stderr, "CoreGraphics: " #name " accepts the request; screen updates are never held back\n"); \
+		return 0; \
+	}
+
+CGS_UPDATE_TOKEN_NO_EFFECT(CGSDisableUpdateToken)
+CGS_UPDATE_TOKEN_NO_EFFECT(CGSReenableUpdateToken)
 
 CGError CGSGetWindowTransformAtPlacement(CGSConnectionID cid, CGSWindowID wid, int32_t placement, void *reserved, CGAffineTransform *outTransform)
 {
