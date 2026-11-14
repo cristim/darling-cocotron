@@ -65,6 +65,4 @@ CG_FAIL_LOUD(CGColorSpaceCopyICCProfileDescription)
 CG_FAIL_LOUD(CGImageCreateCopyWithRenderingIntent)
 CG_FAIL_LOUD(CGEventSetWindowLocation)
 CG_FAIL_LOUD(CGPDFDocumentCopyOutputIntents)
-CG_FAIL_LOUD(CGSDisableUpdateToken)                // Calendar
-CG_FAIL_LOUD(CGSReenableUpdateToken)               // Calendar
 CG_FAIL_LOUD(CGFontGetParserFont)                  // Font Book
