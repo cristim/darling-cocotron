@@ -29,10 +29,10 @@
 // Atoll and DynamicNotch set `windowServerAware`, `scale` (1.0) and `enabled`; DynamicNotch also `ignoresScreenClip` and
 // `disablesOccludedBackdropBlurs`; the airi backdrop sets `allowsSubstituteColor`, `allowsGroupBlending`,
 // `allowsInPlaceFiltering`, `disablesOccludedBackdropBlurs`, `ignoresOffscreenGroups`, `scale` (0.25) and `bleedAmount`.
-// `groupName` (a string) and `marginWidth` (a number) have no open-source caller: their names are the task's and their
-// types are guessed from the names.
-// GUESS (not in the public documentation, not observed): the types, the defaults (enabled YES, scale 1, the rest NO, 0 or
-// nil) and that each only stores its value: nothing samples, blends or blurs, so none changes what is drawn.
+// (`groupName` and `marginWidth` have no open-source caller and no app needs them: they are not added.)
+// GUESS (not in the public documentation, not observed): the types, the defaults (enabled YES, scale 1, the rest NO or 0),
+// that the getter of `enabled` is named `isEnabled` (so `-enabled` does not respond; key-value coding finds either) and
+// that each property only stores its value: nothing samples, blends or blurs, so none changes what is drawn.
 @interface CABackdropLayer : CALayer {
     BOOL _windowServerAware;
     BOOL _enabled;
@@ -44,8 +44,6 @@
     BOOL _ignoresScreenClip;
     CGFloat _scale;
     CGFloat _bleedAmount;
-    CGFloat _marginWidth;
-    NSString *_groupName;
 }
 @property(assign, nonatomic) BOOL windowServerAware;
 @property(assign, nonatomic, getter=isEnabled) BOOL enabled;
@@ -57,6 +55,4 @@
 @property(assign, nonatomic) BOOL ignoresScreenClip;
 @property(assign, nonatomic) CGFloat scale;
 @property(assign, nonatomic) CGFloat bleedAmount;
-@property(assign, nonatomic) CGFloat marginWidth;
-@property(copy, nonatomic) NSString *groupName;
 @end

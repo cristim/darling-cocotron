@@ -22,8 +22,7 @@
 // Archive keys and -initWithLayer: copying go through key-value coding over these names. The archive keys are made up (GUESS).
 static NSArray *CABackdropValueKeys(void) {
     return @[ @"windowServerAware", @"enabled", @"allowsSubstituteColor", @"allowsGroupBlending", @"allowsInPlaceFiltering",
-              @"disablesOccludedBackdropBlurs", @"ignoresOffscreenGroups", @"ignoresScreenClip", @"scale", @"bleedAmount",
-              @"marginWidth", @"groupName" ];
+              @"disablesOccludedBackdropBlurs", @"ignoresOffscreenGroups", @"ignoresScreenClip", @"scale", @"bleedAmount" ];
 }
 
 @implementation CABackdropLayer
@@ -40,11 +39,6 @@ static NSArray *CABackdropValueKeys(void) {
     return self;
 }
 
-- (void) dealloc {
-    [_groupName release];
-    [super dealloc];
-}
-
 @synthesize windowServerAware = _windowServerAware;
 @synthesize enabled = _enabled;
 @synthesize allowsSubstituteColor = _allowsSubstituteColor;
@@ -55,8 +49,6 @@ static NSArray *CABackdropValueKeys(void) {
 @synthesize ignoresScreenClip = _ignoresScreenClip;
 @synthesize scale = _scale;
 @synthesize bleedAmount = _bleedAmount;
-@synthesize marginWidth = _marginWidth;
-@synthesize groupName = _groupName;
 
 - initWithLayer: (id) layer {
     self = [super initWithLayer: layer];
@@ -80,9 +72,12 @@ static NSArray *CABackdropValueKeys(void) {
     if (self == nil)
         return nil;
     [self _setBackdropDefaults];
-    NSSet *classes = [NSSet setWithObjects: [NSNumber class], [NSString class], nil];
+    // Every value is a number or a boolean: an archive that holds anything else under a key is rejected, not stored.
     for (NSString *key in CABackdropValueKeys()) {
-        id value = [coder decodeObjectOfClasses: classes forKey: key];
+        id value = [coder decodeObjectOfClass: [NSNumber class] forKey: key];
+        if (value != nil && ![value isKindOfClass: [NSNumber class]])
+            [NSException raise: NSInvalidUnarchiveOperationException
+                        format: @"CABackdropLayer value for %@ is not a number: %@", key, value];
         if (value != nil)
             [self setValue: value forKey: key];
     }
