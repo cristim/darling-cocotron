@@ -16,7 +16,6 @@
 */
 
 #import <Foundation/Foundation.h>
-#import <QuartzCore/CALayer.h>
 
 // Private QuartzCore names that stock applications import at launch (Freeform, Photos, Podcasts, Journal, Mail,
 // FindMy). Each is an NSString constant with the value a real Mac printed (macOS 26.1, probe 12 section 1,
@@ -40,12 +39,3 @@ NSString *const kCAContextDisplayName = @"displayName";
 NSString *const kCAPackageTypeArchive = @"com.apple.coreanimation-archive";
 NSString *const kCAContentsScalingRepeat = @"repeat";
 NSString *const kCAContentsFormatRGBA8ColorRGBA8LinearGlyphMask = @"RGBA8ColorRGBA8Mask";
-
-// Private layer class (Podcasts). It exists on the real Mac (probe 12, darling_probe12.txt line 21). GUESS, not in
-// the public documentation and not observed: the superclass is CALayer (type) and the class has no interface of
-// its own (meaning: it behaves as a plain layer).
-@interface CAPortalLayer : CALayer
-@end
-
-@implementation CAPortalLayer
-@end
