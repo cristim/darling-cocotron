@@ -17,16 +17,21 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// From Apple's documentation: the indicator is as tall as the view's frame and is centered horizontally in it; the default
+// color is the text insertion point color.
 // GUESS (not in the public documentation, not observed on a Mac), all of it:
 //  - the raw values of the display mode (automatic 0, hidden 1, visible 2) and of the automatic-mode options;
 //  - a new indicator is in automatic mode, and automatic mode draws like visible mode: a solid bar, with no blink and
 //    no effects view (the documentation says the system manages automatic mode, which this tree cannot do);
+//  - the bar is 1 point wide (the documentation gives no width);
 //  - the default color is +[NSColor textInsertionPointColor]; setting a nil color restores it.
 // automaticModeOptions and effectsViewInserter are stored and never used: nothing here draws a dictation glow.
 
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
 #import <AppKit/NSTextInsertionIndicator.h>
+
+static const CGFloat kBarWidth = 1;
 
 @implementation NSTextInsertionIndicator {
     NSTextInsertionIndicatorDisplayMode _displayMode;
@@ -93,8 +98,9 @@
 
 - (void) drawRect: (NSRect) rect {
     if (_displayMode != NSTextInsertionIndicatorDisplayModeHidden) {
+        NSRect bounds = [self bounds];
         [_color setFill];
-        NSRectFill([self bounds]);
+        NSRectFill(NSMakeRect(floor(NSMidX(bounds) - kBarWidth / 2), bounds.origin.y, kBarWidth, bounds.size.height));
     }
 }
 

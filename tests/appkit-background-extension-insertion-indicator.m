@@ -70,7 +70,11 @@ int main(void) {
     bar.automaticModeOptions = NSTextInsertionIndicatorAutomaticModeOptionsShowWhileTracking;
     EXPECT(bar.automaticModeOptions == NSTextInsertionIndicatorAutomaticModeOptionsShowWhileTracking, "options are stored");
     bar.color = blue;
-    EXPECT(alphaAt(drawn(bar), 1, 12) != 0, "GUESS: automatic mode draws a bar");
+    NSBitmapImageRep *barRep = drawn(bar);
+    EXPECT(alphaAt(barRep, 1, 12) != 0 && alphaAt(barRep, 1, 5) != 0 && alphaAt(barRep, 1, 19) != 0,
+           "GUESS: automatic mode draws a bar, as tall as the frame (documented), 1 point wide");
+    EXPECT(alphaAt(barRep, 0, 12) == 0 && alphaAt(barRep, 3, 12) == 0,
+           "the bar is narrow and centered horizontally in the frame (documented), not a filled frame");
     bar.displayMode = NSTextInsertionIndicatorDisplayModeHidden;
     EXPECT(alphaAt(drawn(bar), 1, 12) == 0, "a hidden indicator draws nothing");
     bar.displayMode = NSTextInsertionIndicatorDisplayModeVisible;
