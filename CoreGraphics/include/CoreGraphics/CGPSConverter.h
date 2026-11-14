@@ -2,6 +2,8 @@
 #define CGPSCONVERTER_H
 
 #import <CoreFoundation/CoreFoundation.h>
+#import <CoreGraphics/CGDataConsumer.h>
+#import <CoreGraphics/CGDataProvider.h>
 
 typedef struct CF_BRIDGED_TYPE(id) CGPSConverter* CGPSConverterRef;
 
@@ -25,5 +27,8 @@ typedef struct CGPSConverterCallbacks {
 } CGPSConverterCallbacks;
 
 extern CGPSConverterRef CGPSConverterCreate(void *info, const CGPSConverterCallbacks *callbacks, CFDictionaryRef options);
+extern bool CGPSConverterConvert(CGPSConverterRef converter, CGDataProviderRef provider, CGDataConsumerRef consumer, CFDictionaryRef options);
+extern bool CGPSConverterAbort(CGPSConverterRef converter);
+extern bool CGPSConverterIsConverting(CGPSConverterRef converter);
 
 #endif /* CGPSCONVERTER_H */
