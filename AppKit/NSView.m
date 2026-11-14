@@ -58,6 +58,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSCoder+AppKit.h"
 
 static char installedViewConstraintsKey;
+static char archivedViewConstraintsKey;
 
 @class IBMetricsTable;
 
@@ -334,7 +335,16 @@ typedef struct __VFlags {
         [self setCanDrawConcurrently:
                         [keyed decodeBoolForKey: @"NSViewCanDrawConcurrently"]];
 
-        // TODO: NSViewConstraints, NSViewLayoutGuides, ...
+        // The constraints Interface Builder archives under a view are the ones
+        // whose common ancestor it is; the view owns them. They are not
+        // installed (not in -constraints), but outlets of the nib's objects
+        // point at them, so they must live as long as the view.
+        if ([keyed containsValueForKey: @"NSViewConstraints"])
+            objc_setAssociatedObject(self, &archivedViewConstraintsKey,
+                                     [keyed decodeObjectForKey: @"NSViewConstraints"],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+        // TODO: NSViewLayoutGuides, ...
 
         _needsDisplay = YES;
         _invalidRectCount = 0;
