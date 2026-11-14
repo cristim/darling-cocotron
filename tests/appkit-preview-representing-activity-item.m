@@ -90,6 +90,7 @@ int main(void) {
     NSImage *icon = [[[NSImage alloc] initWithSize: NSMakeSize(2, 2)] autorelease];
     id<NSPreviewRepresentableActivityItem> withImages = [[[cls alloc] initWithItem: payload title: @"Note" image: image icon: icon] autorelease];
     EXPECT(withImages.item == payload, "building the item from images never raises");
+    BOOL installed = NO;
     if (![NSItemProvider instancesRespondToSelector: initWithObject]) {
         EXPECT([readProvider(withImages, @selector(imageProvider), &read) isEqual: NSInternalInconsistencyException],
                "GUESS: reading the image provider raises where NSItemProvider has no -initWithObject:");
@@ -101,6 +102,7 @@ int main(void) {
             return provider;
         });
         EXPECT(class_addMethod([NSItemProvider class], initWithObject, record, "@@:@"), "the test can add -initWithObject: to NSItemProvider");
+        installed = YES;
     }
     id<NSPreviewRepresentableActivityItem> mapped = [[[cls alloc] initWithItem: payload title: @"Note" image: image icon: icon] autorelease];
     EXPECT(readProvider(mapped, @selector(imageProvider), &read) == nil && read != nil, "GUESS: an image becomes a provider");
@@ -108,8 +110,10 @@ int main(void) {
     EXPECT(readProvider(mapped, @selector(iconProvider), &read) == nil && read != nil && read != firstImage,
            "GUESS: an icon becomes its own provider");
     id firstIcon = read;
-    EXPECT(objc_getAssociatedObject(firstImage, &wrappedKey) == image, "GUESS: the image provider wraps the image");
-    EXPECT(objc_getAssociatedObject(firstIcon, &wrappedKey) == icon, "GUESS: the icon provider wraps the icon");
+    if (installed) { // what a provider wraps can only be read back from the test's own -initWithObject:
+        EXPECT(objc_getAssociatedObject(firstImage, &wrappedKey) == image, "GUESS: the image provider wraps the image");
+        EXPECT(objc_getAssociatedObject(firstIcon, &wrappedKey) == icon, "GUESS: the icon provider wraps the icon");
+    }
     EXPECT(readProvider(mapped, @selector(imageProvider), &read) == nil && read == firstImage &&
            readProvider(mapped, @selector(iconProvider), &read) == nil && read == firstIcon,
            "GUESS: a second read returns the same provider");
