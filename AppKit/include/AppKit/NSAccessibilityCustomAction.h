@@ -35,8 +35,8 @@
 
 @property(copy) NSString *name;
 @property(copy) BOOL (^handler)(void);
-// Not retained: the documentation calls the target weak (the Swift type is an optional NSObjectProtocol).
-@property(assign) id<NSObject> target;
+// Weak, as documented: not retained, and nil once the target is gone.
+@property(weak) id<NSObject> target;
 @property SEL selector;
 
 @end

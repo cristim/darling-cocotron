@@ -26,7 +26,18 @@ __attribute__((noinline)) static void installStackHandler(id action, int token, 
     [action setHandler: stackHandler];
 }
 
+// Same for the initialiser: the literal lives in this function's frame, which is gone when it returns.
+__attribute__((noinline)) static id makeStackAction(Class cls, int token, void **stackAddress) {
+    BOOL (^stackHandler)(void) = ^BOOL {
+        gHandlerSaw = token;
+        return YES;
+    };
+    *stackAddress = (void *) stackHandler;
+    return [[[cls alloc] initWithName: @"Stack" handler: stackHandler] autorelease];
+}
+
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     Class cls = NSClassFromString(@"NSAccessibilityCustomAction");
     EXPECT(cls != Nil, "NSAccessibilityCustomAction exists");
@@ -38,7 +49,7 @@ int main(void) {
         return calls == 1;
     }] autorelease];
     [name setString: @"changed"];
-    EXPECT([byHandler.name isEqual: @"Archive"], "GUESS: the name is copied");
+    EXPECT([byHandler.name isEqual: @"Archive"], "the name is copied");
     EXPECT(byHandler.handler != nil && byHandler.target == nil && byHandler.selector == NULL,
            "GUESS: the handler form leaves the target nil and the selector NULL");
     EXPECT(byHandler.handler() == YES && byHandler.handler() == NO && calls == 2,
@@ -50,9 +61,16 @@ int main(void) {
     void *stackAddress = NULL;
     installStackHandler(nilHandler, 41, &stackAddress);
     EXPECT(stackAddress != NULL && (void *) nilHandler.handler != stackAddress,
-           "GUESS: the action holds a heap copy of the handler, not the caller's stack block");
+           "the action holds a heap copy of the handler, not the caller's stack block");
     gHandlerSaw = 0;
     EXPECT(nilHandler.handler() == YES && gHandlerSaw == 41, "the copied handler still has the value it captured after the installing function returned");
+
+    void *initAddress = NULL;
+    NSAccessibilityCustomAction *byStack = makeStackAction(cls, 17, &initAddress);
+    EXPECT(initAddress != NULL && (void *) byStack.handler != initAddress,
+           "the initialiser holds a heap copy of the handler, not the caller's stack block");
+    gHandlerSaw = 0;
+    EXPECT(byStack.handler() == YES && gHandlerSaw == 17, "the handler given to the initialiser still works after the calling function returned");
 
     Performer *performer = [[Performer alloc] init];
     NSUInteger before = [performer retainCount];
@@ -61,6 +79,12 @@ int main(void) {
            "the target form keeps the name, target and selector");
     EXPECT([performer retainCount] == before, "the target is not retained (the documentation calls it weak)");
     EXPECT(byTarget.handler == nil, "GUESS: the target form leaves the handler nil");
+
+    Performer *dying = [[Performer alloc] init];
+    NSAccessibilityCustomAction *byDying = [[[cls alloc] initWithName: @"Dying" target: dying selector: @selector(perform)] autorelease];
+    EXPECT(byDying.target == dying, "the target is readable while it is alive");
+    [dying release];
+    EXPECT(byDying.target == nil, "the target is weak: it reads nil once the target is gone");
 
     byTarget.name = @"Renamed";
     byTarget.selector = @selector(description);
