@@ -59,3 +59,19 @@ const CFStringRef kCTFontContentSizeCategoryAccessibilityXXXL = CFSTR("kCTFontCo
 // for NSFontDescriptorSystemDesignSerif, so the two spellings of the design compare equal. The real value needs
 // a real Mac. Only the serif design is imported by a stock app so far; the others are not added.
 const CFStringRef kCTFontUIFontDesignSerif = CFSTR("NSCTFontUIFontDesignSerif");
+
+// Documented attribute and key names (the documentation gives the names and the CFString type). The values are
+// observed on a real Mac (rung 4, macOS 26.1, our own probe symbols_d_probe1); the line of the probe output is in
+// each comment.
+const CFStringRef kCTFontDescriptorMatchingPercentage = CFSTR("CTFontDescriptorMatchingPercentage"); // probe1:44
+const CFStringRef kCTFontDownloadableAttribute = CFSTR("NSCTFontDownloadableAttribute"); // probe1:42
+const CFStringRef kCTFontDownloadedAttribute = CFSTR("NSCTFontDownloadedAttribute"); // probe1:43
+const CFStringRef kCTFontOpticalSizeAttribute = CFSTR("NSCTFontOpticalSizeAttribute"); // probe1:40
+
+// Documented string attribute names (Apple's public CoreText documentation: CFString, macOS 10.5 to 10.12). The
+// documentation gives the names and the type, not the values.
+// GUESS (NEEDS-REAL-MAC): each carries its own name.
+const CFStringRef kCTHorizontalInVerticalFormsAttributeName = CFSTR("kCTHorizontalInVerticalFormsAttributeName");
+const CFStringRef kCTStrokeColorAttributeName = CFSTR("kCTStrokeColorAttributeName");
+const CFStringRef kCTTabColumnTerminatorsAttributeName = CFSTR("kCTTabColumnTerminatorsAttributeName");
+const CFStringRef kCTWritingDirectionAttributeName = CFSTR("kCTWritingDirectionAttributeName");
