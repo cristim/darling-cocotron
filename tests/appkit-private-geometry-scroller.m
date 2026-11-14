@@ -29,6 +29,7 @@ int main(void) {
     EXPECT(same(integral(CGRectMake(2, 2, -1, -1), 1), 1, 1, 1, 1), "GUESS: a negative size is standardized first");
     EXPECT(same(integral(r, 0), 0, 0, 2, 2) && same(integral(r, -2), 0, 0, 2, 2),
            "GUESS: a scale of 0 or less is treated as 1");
+    EXPECT(same(integral(r, NAN), 0, 0, 2, 2), "GUESS: a NaN scale is treated as 1");
     EXPECT(CGRectIsNull(integral(CGRectNull, 2)), "GUESS: the null rect stays null");
 
     EXPECT(recommended() == [NSScroller preferredScrollerStyle],
