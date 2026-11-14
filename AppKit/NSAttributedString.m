@@ -98,6 +98,12 @@ NSAttributedStringDocumentReadingOptionKey NSDefaultAttributesDocumentOption = @
 NSAttributedStringDocumentReadingOptionKey NSCharacterEncodingDocumentOption = @"CharacterEncoding";
 NSAttributedStringDocumentReadingOptionKey NSTextEncodingNameDocumentOption = @"TextEncodingName";
 NSAttributedStringDocumentReadingOptionKey NSBaseURLDocumentOption = @"BaseURL";
+
+// GUESS (not in the public documentation, not observed on a Mac): Mail imports it. The sibling document options
+// above drop the "NS" and "DocumentOption" affixes, so this value could equally be "ReaderDelegate"; only
+// equality with the symbol matters because the reading code in this tree ignores option keys it does not know, so
+// a reader delegate passed under it is never called (known gap).
+NSAttributedStringDocumentReadingOptionKey NSReaderDelegateDocumentOption = @"NSReaderDelegateDocumentOption";
 NSAttributedStringDocumentReadingOptionKey NSTimeoutDocumentOption = @"Timeout";
 NSAttributedStringDocumentReadingOptionKey NSWebPreferencesDocumentOption = @"WebPreferences";
 NSAttributedStringDocumentReadingOptionKey NSWebResourceLoadDelegateDocumentOption = @"WebResourceLoadDelegate";
