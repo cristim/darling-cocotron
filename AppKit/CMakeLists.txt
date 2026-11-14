@@ -427,6 +427,7 @@ set(AppKit_sources
 	NSPrivateUnimplemented.m
 	NSOpenGLLayer.m
 	NSCollectionViewLayout.m
+	NSCollectionViewCompositionalLayout.m
 
 	NSSharingService.m
 	NSPrivateFunctions.m
