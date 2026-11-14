@@ -33,10 +33,7 @@ CG_FAIL_LOUD(CGBitmapContextCreateWithDictionary)  // ColorSync Utility
 
 // The window server (CGS) calls QuickTime Player, TV and ColorSync Utility import.
 CG_FAIL_LOUD(CGSIsZoomed)
-CG_FAIL_LOUD(CGSUnionRegion)
 CG_FAIL_LOUD(CGSOffsetRegion)
-CG_FAIL_LOUD(CGSReleaseRegion)
-CG_FAIL_LOUD(CGSGetRegionBounds)
 CG_FAIL_LOUD(CGSCopySpecifiedWindowShape)
 CG_FAIL_LOUD(CGSInputModifierKeyState)
 CG_FAIL_LOUD(CGSSetCursorFromData)

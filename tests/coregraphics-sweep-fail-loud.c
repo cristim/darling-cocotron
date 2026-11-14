@@ -44,10 +44,7 @@ static int check(const char *name) {
 int main(void) {
     static const char *names[] = {
         "CGSIsZoomed",
-        "CGSUnionRegion",
         "CGSOffsetRegion",
-        "CGSReleaseRegion",
-        "CGSGetRegionBounds",
         "CGSCopySpecifiedWindowShape",
         "CGSInputModifierKeyState",
         "CGSSetCursorFromData",
