@@ -423,6 +423,7 @@ set(AppKit_sources
 	NSCustomTouchBarItem.m
 	NSGestureRecognizer.m
 	NSClickGestureRecognizer.m
+	NSMediaLibraryBrowserController.m
 	NSDraggingItem.m
 	NSGroupTouchBarItem.m
 	NSPDFPanel.m
