@@ -1,0 +1,76 @@
+#import <AppKit/AppKit.h>
+#include <stdio.h>
+
+#define EXPECT(cond, msg) do { if (!(cond)) { printf("FAIL: %s\n", msg); return 1; } } while (0)
+
+// The members are the ones Apple's documentation lists for NSAccessibilityCustomAction. What is not in the public
+// documentation is marked GUESS: copying of name and handler, the unset members of the other initialiser, no validation.
+// Classes are resolved by name so that a build without them prints a FAIL line instead of failing to link.
+static int gHandlerSaw;
+
+@interface Performer : NSObject
+@end
+@implementation Performer
+- (BOOL) perform {
+    return YES;
+}
+@end
+
+// The literal captures a local, so it is a stack block that dies when this function returns: the action has to copy it.
+__attribute__((noinline)) static void installStackHandler(id action, int token, void **stackAddress) {
+    BOOL (^stackHandler)(void) = ^BOOL {
+        gHandlerSaw = token;
+        return YES;
+    };
+    *stackAddress = (void *) stackHandler;
+    [action setHandler: stackHandler];
+}
+
+int main(void) {
+    NSAutoreleasePool *pool = [NSAutoreleasePool new];
+    Class cls = NSClassFromString(@"NSAccessibilityCustomAction");
+    EXPECT(cls != Nil, "NSAccessibilityCustomAction exists");
+
+    __block int calls = 0;
+    NSMutableString *name = [NSMutableString stringWithString: @"Archive"];
+    NSAccessibilityCustomAction *byHandler = [[[cls alloc] initWithName: name handler: ^BOOL {
+        calls++;
+        return calls == 1;
+    }] autorelease];
+    [name setString: @"changed"];
+    EXPECT([byHandler.name isEqual: @"Archive"], "GUESS: the name is copied");
+    EXPECT(byHandler.handler != nil && byHandler.target == nil && byHandler.selector == NULL,
+           "GUESS: the handler form leaves the target nil and the selector NULL");
+    EXPECT(byHandler.handler() == YES && byHandler.handler() == NO && calls == 2,
+           "the handler is the one given and its result is returned");
+
+    NSAccessibilityCustomAction *nilHandler = [[[cls alloc] initWithName: @"Plain" handler: nil] autorelease];
+    EXPECT([nilHandler.name isEqual: @"Plain"] && nilHandler.handler == nil, "the handler may be nil");
+
+    void *stackAddress = NULL;
+    installStackHandler(nilHandler, 41, &stackAddress);
+    EXPECT(stackAddress != NULL && (void *) nilHandler.handler != stackAddress,
+           "GUESS: the action holds a heap copy of the handler, not the caller's stack block");
+    gHandlerSaw = 0;
+    EXPECT(nilHandler.handler() == YES && gHandlerSaw == 41, "the copied handler still has the value it captured after the installing function returned");
+
+    Performer *performer = [[Performer alloc] init];
+    NSUInteger before = [performer retainCount];
+    NSAccessibilityCustomAction *byTarget = [[[cls alloc] initWithName: @"Perform" target: performer selector: @selector(perform)] autorelease];
+    EXPECT([byTarget.name isEqual: @"Perform"] && byTarget.target == performer && byTarget.selector == @selector(perform),
+           "the target form keeps the name, target and selector");
+    EXPECT([performer retainCount] == before, "the target is not retained (the documentation calls it weak)");
+    EXPECT(byTarget.handler == nil, "GUESS: the target form leaves the handler nil");
+
+    byTarget.name = @"Renamed";
+    byTarget.selector = @selector(description);
+    byTarget.target = nil;
+    byTarget.handler = ^BOOL { return NO; };
+    EXPECT([byTarget.name isEqual: @"Renamed"] && byTarget.selector == @selector(description) && byTarget.target == nil &&
+           byTarget.handler != nil && byTarget.handler() == NO, "every property can be set (the documentation declares them all var)");
+    [performer release];
+
+    [pool drain];
+    printf("PASS: NSAccessibilityCustomAction\n");
+    return 0;
+}

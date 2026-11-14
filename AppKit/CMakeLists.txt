@@ -440,6 +440,7 @@ set(AppKit_sources
 	NSCollectionViewCompositionalLayout.m
 
 	NSSharingService.m
+	NSAccessibilityCustomAction.m
 	MacWorkspace.m
 	NSCoder+AppKit.m
 
