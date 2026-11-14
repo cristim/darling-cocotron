@@ -41,6 +41,19 @@
     return attributes;
 }
 
+// The documentation says subclasses implement isEqual: and hash, so the base class compares its three values.
+- (BOOL) isEqual: (id) other {
+    if (![other isKindOfClass: [NSScrubberLayoutAttributes class]]) {
+        return NO;
+    }
+    NSScrubberLayoutAttributes *attributes = other;
+    return _itemIndex == attributes->_itemIndex && NSEqualRects(_frame, attributes->_frame) && _alpha == attributes->_alpha;
+}
+
+- (NSUInteger) hash {
+    return (NSUInteger) _itemIndex;
+}
+
 - (id) copyWithZone: (NSZone *) zone {
     NSScrubberLayoutAttributes *copy = [[[self class] allocWithZone: zone] init];
     copy.itemIndex = _itemIndex;

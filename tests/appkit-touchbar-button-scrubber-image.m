@@ -49,6 +49,16 @@ int main(void) {
     NSScrubberLayoutAttributes *copy = [layout copy];
     EXPECT(copy != layout && copy.itemIndex == 3 && copy.alpha == 0.5 && NSEqualRects(copy.frame, NSMakeRect(1, 2, 3, 4)),
            "copying keeps the index, frame and alpha");
+    EXPECT([copy isEqual: layout] && [copy hash] == [layout hash], "a copy is equal to the original and hashes the same");
+    NSScrubberLayoutAttributes *other = [copy copy];
+    ((NSScrubberLayoutAttributes *) other).alpha = 0.25;
+    EXPECT(![other isEqual: layout], "attributes that differ in alpha are not equal");
+    other.alpha = 0.5;
+    other.itemIndex = 4;
+    EXPECT(![other isEqual: layout], "attributes that differ in item index are not equal");
+    other.itemIndex = 3;
+    other.frame = NSMakeRect(1, 2, 3, 5);
+    EXPECT(![other isEqual: layout], "attributes that differ in frame are not equal");
 
     [pool drain];
     printf("PASS: NSButtonTouchBarItem, NSScrubberImageItemView, NSScrubberLayoutAttributes\n");
