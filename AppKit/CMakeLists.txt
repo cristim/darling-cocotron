@@ -429,6 +429,7 @@ set(AppKit_sources
 	NSCollectionViewLayout.m
 
 	NSSharingService.m
+	NSPrivateFunctions.m
 	MacWorkspace.m
 	NSCoder+AppKit.m
 
