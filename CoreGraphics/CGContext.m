@@ -442,11 +442,14 @@ void CGContextGetLineDashPattern(CGContextRef context, CGFloat *phase, CGFloat *
         for (size_t i = 0; i < state->_dashLengthsCount; i++)
             lengths[i] = state->_dashLengths[i];
     }
+}
+
 // Private: the alpha that CGContextSetAlpha set on the current graphics state, so a CGContextRestoreGState brings
 // the saved one back. The prototype, CGFloat(CGContextRef), is a GUESS (not in the public documentation, not
 // observed) by the name and by CGContextSetAlpha, whose pair it is; WebKit's CoreGraphicsSPI.h declares the same
 // shape for CGGStateGetAlpha. GUESS: a NULL context answers 0, as CGContextGetLineDashCount does.
 CGFloat CGContextGetAlpha(CGContextRef context) {
+    if (context == NULL)
         return 0;
     return O2GStateAlpha(O2ContextCurrentGState((O2ContextRef)context));
 }
