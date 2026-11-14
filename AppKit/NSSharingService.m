@@ -27,6 +27,8 @@ NSSharingServiceName const NSSharingServiceNamePostOnLinkedIn = @"com.apple.shar
 // sharing session) does not exist here.
 NSSharingServiceName const NSSharingServiceNameCloudSharing = @"com.apple.share.CloudSharing";
 
+NSString *const NSSharingServiceParametersDefaultRecipientsKey = @"NSSharingServiceParametersDefaultRecipientsKey";
+
 @implementation NSSharingService
 
 + (NSArray<NSSharingService *> *) sharingServicesForItems: (NSArray *) items {

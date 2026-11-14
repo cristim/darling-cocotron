@@ -37,6 +37,9 @@ APPKIT_EXPORT NSSharingServiceName const NSSharingServiceNamePostOnTwitter;
 
 APPKIT_EXPORT NSSharingServiceName const NSSharingServiceNameCloudSharing;
 
+// Private: not in the public documentation (Calendar binds it; the type is a GUESS, the value is observed).
+APPKIT_EXPORT NSString *const NSSharingServiceParametersDefaultRecipientsKey;
+
 @class NSImage, NSArray, NSMenu, NSView;
 @protocol NSSharingServiceDelegate, NSSharingServicePickerDelegate;
 
