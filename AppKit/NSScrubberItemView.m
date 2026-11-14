@@ -60,3 +60,43 @@
 }
 
 @end
+
+@implementation NSScrubberImageItemView {
+    NSImageView *_imageView;
+}
+
+- (instancetype) initWithFrame: (NSRect) frame {
+    if ((self = [super initWithFrame: frame])) {
+        _imageView = [[NSImageView alloc] initWithFrame: [self bounds]];
+        [_imageView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+        [self addSubview: _imageView];
+    }
+    return self;
+}
+
+- (void) dealloc {
+    [_imageView release];
+    [super dealloc];
+}
+
+- (NSImageView *) imageView {
+    return _imageView;
+}
+
+- (NSImage *) image {
+    return [_imageView image];
+}
+
+- (void) setImage: (NSImage *) image {
+    [_imageView setImage: image];
+}
+
+- (NSImageAlignment) imageAlignment {
+    return [_imageView imageAlignment];
+}
+
+- (void) setImageAlignment: (NSImageAlignment) alignment {
+    [_imageView setImageAlignment: alignment];
+}
+
+@end
