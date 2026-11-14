@@ -120,6 +120,7 @@ set(CoreGraphics_sources
 	CGPrivateFailLoud.c
 	CGBitmapAlignment.c
 	CGContextCompositeOperation.m
+	CGFloatIsValid.c
 	CGEvent.m
 	CGEventSource.m
 	CGEventTap.m
