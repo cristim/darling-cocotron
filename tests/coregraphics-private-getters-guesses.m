@@ -1,4 +1,5 @@
-#include <CoreGraphics/CoreGraphics.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <signal.h>
 #include <stdio.h>
@@ -17,6 +18,13 @@ typedef int (*TypeFn)(CGContextRef);
 typedef bool (*HasAlphaFn)(CGImageRef);
 typedef bool (*EqualFn)(CGColorSpaceRef, CGColorSpaceRef);
 typedef CGColorSpaceModel (*ModelFn)(CGColorSpaceRef);
+
+// Onyx2D's own initializers make the two classes of space that Cocotron has no public creator for (the same way as
+// tests/coregraphics-colorspace-indexed-output.m).
+@interface NSObject (OnyxColorSpaces)
+- (id)initWithColorSpace:(CGColorSpaceRef)base hival:(size_t)hival bytes:(const unsigned char *)bytes;
+- (id)initWithComponentNames:(const char **)names alternateSpace:(CGColorSpaceRef)alternate tintTransform:(void *)tint;
+@end
 
 static int failures;
 #define EXPECT(condition, message) \
@@ -94,6 +102,15 @@ int main(void) {
         EXPECT(hasAlpha(image) == kinds[i].expected, message);
         CGImageRelease(image); CGContextRelease(c);
     }
+    // Images made by CGImageCreate: no alpha, and alpha only.
+    static unsigned char pixels[2 * 2 * 3];
+    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, sizeof pixels, NULL);
+    CGImageRef rgbNone = CGImageCreate(2, 2, 8, 24, 6, rgb, kCGImageAlphaNone, provider, NULL, false, kCGRenderingIntentDefault);
+    CGImageRef grayNone = CGImageCreate(2, 2, 8, 8, 2, gray, kCGImageAlphaNone, provider, NULL, false, kCGRenderingIntentDefault);
+    CGImageRef alphaOnly = CGImageCreate(2, 2, 8, 8, 2, gray, kCGImageAlphaOnly, provider, NULL, false, kCGRenderingIntentDefault);
+    EXPECT(rgbNone != NULL && !hasAlpha(rgbNone), "GUESS: an RGB image with alpha info None has no alpha");
+    EXPECT(grayNone != NULL && !hasAlpha(grayNone), "GUESS: a gray image with alpha info None has no alpha");
+    EXPECT(alphaOnly != NULL && hasAlpha(alphaOnly), "GUESS: an image with alpha info AlphaOnly has alpha");
     EXPECT(!hasAlpha(NULL), "GUESS: a NULL image has no alpha");
 
     // CGColorSpaceEqualToColorSpace.
@@ -103,6 +120,22 @@ int main(void) {
     EXPECT(!equal(rgb, srgb), "GUESS: device RGB is not sRGB");
     EXPECT(!equal(srgb, p3), "GUESS: sRGB is not Display P3");
     EXPECT(!equal(rgb, gray) && !equal(gray, cmyk), "GUESS: spaces of different models are not equal");
+    // Indexed and DeviceN spaces carry parameters Onyx2D cannot compare: the same object is equal to itself, two
+    // different objects of the same parameters are reported not equal (GUESS: a false negative is harmless).
+    static const unsigned char palette[6] = { 255, 0, 0, 0, 0, 255 };
+    Class indexedClass = NSClassFromString(@"O2ColorSpace_indexed"), deviceNClass = NSClassFromString(@"O2ColorSpace_DeviceN");
+    if (indexedClass == Nil || deviceNClass == Nil) { printf("FAIL: Onyx2D's indexed and DeviceN classes exist\n"); return 1; }
+    CGColorSpaceRef indexed1 = (CGColorSpaceRef) [[indexedClass alloc] initWithColorSpace:rgb hival:1 bytes:palette];
+    CGColorSpaceRef indexed2 = (CGColorSpaceRef) [[indexedClass alloc] initWithColorSpace:rgb hival:1 bytes:palette];
+    const char *names[2] = { "Spot A", "Spot B" };
+    CGColorSpaceRef deviceN1 = (CGColorSpaceRef) [[deviceNClass alloc] initWithComponentNames:names alternateSpace:rgb tintTransform:NULL];
+    CGColorSpaceRef deviceN2 = (CGColorSpaceRef) [[deviceNClass alloc] initWithComponentNames:names alternateSpace:rgb tintTransform:NULL];
+    EXPECT(indexed1 && indexed2 && deviceN1 && deviceN2, "the indexed and DeviceN spaces were made");
+    EXPECT(equal(indexed1, indexed1), "GUESS: an indexed space equals itself");
+    EXPECT(!equal(indexed1, indexed2), "GUESS: two different indexed space objects are reported not equal, their palettes are not compared");
+    EXPECT(!equal(indexed1, rgb) && !equal(rgb, indexed1), "GUESS: an indexed space does not equal its base");
+    EXPECT(equal(deviceN1, deviceN1), "GUESS: a DeviceN space equals itself");
+    EXPECT(!equal(deviceN1, deviceN2), "GUESS: two different DeviceN space objects are reported not equal, their tint transforms are not compared");
     EXPECT(equal(NULL, NULL), "GUESS: NULL equals NULL");
     EXPECT(!equal(rgb, NULL) && !equal(NULL, rgb), "GUESS: a space does not equal NULL");
 

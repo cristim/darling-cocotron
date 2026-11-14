@@ -87,6 +87,19 @@ int main(void) {
     aborted = 0;
     unite(CGRectMake(0, 0, 10, 10), CGRectMake(0, 11, 10, 5), NULL, &aborted);
     EXPECT(aborted, "GUESS: two rectangles of the same width with a gap between them abort loudly");
+    // Both orders of every gap, so that neither half of the overlap test of either axis can be dropped.
+    struct { CGRect a, b; const char *what; } gaps[] = {
+        { {{0, 11}, {10, 5}}, {{0, 0}, {10, 10}}, "same width, the first above the second with a gap" },
+        { {{0, 0}, {10, 10}}, {{11, 0}, {5, 10}}, "same height, the second to the right with a gap" },
+        { {{11, 0}, {5, 10}}, {{0, 0}, {10, 10}}, "same height, the first to the right with a gap" },
+    };
+    for (size_t i = 0; i < sizeof gaps / sizeof gaps[0]; i++) {
+        aborted = 0;
+        unite(gaps[i].a, gaps[i].b, NULL, &aborted);
+        char message[128];
+        snprintf(message, sizeof message, "GUESS: two rectangles of %s abort loudly", gaps[i].what);
+        EXPECT(aborted, message);
+    }
     aborted = 0;
     unite(CGRectMake(0, 0, 10, 10), CGRectMake(5, 5, 10, 10), NULL, &aborted);
     EXPECT(aborted, "GUESS: two partly overlapping rectangles that do not share a full side abort loudly");
