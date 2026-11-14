@@ -86,6 +86,12 @@ int main(void) {
     [dying release];
     EXPECT(byDying.target == nil, "the target is weak: it reads nil once the target is gone");
 
+    Performer *dyingBySetter = [[Performer alloc] init];
+    byDying.target = dyingBySetter;
+    EXPECT(byDying.target == dyingBySetter, "the setter stores the target");
+    [dyingBySetter release];
+    EXPECT(byDying.target == nil, "a target set through the setter is weak too");
+
     byTarget.name = @"Renamed";
     byTarget.selector = @selector(description);
     byTarget.target = nil;
