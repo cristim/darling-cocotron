@@ -568,6 +568,7 @@ add_framework(AppKit
 		Onyx2D
 		CoreText
 		CoreData
+		CollectionViewCore
 		OpenGL
 		QuartzCore
 		CoreGraphics
@@ -584,6 +585,8 @@ add_framework(AppKit
 # re-exports them so clients keep binding them to AppKit. The UIFoundation target is defined in
 # src/private-frameworks/UIFoundation, from the sources in ../UIFoundation.
 reexport(AppKit UIFoundation ${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/UIFoundation)
+# Applications bind the NSCollectionLayout* names to AppKit, so AppKit re-exports the framework that defines them.
+reexport(AppKit CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/CollectionViewCore/CollectionViewCore)
 reexport(AppKit Foundation ${CMAKE_BINARY_DIR}/src/external/foundation/Foundation)
 reexport(AppKit ApplicationServices ${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/ApplicationServices)
 
