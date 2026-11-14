@@ -8,7 +8,7 @@
 // connection and a window identifier could be, and a mismatched sequence (re-enable first, twice) because the
 // real contract for an unbalanced pair is unknown: the guess is that neither is an error here. Every EXPECT message
 // says GUESS so that a real Mac that answers differently names what to change.
-typedef int (*TokenFn)(uint32_t, uint64_t, uint64_t);
+typedef int64_t (*TokenFn)(uint32_t, uint64_t, uint64_t);
 
 static int failures;
 #define EXPECT(condition, message) \

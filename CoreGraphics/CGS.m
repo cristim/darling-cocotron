@@ -323,10 +323,10 @@ CGError CGSSetWindowTransform(CGSConnectionID cid, CGSWindowID wid, CGAffineTran
 // NSDisableScreenUpdates / NSEnableScreenUpdates pair does for an application. Without a window server a window's
 // contents are never composited behind the application's back, so there is nothing to hold back: both calls are
 // accepted and have no effect. They never read their arguments, which stays correct whatever the real prototype is,
-// and return 0, the CGError success value, in case a caller checks a result or keeps the first call's result as a
-// token for the second. The first call of each prints a note to stderr, so the call is never silent.
+// and return 0, the CGError success value, in a full 64-bit register in case a caller checks a result or keeps the
+// first call's result as a token for the second. The first call of each prints a note to stderr, so the call is never silent.
 #define CGS_UPDATE_TOKEN_NO_EFFECT(name) \
-	int name(void) \
+	int64_t name(void) \
 	{ \
 		static int reported; \
 		if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED)) \
