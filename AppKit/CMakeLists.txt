@@ -433,6 +433,7 @@ set(AppKit_sources
 	NSTableRowView.m
 	NSTouchBar.m
 	NSTreeNode.m
+	NSPrivateGeometry.m
 	NSVisualEffectView.m
 	NSATSTypesetter.m
 	NSOpenGLLayer.m
