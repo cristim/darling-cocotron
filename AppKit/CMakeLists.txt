@@ -425,6 +425,8 @@ set(AppKit_sources
 	NSClickGestureRecognizer.m
 	NSDraggingItem.m
 	NSGroupTouchBarItem.m
+	NSPDFPanel.m
+	NSPDFInfo.m
 	NSKeyBindingManager.m
 	NSPasteboardItem.m
 	NSPopoverTouchBarItem.m
