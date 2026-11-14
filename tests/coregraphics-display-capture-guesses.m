@@ -123,10 +123,18 @@ int main(void) {
     EXPECT_OBSERVED(styleEqual(NULL, NULL), "two NULL styles are equal");
     EXPECT_OBSERVED(!styleEqual(a, NULL) && !styleEqual(NULL, a), "a style and NULL are not equal");
     EXPECT_GUESS(styleEqual(a, a), "a style equals itself");
+    // A style is a CF-compatible object: WebKit adopts it and releases it with CFRelease.
+    EXPECT_GUESS(CFGetRetainCount(a) == 2, "after CGStyleCreateShadow and one CGStyleRetain the retain count is 2");
+    CFRetain(a);
+    EXPECT_GUESS(CFGetRetainCount(a) == 3, "CFRetain works on a style");
+    CFRelease(a);
+    EXPECT_GUESS(CFGetRetainCount(a) == 2, "CFRelease works on a style");
     void *pair[2] = { a, b };
     capture(childStyleEqual, pair, styleEqual, &status, message, sizeof message);
     EXPECT_GUESS(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && strstr(message, "CGStyleEqualToStyle") != NULL, "two different style objects abort naming CGStyleEqualToStyle");
-    styleRelease(a); styleRelease(a); styleRelease(b);
+    styleRelease(a);
+    EXPECT_GUESS(CFGetRetainCount(a) == 1, "CGStyleRelease drops one reference");
+    styleRelease(a); styleRelease(b);
 
     [pool release];
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
