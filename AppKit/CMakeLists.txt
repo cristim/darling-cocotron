@@ -185,6 +185,7 @@ set(AppKit_sources
 	NSTitlebarAccessoryViewController.m
 	NSScrollEdgeEffectStyle.m
 	NSImageHintSymbolScale.m
+	NSAppConstantsBatch6.m
 	NSPasteboard.m
 	NSSearchFieldCell.m
 	NSOutlineView.m
