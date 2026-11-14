@@ -23,6 +23,7 @@ include_directories(
 
 set(QuartzCore_sources
 	CAAnimationGroup.m
+	CABackdropLayer.m
 	CAAnimation.m
 	CADisplay.m
 	CADisplayLink.m
