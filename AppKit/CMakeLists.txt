@@ -428,6 +428,8 @@ set(AppKit_sources
 	NSGroupTouchBarItem.m
 	NSKeyBindingManager.m
 	NSPasteboardItem.m
+	NSTextInsertionIndicator.m
+	NSBackgroundExtensionView.m
 	NSPopoverTouchBarItem.m
 	NSSpaceTouchBarItem.m
 	NSStackView.m
