@@ -168,6 +168,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSShadow.h>
 #import <AppKit/NSSharingService.h>
 #import <AppKit/NSSharingServicePickerToolbarItem.h>
+#import <AppKit/NSPreviewRepresentingActivityItem.h>
 #import <AppKit/NSSlider.h>
 #import <AppKit/NSSliderCell.h>
 #import <AppKit/NSSound.h>

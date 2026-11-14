@@ -440,6 +440,7 @@ set(AppKit_sources
 
 	NSSharingService.m
 	NSPrivateFunctions.m
+	NSPreviewRepresentingActivityItem.m
 	MacWorkspace.m
 	NSCoder+AppKit.m
 
