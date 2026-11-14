@@ -29,6 +29,8 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Onyx2D/O2Context.h>
 #import <Onyx2D/O2GraphicsState.h>
 #import <Onyx2D/O2MutablePath.h>
+#import <Onyx2D/O2PDFContext.h>
+#import <Onyx2D/O2BitmapContext.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -414,6 +416,32 @@ size_t CGContextGetLineDashCount(CGContextRef context) {
         return 0;
     O2GState *state = O2ContextCurrentGState((O2ContextRef)context);
     return state->_dashLengths != NULL ? state->_dashLengthsCount : 0;
+}
+
+// Private: the alpha that CGContextSetAlpha set on the current graphics state, so a CGContextRestoreGState brings
+// the saved one back. The prototype, CGFloat(CGContextRef), is a GUESS (not in the public documentation, not
+// observed) by the name and by CGContextSetAlpha, whose pair it is; WebKit's CoreGraphicsSPI.h declares the same
+// shape for CGGStateGetAlpha. GUESS: a NULL context answers 0, as CGContextGetLineDashCount does.
+CGFloat CGContextGetAlpha(CGContextRef context) {
+    if (context == NULL)
+        return 0;
+    return O2GStateAlpha(O2ContextCurrentGState((O2ContextRef)context));
+}
+
+// Private: the kind of context. The enumerators and their order are the ones WebKit's CoreGraphicsSPI.h declares
+// for CGContextType (Unknown 0, PDF 1, PostScript 2, Window 3, Bitmap 4, GL 5, DisplayList 6, KSeparation 7,
+// IOSurface 8). GUESS (not in the public documentation, not observed): a PDF context answers PDF, any other
+// Onyx2D bitmap context (every window and layer backing here) answers Bitmap, and everything else, and NULL,
+// answers Unknown, which WebKit also handles. Window, GL, DisplayList and IOSurface are never answered.
+typedef enum { kGuessedContextTypeUnknown = 0, kGuessedContextTypePDF = 1, kGuessedContextTypeBitmap = 4 } CGGuessedContextType;
+
+int CGContextGetType(CGContextRef context) {
+    id object = (id)context;
+    if ([object isKindOfClass: [O2PDFContext class]])
+        return kGuessedContextTypePDF;
+    if ([object isKindOfClass: [O2BitmapContext class]])
+        return kGuessedContextTypeBitmap;
+    return kGuessedContextTypeUnknown;
 }
 
 void CGContextSetRenderingIntent(CGContextRef context,
