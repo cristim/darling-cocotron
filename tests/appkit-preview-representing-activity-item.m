@@ -18,8 +18,21 @@ static NSString *raisedName(void (^block)(void)) {
     return nil;
 }
 
+// Reads a provider property inside @try so that a raise is a name, never a crash.
+static char wrappedKey;
+static NSString *readProvider(id item, SEL getter, id *out) {
+    *out = nil;
+    @try {
+        *out = [item performSelector: getter];
+    } @catch (NSException *exception) {
+        return [exception name];
+    }
+    return nil;
+}
+
 int main(void) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
+    SEL initWithObject = NSSelectorFromString(@"initWithObject:");
     Class cls = NSClassFromString(@"NSPreviewRepresentingActivityItem");
     Protocol *proto = NSProtocolFromString(@"NSPreviewRepresentableActivityItem");
     EXPECT(cls != Nil && proto != NULL, "NSPreviewRepresentingActivityItem and NSPreviewRepresentableActivityItem exist");
@@ -30,21 +43,32 @@ int main(void) {
            protocol_getMethodDescription(proto, @selector(iconProvider), NO, YES).name != NULL,
            "title, imageProvider and iconProvider are optional protocol properties");
 
-    // The designated initialiser keeps what it is given.
-    NSItemProvider *imageProvider = [[[NSItemProvider alloc] init] autorelease];
-    NSItemProvider *iconProvider = [[[NSItemProvider alloc] init] autorelease];
+    // The designated initialiser keeps what it is given, and keeps it alive.
+    NSItemProvider *imageProvider = [[NSItemProvider alloc] init];
+    NSItemProvider *iconProvider = [[NSItemProvider alloc] init];
     NSMutableString *title = [NSMutableString stringWithString: @"Note"];
-    id payload = @"payload";
+    id payload = [[NSObject alloc] init];
     id<NSPreviewRepresentableActivityItem> byProviders =
         [[[cls alloc] initWithItem: payload title: title imageProvider: imageProvider iconProvider: iconProvider] autorelease];
     EXPECT(byProviders.item == payload, "the item is kept");
     [title setString: @"changed"];
     EXPECT([byProviders.title isEqual: @"Note"], "the title is copied");
-    EXPECT(byProviders.imageProvider == imageProvider, "the image provider is kept");
-    EXPECT(byProviders.iconProvider == iconProvider, "the icon provider is kept, not swapped with the image provider");
+    id read = nil;
+    EXPECT(readProvider(byProviders, @selector(imageProvider), &read) == nil && read == imageProvider, "the image provider is kept");
+    EXPECT(readProvider(byProviders, @selector(iconProvider), &read) == nil && read == iconProvider,
+           "the icon provider is kept, not swapped with the image provider");
+    EXPECT([payload retainCount] == 2 && [imageProvider retainCount] == 2 && [iconProvider retainCount] == 2,
+           "the item and both providers are retained by the activity item");
+    [payload release];
+    [imageProvider release];
+    [iconProvider release];
 
+    imageProvider = [[[NSItemProvider alloc] init] autorelease];
+    iconProvider = [[[NSItemProvider alloc] init] autorelease];
+    payload = @"payload";
     id<NSPreviewRepresentableActivityItem> bare = [[[cls alloc] initWithItem: payload title: nil imageProvider: nil iconProvider: nil] autorelease];
-    EXPECT(bare.item == payload && bare.title == nil && bare.imageProvider == nil && bare.iconProvider == nil,
+    EXPECT(bare.item == payload && bare.title == nil && readProvider(bare, @selector(imageProvider), &read) == nil && read == nil &&
+           readProvider(bare, @selector(iconProvider), &read) == nil && read == nil,
            "title and both providers may be nil");
 
     // The item is required.
@@ -58,25 +82,45 @@ int main(void) {
     // The image form.
     id<NSPreviewRepresentableActivityItem> noImages = [[[cls alloc] initWithItem: payload title: @"Note" image: nil icon: nil] autorelease];
     EXPECT(noImages.item == payload && [noImages.title isEqual: @"Note"], "the image form keeps the item and the title");
-    EXPECT(noImages.imageProvider == nil && noImages.iconProvider == nil, "a nil image and a nil icon give nil providers");
+    EXPECT(readProvider(noImages, @selector(imageProvider), &read) == nil && read == nil &&
+           readProvider(noImages, @selector(iconProvider), &read) == nil && read == nil,
+           "a nil image and a nil icon give nil providers");
 
     NSImage *image = [[[NSImage alloc] initWithSize: NSMakeSize(4, 4)] autorelease];
     NSImage *icon = [[[NSImage alloc] initWithSize: NSMakeSize(2, 2)] autorelease];
     id<NSPreviewRepresentableActivityItem> withImages = [[[cls alloc] initWithItem: payload title: @"Note" image: image icon: icon] autorelease];
     EXPECT(withImages.item == payload, "building the item from images never raises");
-    if ([NSItemProvider instancesRespondToSelector: NSSelectorFromString(@"initWithObject:")]) {
-        EXPECT(withImages.imageProvider != nil && withImages.imageProvider == withImages.imageProvider,
-               "GUESS: an image becomes a provider, the same one on every read");
-        EXPECT(withImages.iconProvider != nil && withImages.iconProvider != withImages.imageProvider,
-               "GUESS: an icon becomes its own provider");
-    } else {
-        EXPECT([raisedName(^{ (void) withImages.imageProvider; }) isEqual: NSInternalInconsistencyException],
+    if (![NSItemProvider instancesRespondToSelector: initWithObject]) {
+        EXPECT([readProvider(withImages, @selector(imageProvider), &read) isEqual: NSInternalInconsistencyException],
                "GUESS: reading the image provider raises where NSItemProvider has no -initWithObject:");
-        EXPECT([raisedName(^{ (void) withImages.iconProvider; }) isEqual: NSInternalInconsistencyException],
+        EXPECT([readProvider(withImages, @selector(iconProvider), &read) isEqual: NSInternalInconsistencyException],
                "GUESS: reading the icon provider raises where NSItemProvider has no -initWithObject:");
+        // The test supplies -initWithObject: itself (the process ends with the test), recording what it was given.
+        IMP record = imp_implementationWithBlock(^id(id provider, id object) {
+            objc_setAssociatedObject(provider, &wrappedKey, object, OBJC_ASSOCIATION_RETAIN);
+            return provider;
+        });
+        EXPECT(class_addMethod([NSItemProvider class], initWithObject, record, "@@:@"), "the test can add -initWithObject: to NSItemProvider");
     }
+    id<NSPreviewRepresentableActivityItem> mapped = [[[cls alloc] initWithItem: payload title: @"Note" image: image icon: icon] autorelease];
+    EXPECT(readProvider(mapped, @selector(imageProvider), &read) == nil && read != nil, "GUESS: an image becomes a provider");
+    id firstImage = read;
+    EXPECT(readProvider(mapped, @selector(iconProvider), &read) == nil && read != nil && read != firstImage,
+           "GUESS: an icon becomes its own provider");
+    id firstIcon = read;
+    EXPECT(objc_getAssociatedObject(firstImage, &wrappedKey) == image, "GUESS: the image provider wraps the image");
+    EXPECT(objc_getAssociatedObject(firstIcon, &wrappedKey) == icon, "GUESS: the icon provider wraps the icon");
+    EXPECT(readProvider(mapped, @selector(imageProvider), &read) == nil && read == firstImage &&
+           readProvider(mapped, @selector(iconProvider), &read) == nil && read == firstIcon,
+           "GUESS: a second read returns the same provider");
+    id<NSPreviewRepresentableActivityItem> imageOnly = [[[cls alloc] initWithItem: payload title: nil image: image icon: nil] autorelease];
+    EXPECT(readProvider(imageOnly, @selector(imageProvider), &read) == nil && read != nil &&
+           readProvider(imageOnly, @selector(iconProvider), &read) == nil && read == nil,
+           "only a non-nil image makes the image provider, and a nil icon gives a nil icon provider");
     id<NSPreviewRepresentableActivityItem> iconOnly = [[[cls alloc] initWithItem: payload title: nil image: nil icon: icon] autorelease];
-    EXPECT(iconOnly.imageProvider == nil, "only a non-nil image makes the image provider");
+    EXPECT(readProvider(iconOnly, @selector(imageProvider), &read) == nil && read == nil &&
+           readProvider(iconOnly, @selector(iconProvider), &read) == nil && read != nil,
+           "only a non-nil icon makes the icon provider");
 
     // The share picker accepts these items (it stores them; the picker here shows no preview).
     NSSharingServicePicker *picker = [[[NSSharingServicePicker alloc] initWithItems: [NSArray arrayWithObjects: byProviders, nil]] autorelease];

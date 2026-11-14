@@ -28,7 +28,8 @@
 //    providers cannot be made: reading -imageProvider or -iconProvider of an item built from a non-nil image or icon
 //    raises NSInternalInconsistencyException. Returning nil would silently drop a preview the app supplied. Building
 //    the item itself never raises, so a sharing flow that never reads the providers (the picker here shows no
-//    preview) is unaffected;
+//    preview) is unaffected. The root fix is a documented -[NSItemProvider initWithObject:] in Foundation;
+//  - the lazy provider is made under @synchronized(self) so two first reads cannot both make one;
 //  - a nil item raises NSInvalidArgumentException (the documented type is the non-optional Any; the exception name
 //    is not documented);
 //  - the item's class is not checked against the documented list (NSPasteboardWriting, NSItemProvider, NSDocument).
@@ -90,20 +91,24 @@
 }
 
 - (NSItemProvider *) imageProvider {
-    if (_imageProvider == nil && _image != nil) {
-        _imageProvider = [[self providerForObject: _image name: @"imageProvider"] retain];
+    @synchronized(self) {
+        if (_imageProvider == nil && _image != nil) {
+            _imageProvider = [[self _providerForObject: _image name: @"imageProvider"] retain];
+        }
+        return _imageProvider;
     }
-    return _imageProvider;
 }
 
 - (NSItemProvider *) iconProvider {
-    if (_iconProvider == nil && _icon != nil) {
-        _iconProvider = [[self providerForObject: _icon name: @"iconProvider"] retain];
+    @synchronized(self) {
+        if (_iconProvider == nil && _icon != nil) {
+            _iconProvider = [[self _providerForObject: _icon name: @"iconProvider"] retain];
+        }
+        return _iconProvider;
     }
-    return _iconProvider;
 }
 
-- (NSItemProvider *) providerForObject: (id) object name: (NSString *) name {
+- (NSItemProvider *) _providerForObject: (id) object name: (NSString *) name {
     SEL initWithObject = NSSelectorFromString(@"initWithObject:");
     if (![NSItemProvider instancesRespondToSelector: initWithObject]) {
         [NSException raise: NSInternalInconsistencyException
