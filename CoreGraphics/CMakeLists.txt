@@ -115,6 +115,8 @@ set(CoreGraphics_sources
 	CGSScreen.m
 	CGSServerSPI.m
 	CGSUnimplemented.c
+	CGSSpaceSPI.c
+	CGBitmapContextSPI.c
 	CGEvent.m
 	CGEventSource.m
 	CGEventTap.m

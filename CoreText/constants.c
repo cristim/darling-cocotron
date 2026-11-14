@@ -37,3 +37,20 @@ const CFStringRef kCTFontWidthTrait = CFSTR("NSCTFontWidthTrait");
 const CFStringRef kCTFontSlantTrait = CFSTR("NSCTFontSlantTrait");
 const CFStringRef kCTFontOpenTypeFeatureTag = CFSTR("CTFeatureOpenTypeTag");
 const CFStringRef kCTFontOpenTypeFeatureValue = CFSTR("CTFeatureOpenTypeValue");
+
+// The content size categories (CTFont SPI; WebKit's CoreTextSPI.h declares L and XXXL as CFStringRef, and the
+// Books framework BooksUI imports the other ten by name). GUESS: no permitted source gives the string values, so
+// each carries its own name. Only code that compares them against these same objects works; a lookup by category
+// in a table keyed with Apple's literals would miss. The real values need a real Mac.
+const CFStringRef kCTFontContentSizeCategoryXS = CFSTR("kCTFontContentSizeCategoryXS");
+const CFStringRef kCTFontContentSizeCategoryS = CFSTR("kCTFontContentSizeCategoryS");
+const CFStringRef kCTFontContentSizeCategoryM = CFSTR("kCTFontContentSizeCategoryM");
+const CFStringRef kCTFontContentSizeCategoryL = CFSTR("kCTFontContentSizeCategoryL");
+const CFStringRef kCTFontContentSizeCategoryXL = CFSTR("kCTFontContentSizeCategoryXL");
+const CFStringRef kCTFontContentSizeCategoryXXL = CFSTR("kCTFontContentSizeCategoryXXL");
+const CFStringRef kCTFontContentSizeCategoryXXXL = CFSTR("kCTFontContentSizeCategoryXXXL");
+const CFStringRef kCTFontContentSizeCategoryAccessibilityM = CFSTR("kCTFontContentSizeCategoryAccessibilityM");
+const CFStringRef kCTFontContentSizeCategoryAccessibilityL = CFSTR("kCTFontContentSizeCategoryAccessibilityL");
+const CFStringRef kCTFontContentSizeCategoryAccessibilityXL = CFSTR("kCTFontContentSizeCategoryAccessibilityXL");
+const CFStringRef kCTFontContentSizeCategoryAccessibilityXXL = CFSTR("kCTFontContentSizeCategoryAccessibilityXXL");
+const CFStringRef kCTFontContentSizeCategoryAccessibilityXXXL = CFSTR("kCTFontContentSizeCategoryAccessibilityXXXL");
