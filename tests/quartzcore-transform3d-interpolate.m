@@ -2,7 +2,11 @@
 #include <dlfcn.h>
 #include <math.h>
 #include <stdio.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 // CATransform3DInterpolate is private, and neither its prototype nor its meaning is documented or observed. Every
 // expectation here pins a GUESS: the prototype (from, to, t), the decomposition semantics (a half-way rotation is a
@@ -67,6 +71,31 @@ int main(void) {
     InterpolateFunction interpolate = (InterpolateFunction)dlsym(RTLD_DEFAULT, "CATransform3DInterpolate");
     if (interpolate == NULL) { printf("FAIL: GUESS: CATransform3DInterpolate is exported\n"); return 1; }
     const CATransform3D identity = CATransform3DIdentity;
+
+#if !defined(__arm64__)
+    // Not arm64 (the prototype is unconfirmed there): the function aborts naming itself.
+    int fds[2];
+    if (pipe(fds) != 0) { printf("FAIL: GUESS: pipe\n"); return 1; }
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        dup2(fds[1], STDERR_FILENO);
+        close(fds[0]); close(fds[1]);
+        setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+        interpolate(identity, identity, 0.5);
+        _exit(0);
+    }
+    close(fds[1]);
+    char message[256] = {0};
+    ssize_t got = read(fds[0], message, sizeof message - 1);
+    close(fds[0]);
+    int status = 0;
+    waitpid(child, &status, 0);
+    EXPECT(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "off arm64 CATransform3DInterpolate aborts");
+    EXPECT(got > 0 && strstr(message, "CATransform3DInterpolate") != NULL, "off arm64 the abort message names the function");
+    if (failures == 0) printf("PASS: GUESS: CATransform3DInterpolate is fail-loud off arm64\n");
+    return failures ? 1 : 0;
+#else
 
     // Endpoints are returned exactly (matrices whose decomposition does not round-trip bit for bit, so a result that
     // went through the decomposition would differ).
@@ -137,10 +166,22 @@ int main(void) {
     EXPECT(fabs(interpolate(identity, CATransform3DMakeScale(-1, 1, 1), 0.5).m11) < 1e-9,
            "from identity to a mirror, the mirrored axis passes through zero scale half-way");
 
+    // Near-parallel rotations are blended linearly and must be renormalised: 0 to 2 degrees half-way is exactly 1 degree.
+    EXPECT(near(interpolate(identity, CATransform3DMakeRotation(2 * M_PI / 180, 0, 0, 1), 0.5), CATransform3DMakeRotation(M_PI / 180, 0, 0, 1), 1e-12),
+           "half-way between 0 and 2 degrees (near-parallel quaternions) is exactly 1 degree");
+
     // A matrix the decomposition cannot split is not blended: from before the middle, to after it.
     CATransform3D flat = CATransform3DMakeScale(0, 1, 1);
     EXPECT(same(interpolate(flat, identity, 0.25), flat), "a singular matrix at t < 0.5 gives from (discrete)");
     EXPECT(same(interpolate(flat, identity, 0.75), identity), "a singular matrix at t >= 0.5 gives to (discrete)");
+    EXPECT(same(interpolate(flat, identity, 0.5), identity), "a singular matrix at t = 0.5 exactly gives to (the boundary belongs to to)");
+    EXPECT(same(interpolate(identity, flat, 0.5), flat), "a singular matrix as the target at t = 0.5 gives it (to)");
+    // m44 = 0 cannot be normalised: discrete, with no NaN in the result.
+    CATransform3D noW = identity;
+    noW.m44 = 0;
+    EXPECT(same(interpolate(identity, noW, 0.25), identity), "a matrix with m44 = 0 is not blended: t < 0.5 gives from");
+    EXPECT(same(interpolate(identity, noW, 0.5), noW), "a matrix with m44 = 0 is not blended: t = 0.5 gives to, unchanged (no NaN)");
+    EXPECT(same(interpolate(noW, identity, 0.75), identity), "a matrix with m44 = 0 as the source: t > 0.5 gives to");
     CATransform3D notFinite = identity;
     notFinite.m41 = NAN;
     EXPECT(same(interpolate(identity, notFinite, 0.75), notFinite), "a matrix with NaN is not blended: at t >= 0.5 it gives to");
@@ -163,4 +204,5 @@ int main(void) {
 
     if (failures == 0) printf("PASS: GUESS: CATransform3DInterpolate blends by decomposition\n");
     return failures ? 1 : 0;
+#endif
 }
