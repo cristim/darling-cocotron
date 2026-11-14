@@ -17,9 +17,11 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// From Apple's documentation: initWithCount: makes a badge with a count and an empty string; the predefined types display
+// localizable, pluralized strings; the documentation lists NSCopying only.
 // GUESS (not in the public documentation, not observed on a Mac), all of it:
 //  - the raw values of NSMenuItemBadgeType (the documentation lists the cases alphabetically and gives no values);
-//  - a count badge's stringValue is its count in decimal (the documentation says "as it would appear when displayed");
+//  - the predefined strings are not known, so a typed badge's stringValue is empty too (a bare count would be wrong);
 //  - a string badge has type none and an item count of 0, and a count badge made without a type has type none;
 //  - a negative count is kept as given.
 // Nothing here draws a badge or attaches it to an NSMenuItem.
@@ -36,7 +38,7 @@
     if ((self = [super init])) {
         _itemCount = itemCount;
         _type = type;
-        _stringValue = [[NSString alloc] initWithFormat: @"%ld", (long) itemCount];
+        _stringValue = @"";
     }
     return self;
 }
@@ -84,25 +86,6 @@
 
 - (id) copyWithZone: (NSZone *) zone {
     return [self retain];
-}
-
-+ (BOOL) supportsSecureCoding {
-    return YES;
-}
-
-- (void) encodeWithCoder: (NSCoder *) coder {
-    [coder encodeInteger: _itemCount forKey: @"itemCount"];
-    [coder encodeInteger: _type forKey: @"type"];
-    [coder encodeObject: _stringValue forKey: @"stringValue"];
-}
-
-- (instancetype) initWithCoder: (NSCoder *) coder {
-    if ((self = [super init])) {
-        _itemCount = [coder decodeIntegerForKey: @"itemCount"];
-        _type = (NSMenuItemBadgeType) [coder decodeIntegerForKey: @"type"];
-        _stringValue = [[coder decodeObjectOfClass: [NSString class] forKey: @"stringValue"] copy];
-    }
-    return self;
 }
 
 @end

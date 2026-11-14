@@ -65,12 +65,12 @@ typedef NS_ENUM(NSInteger, NSTintConfigurationKind) {
     return shared;
 }
 
-- (instancetype) initWithPreferredColor: (NSColor *) color {
-    return [self initWithKind: NSTintConfigurationKindPreferred color: color];
++ (NSTintConfiguration *) tintConfigurationWithPreferredColor: (NSColor *) color {
+    return [[[self alloc] initWithKind: NSTintConfigurationKindPreferred color: color] autorelease];
 }
 
-- (instancetype) initWithFixedColor: (NSColor *) color {
-    return [self initWithKind: NSTintConfigurationKindFixed color: color];
++ (NSTintConfiguration *) tintConfigurationWithFixedColor: (NSColor *) color {
+    return [[[self alloc] initWithKind: NSTintConfigurationKindFixed color: color] autorelease];
 }
 
 - (void) dealloc {

@@ -14,6 +14,14 @@ static BOOL sameColor(NSColor *a, NSColor *b) {
            [x blueComponent] == [y blueComponent] && [x alphaComponent] == [y alphaComponent];
 }
 
+// An archive of a configuration whose kind is not one of the four: the only way to reach the decoder's validation.
+@interface Forged : NSObject <NSCoding>
+@end
+@implementation Forged
+- (void) encodeWithCoder: (NSCoder *) coder { [coder encodeInteger: 99 forKey: @"kind"]; }
+- (id) initWithCoder: (NSCoder *) coder { return [super init]; }
+@end
+
 int main(void) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     Class tint = NSClassFromString(@"NSTintConfiguration");
@@ -32,8 +40,8 @@ int main(void) {
            "GUESS: default and monochrome have no equivalent color");
 
     NSColor *red = [NSColor colorWithCalibratedRed: 1 green: 0 blue: 0 alpha: 1];
-    NSTintConfiguration *preferred = [[tint alloc] initWithPreferredColor: red];
-    NSTintConfiguration *fixed = [[tint alloc] initWithFixedColor: red];
+    NSTintConfiguration *preferred = [tint tintConfigurationWithPreferredColor: red];
+    NSTintConfiguration *fixed = [tint tintConfigurationWithFixedColor: red];
     EXPECT([preferred.baseTintColor isEqual: red] && [fixed.baseTintColor isEqual: red], "the base color is the given color");
     EXPECT(preferred.adaptsToUserAccentColor && !fixed.adaptsToUserAccentColor,
            "GUESS: a preferred color adapts to the accent color, a fixed color does not");
@@ -45,6 +53,18 @@ int main(void) {
     NSTintConfiguration *decoded = [NSKeyedUnarchiver unarchiveObjectWithData: data];
     EXPECT([decoded isKindOfClass: tint] && sameColor(decoded.baseTintColor, red) && !decoded.adaptsToUserAccentColor,
            "a fixed configuration survives an archive round trip");
+    decoded = [NSKeyedUnarchiver unarchiveObjectWithData: [NSKeyedArchiver archivedDataWithRootObject: preferred]];
+    EXPECT(sameColor(decoded.baseTintColor, red) && decoded.adaptsToUserAccentColor, "a preferred configuration survives an archive round trip");
+    decoded = [NSKeyedUnarchiver unarchiveObjectWithData: [NSKeyedArchiver archivedDataWithRootObject: mono]];
+    EXPECT(decoded != nil && decoded.baseTintColor == nil && !decoded.adaptsToUserAccentColor, "monochrome survives an archive round trip");
+    decoded = [NSKeyedUnarchiver unarchiveObjectWithData: [NSKeyedArchiver archivedDataWithRootObject: def]];
+    EXPECT(decoded != nil && decoded.baseTintColor == nil && decoded.adaptsToUserAccentColor, "default survives an archive round trip");
+    NSKeyedArchiver *forger = [[NSKeyedArchiver alloc] initForWritingWithMutableData: [NSMutableData data]];
+    [forger setClassName: @"NSTintConfiguration" forClass: [Forged class]];
+    [forger encodeObject: [[Forged alloc] init] forKey: @"root"];
+    [forger finishEncoding];
+    NSKeyedUnarchiver *reader = [[NSKeyedUnarchiver alloc] initForReadingWithData: [forger encodedData]];
+    EXPECT([reader decodeObjectForKey: @"root"] == nil, "GUESS: a configuration archive with an unknown kind decodes to nil");
 
     NSMenuItemBadge *updates = [badge updatesWithCount: 3], *alerts = [badge alertsWithCount: 12];
     NSMenuItemBadge *newItems = [badge newItemsWithCount: 0], *plain = [[badge alloc] initWithCount: 7];
@@ -53,8 +73,9 @@ int main(void) {
            newItems.type == NSMenuItemBadgeTypeNewItems, "factory types");
     EXPECT(NSMenuItemBadgeTypeNone == 0 && NSMenuItemBadgeTypeAlerts == 1 && NSMenuItemBadgeTypeNewItems == 2 &&
            NSMenuItemBadgeTypeUpdates == 3, "GUESS: raw values none 0, alerts 1, newItems 2, updates 3");
-    EXPECT([alerts.stringValue isEqual: @"12"] && [newItems.stringValue isEqual: @"0"],
-           "GUESS: a count badge's stringValue is its count in decimal");
+    EXPECT([plain.stringValue isEqual: @""], "initWithCount: makes a badge with a count and an empty string (documented)");
+    EXPECT([alerts.stringValue isEqual: @""] && [updates.stringValue isEqual: @""] && [newItems.stringValue isEqual: @""],
+           "GUESS: the predefined strings are unknown, so a typed badge's stringValue is empty, never the bare count");
     EXPECT(plain.itemCount == 7 && plain.type == NSMenuItemBadgeTypeNone, "GUESS: a count badge without a type has type none");
     NSMenuItemBadge *text = [[badge alloc] initWithString: @"New"];
     EXPECT([text.stringValue isEqual: @"New"] && text.itemCount == 0 && text.type == NSMenuItemBadgeTypeNone,

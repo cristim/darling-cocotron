@@ -18,8 +18,8 @@
 */
 
 // macOS 14 menu item badge, declared as Apple's documentation spells it (initWithCount:type: is the documented
-// Objective-C initializer; the Swift initializers and factories import as the first three methods).
-// The raw values of NSMenuItemBadgeType are not in the public documentation (GUESS, see the .m).
+// Objective-C initializer). The documentation lists NSCopying only. The raw values of NSMenuItemBadgeType and the
+// strings of the typed badges are not in the public documentation (GUESS, see the .m).
 
 #import <Foundation/Foundation.h>
 
@@ -30,7 +30,7 @@ typedef NS_ENUM(NSInteger, NSMenuItemBadgeType) {
     NSMenuItemBadgeTypeUpdates = 3,
 } NS_SWIFT_NAME(NSMenuItemBadge.BadgeType);
 
-@interface NSMenuItemBadge : NSObject <NSCopying, NSSecureCoding>
+@interface NSMenuItemBadge : NSObject <NSCopying>
 
 - (instancetype) initWithCount: (NSInteger) itemCount;
 - (instancetype) initWithString: (NSString *) string;

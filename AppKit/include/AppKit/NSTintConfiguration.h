@@ -17,7 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// macOS 15 tint configuration. The members are the ones Apple's documentation lists. Which of them hold for the
+// Tint configuration (macOS 11 per Apple's documentation). The members are the ones the documentation lists; the Swift
+// initializers init(preferredColor:) and init(fixedColor:) import from the class factories below. Which values hold for the
 // default and monochrome configurations is not in the public documentation; the GUESSes are marked in the .m.
 
 #import <Foundation/Foundation.h>
@@ -29,8 +30,8 @@
 @property(class, readonly, strong) NSTintConfiguration *defaultTintConfiguration;
 @property(class, readonly, strong) NSTintConfiguration *monochromeTintConfiguration;
 
-- (instancetype) initWithPreferredColor: (NSColor *) color;
-- (instancetype) initWithFixedColor: (NSColor *) color;
++ (NSTintConfiguration *) tintConfigurationWithPreferredColor: (NSColor *) color;
++ (NSTintConfiguration *) tintConfigurationWithFixedColor: (NSColor *) color;
 
 @property(readonly, strong, nullable) NSColor *baseTintColor;
 @property(readonly) BOOL adaptsToUserAccentColor;
