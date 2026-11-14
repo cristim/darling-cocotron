@@ -19,7 +19,8 @@
 
 // GUESS (not in the public documentation, not observed on a Mac): automaticallyPlacesContentView defaults to YES
 // and, while YES, keeps the content view filling the bounds (the documentation says it "lays out its content to stay
-// within the safe area", which this tree has no notion of). With NO the content view keeps the frame it has and stops following resizes.
+// within the safe area", which this tree has no notion of). While placing automatically it also overwrites the content
+// view's autoresizing mask. With NO the content view keeps the frame it has and stops following resizes.
 
 #import <AppKit/NSBackgroundExtensionView.h>
 
@@ -48,7 +49,9 @@
     if (contentView == _contentView) {
         return;
     }
-    [_contentView removeFromSuperview];
+    if ([_contentView superview] == self) {
+        [_contentView removeFromSuperview];
+    }
     [_contentView release];
     _contentView = [contentView retain];
     if (_contentView) {

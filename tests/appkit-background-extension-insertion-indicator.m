@@ -51,6 +51,10 @@ int main(void) {
     NSView *second = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 1, 1)] autorelease];
     extension.contentView = second;
     EXPECT(content.superview == nil && second.superview == extension, "replacing the content view removes the old one");
+    NSView *holder = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 50, 50)] autorelease];
+    [holder addSubview: second];
+    extension.contentView = content;
+    EXPECT(second.superview == holder, "replacing a content view that was moved elsewhere leaves it where it is");
 
     NSTextInsertionIndicator *bar = [[indicator alloc] initWithFrame: NSMakeRect(0, 0, 4, 20)];
     EXPECT(bar.displayMode == NSTextInsertionIndicatorDisplayModeAutomatic, "GUESS: a new indicator is automatic");
