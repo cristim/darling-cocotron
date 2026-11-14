@@ -144,49 +144,5 @@ void CGRectDivide(CGRect rect, CGRect *slice, CGRect *remainder, CGFloat amount,
     if (remainder) *remainder = r;
 }
 
-// A style is a reference counted object. The arguments of CGStyleCreateShadow are kept untouched: no permitted source
-// says what they are, so they cannot be compared either.
-typedef struct CGStyleStub {
-    long retainCount;
-    void *parameters;
-    void *unused;
-} CGStyleStub;
-
-void *CGStyleCreateShadow(void *parameters, void *unused) {
-    CGStyleStub *style = calloc(1, sizeof(CGStyleStub));
-    if (style != NULL) {
-        style->retainCount = 1;
-        style->parameters = parameters;
-        style->unused = unused;
-    }
-    return style;
-}
-
 void CGContextSetStyle(void *context, void *style) {
-}
-
-// Observed on a real Mac (probe 11): CGStyleRetain returns its argument.
-void *CGStyleRetain(void *style) {
-    if (style != NULL)
-        __atomic_add_fetch(&((CGStyleStub *)style)->retainCount, 1, __ATOMIC_RELAXED);
-    return style;
-}
-
-void CGStyleRelease(void *style) {
-    if (style != NULL && __atomic_sub_fetch(&((CGStyleStub *)style)->retainCount, 1, __ATOMIC_ACQ_REL) == 0)
-        free(style);
-}
-
-// Observed on a real Mac (probe 11): two shadow styles with equal parameters are equal (although different objects),
-// different parameters are not, a style and NULL are not, NULL and NULL are. What the parameters of
-// CGStyleCreateShadow are is not known here (GUESS: not in the public documentation), so two different objects
-// cannot be compared and the call aborts naming the function rather than answer 0 for styles that are equal.
-bool CGStyleEqualToStyle(void *a, void *b) {
-    if (a == b)
-        return true;
-    if (a == NULL || b == NULL)
-        return false;
-    fprintf(stderr, "CoreGraphics: CGStyleEqualToStyle is not implemented for two different style objects "
-                    "(GUESS: not in the public documentation)\n");
-    abort();
 }
