@@ -344,6 +344,7 @@ set(AppKit_sources
 
 	NSPredicateEditorRowTemplate.m
 	NSFilePromiseProvider.m
+	NSFilePromiseReceiver.m
 	NSFileWrapperExtensions.m
 	NSStubForwarding.m
 	NSPrivateStubClasses.m
