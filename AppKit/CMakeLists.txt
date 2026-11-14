@@ -412,6 +412,7 @@ set(AppKit_sources
 	NSAccessibility.m
 	NSAppearance.m
 	NSAccessibilityElement.m
+	NSAccessibilityCustomAction.m
 	NSAccessibilityRemoteUIElement.m
 	NSKeyValueBinding.m
 	NSCandidateListTouchBarItem.m
@@ -440,7 +441,6 @@ set(AppKit_sources
 	NSCollectionViewCompositionalLayout.m
 
 	NSSharingService.m
-	NSAccessibilityCustomAction.m
 	MacWorkspace.m
 	NSCoder+AppKit.m
 

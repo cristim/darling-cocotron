@@ -22,6 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSATSTypesetter.h>
 #import <AppKit/NSAccessibility.h>
 #import <AppKit/NSAccessibilityElement.h>
+#import <AppKit/NSAccessibilityCustomAction.h>
 #import <AppKit/NSActionCell.h>
 #import <AppKit/NSAdaptiveImageGlyph.h>
 #import <AppKit/NSAffineTransform.h>
@@ -159,7 +160,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSSegmentedControl.h>
 #import <AppKit/NSShadow.h>
 #import <AppKit/NSSharingService.h>
-#import <AppKit/NSAccessibilityCustomAction.h>
 #import <AppKit/NSSlider.h>
 #import <AppKit/NSSliderCell.h>
 #import <AppKit/NSSound.h>
