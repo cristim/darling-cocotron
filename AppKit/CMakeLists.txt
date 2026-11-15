@@ -408,6 +408,7 @@ set(AppKit_sources
 	NSAccessibilityElement.m
 	NSMenuItemBadge.m
 	NSTintConfiguration.m
+	NSAccessibilityCustomAction.m
 	NSAccessibilityRemoteUIElement.m
 	NSKeyValueBinding.m
 	NSCandidateListTouchBarItem.m
