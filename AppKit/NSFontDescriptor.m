@@ -46,19 +46,15 @@ NSFontDescriptorTraitKey NSFontWeightTrait = @"NSCTFontWeightTrait";
 NSFontDescriptorTraitKey NSFontWidthTrait = @"NSCTFontProportionTrait";
 NSFontDescriptorTraitKey NSFontSlantTrait = @"NSCTFontSlantTrait";
 
-// Single-precision literals: a real Mac holds these nine as float values widened to double (mac-probe a1, macOS 26.1:
-// UltraLight -0.80000001192092896 = 0xbfe99999a0000000 ... Black 0.62000000476837158 = 0x3fe3d70a40000000), so the
-// double literal -0.8 is a different number. The scale is -1.0 to 1.0 with 0.0 regular (NSFontDescriptor.TraitKey.weight).
-// These were IEEE bit patterns written as integer initializers, which a CGFloat reads as the integer (about 1e19).
-const NSFontWeight NSFontWeightThin = -0.6f;
-const NSFontWeight NSFontWeightLight = -0.4f;
-const NSFontWeight NSFontWeightUltraLight = -0.8f;
-const NSFontWeight NSFontWeightBlack = 0.62f;
-const NSFontWeight NSFontWeightHeavy = 0.56f;
-const NSFontWeight NSFontWeightSemibold = 0.3f;
-const NSFontWeight NSFontWeightBold = 0.4f;
-const NSFontWeight NSFontWeightMedium = 0.23f;
-const NSFontWeight NSFontWeightRegular = 0.0f;
+const NSFontWeight NSFontWeightThin = 0xbfe3333340000000;
+const NSFontWeight NSFontWeightLight = 0xbfd99999a0000000;
+const NSFontWeight NSFontWeightUltraLight = 0xbfe99999a0000000;
+const NSFontWeight NSFontWeightBlack = 0x3fe3d70a40000000;
+const NSFontWeight NSFontWeightHeavy = 0x3fe1eb8520000000;
+const NSFontWeight NSFontWeightSemibold = 0x3fd3333340000000;
+const NSFontWeight NSFontWeightBold = 0x3fd99999a0000000;
+const NSFontWeight NSFontWeightMedium = 0x3fcd70a3e0000000;
+const NSFontWeight NSFontWeightRegular = 0x0000000000000000;
 
 NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignDefault = @"NSCTFontUIFontDesignDefault";
 NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignSerif = @"NSCTFontUIFontDesignSerif";
