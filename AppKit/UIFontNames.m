@@ -57,6 +57,19 @@ APPKIT_EXPORT NSFontDescriptorTraitKey const UIFontWeightTrait;
 APPKIT_EXPORT NSFontDescriptorSystemDesign const UIFontDescriptorSystemDesignSerif;
 APPKIT_EXPORT NSFontDescriptorSystemDesign const UIFontDescriptorSystemDesignRounded;
 
+// GUESS, not in the public documentation: the strings of the six remaining documented UIFontDescriptor attribute
+// names (face, visibleName, matrix, characterSet, cascadeList, fixedAdvance). The UIKit documentation lists them
+// (https://developer.apple.com/documentation/uikit/uifontdescriptor/attributename) without values. No app was seen
+// importing them. Every attribute name a real Mac was probed for (traits, featureSettings, family, name, size) holds
+// the string of its NSFont... counterpart; only textStyle differs, and it has no counterpart here. So each of these
+// six is given the string of its counterpart. Probe stubs_f7_uifont.c asks a real Mac.
+APPKIT_EXPORT NSFontDescriptorAttributeName const UIFontDescriptorFaceAttribute;
+APPKIT_EXPORT NSFontDescriptorAttributeName const UIFontDescriptorVisibleNameAttribute;
+APPKIT_EXPORT NSFontDescriptorAttributeName const UIFontDescriptorMatrixAttribute;
+APPKIT_EXPORT NSFontDescriptorAttributeName const UIFontDescriptorCharacterSetAttribute;
+APPKIT_EXPORT NSFontDescriptorAttributeName const UIFontDescriptorCascadeListAttribute;
+APPKIT_EXPORT NSFontDescriptorAttributeName const UIFontDescriptorFixedAdvanceAttribute;
+
 NSFontDescriptorAttributeName const UIFontDescriptorTraitsAttribute = @"NSCTFontTraitsAttribute";
 NSFontDescriptorAttributeName const UIFontDescriptorFeatureSettingsAttribute = @"NSCTFontFeatureSettingsAttribute";
 NSFontDescriptorAttributeName const UIFontDescriptorTextStyleAttribute = @"NSCTFontUIUsageAttribute";
@@ -65,3 +78,10 @@ NSFontDescriptorFeatureKey const UIFontFeatureSelectorIdentifierKey = @"CTFeatur
 NSFontDescriptorTraitKey const UIFontWeightTrait = @"NSCTFontWeightTrait";
 NSFontDescriptorSystemDesign const UIFontDescriptorSystemDesignSerif = @"NSCTFontUIFontDesignSerif";
 NSFontDescriptorSystemDesign const UIFontDescriptorSystemDesignRounded = @"NSCTFontUIFontDesignRounded";
+
+NSFontDescriptorAttributeName const UIFontDescriptorFaceAttribute = @"NSFontFaceAttribute";
+NSFontDescriptorAttributeName const UIFontDescriptorVisibleNameAttribute = @"NSFontVisibleNameAttribute";
+NSFontDescriptorAttributeName const UIFontDescriptorMatrixAttribute = @"NSFontMatrixAttribute";
+NSFontDescriptorAttributeName const UIFontDescriptorCharacterSetAttribute = @"NSCTFontCharacterSetAttribute";
+NSFontDescriptorAttributeName const UIFontDescriptorCascadeListAttribute = @"NSCTFontCascadeListAttribute";
+NSFontDescriptorAttributeName const UIFontDescriptorFixedAdvanceAttribute = @"NSCTFontFixedAdvanceAttribute";
