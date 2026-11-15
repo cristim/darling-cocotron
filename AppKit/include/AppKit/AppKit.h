@@ -40,6 +40,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSBrowserCell.h>
 #import <AppKit/NSButton.h>
 #import <AppKit/NSButtonCell.h>
+#import <AppKit/NSButtonTouchBarItem.h>
 #import <AppKit/NSCIImageRep.h>
 #import <AppKit/NSCachedImageRep.h>
 #import <AppKit/NSCandidateListTouchBarItem.h>
@@ -110,6 +111,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSLevelIndicator.h>
 #import <AppKit/NSLevelIndicatorCell.h>
 #import <AppKit/NSMatrix.h>
+#import <AppKit/NSMediaLibraryBrowserController.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSMenuItemBadge.h>
@@ -130,6 +132,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSPDFImageRep.h>
 #import <AppKit/NSPageController.h>
 #import <AppKit/NSPageLayout.h>
+#import <AppKit/NSPDFInfo.h>
+#import <AppKit/NSPDFPanel.h>
 #import <AppKit/NSPanel.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSPasteboard.h>
@@ -157,6 +161,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSScroller.h>
 #import <AppKit/NSScrubber.h>
 #import <AppKit/NSScrubberItemView.h>
+#import <AppKit/NSScrubberLayoutAttributes.h>
 #import <AppKit/NSSearchField.h>
 #import <AppKit/NSSearchFieldCell.h>
 #import <AppKit/NSSearchToolbarItem.h>
