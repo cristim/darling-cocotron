@@ -3,6 +3,7 @@
 
 #include <CoreGraphics/CGPDFObject.h>
 #include <CoreGraphics/CGPDFString.h>
+#include <CoreGraphics/CGPDFStream.h>
 #include <CoreGraphics/CoreGraphicsExport.h>
 #include <stdbool.h>
 
@@ -11,6 +12,9 @@ typedef void (*CGPDFDictionaryApplierFunction)(const char *key, CGPDFObjectRef v
 
 COREGRAPHICS_EXPORT bool CGPDFDictionaryGetName(CGPDFDictionaryRef dict, const char *key, const char **value);
 COREGRAPHICS_EXPORT bool CGPDFDictionaryGetString(CGPDFDictionaryRef dict, const char *key, CGPDFStringRef *value);
+COREGRAPHICS_EXPORT bool CGPDFDictionaryGetDictionary(CGPDFDictionaryRef dict, const char *key, CGPDFDictionaryRef *value);
+COREGRAPHICS_EXPORT bool CGPDFDictionaryGetNumber(CGPDFDictionaryRef dict, const char *key, CGPDFReal *value);
+COREGRAPHICS_EXPORT bool CGPDFDictionaryGetStream(CGPDFDictionaryRef dict, const char *key, CGPDFStreamRef *value);
 
 void CGPDFDictionaryApplyFunction(CGPDFDictionaryRef dict, CGPDFDictionaryApplierFunction function, void *info);
 

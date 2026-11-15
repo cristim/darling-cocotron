@@ -51,6 +51,10 @@ CGAffineTransform CGPDFPageGetDrawingTransform(CGPDFPageRef self, CGPDFBox box,
             (O2PDFPageRef)self, box, rect, clockwiseDegrees, preserveAspectRatio));
 }
 
+CGPDFDictionaryRef CGPDFPageGetDictionary(CGPDFPageRef self) {
+    return self != NULL ? (CGPDFDictionaryRef)[(O2PDFPage *)self dictionary] : NULL;
+}
+
 int CGPDFPageGetRotationAngle(CGPDFPageRef self) {
     return [(O2PDFPage *)self rotationAngle];
 }

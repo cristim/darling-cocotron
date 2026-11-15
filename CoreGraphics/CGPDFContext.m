@@ -20,6 +20,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Onyx2D/O2PDFContext.h>
 
 #include <CoreFoundation/CFString.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <CoreFoundation/CFDictionary.h>
 
 const CFStringRef kCGPDFContextTitle = CFSTR("kCGPDFContextTitle");
@@ -63,6 +65,47 @@ CGContextRef CGPDFContextCreate(CGDataConsumerRef consumer,
             initWithConsumer: (O2DataConsumer*)consumer
                     mediaBox: mediaBox
                auxiliaryInfo: info];
+}
+
+// GUESS (not in the public documentation): the context writes to the file the URL names, which is created (or
+// truncated) at once; a file that cannot be created gives NULL (documented). A URL that is not a file URL is refused by
+// the data consumer (O2DataConsumerCreateWithURL), so it also gives NULL. A NULL media box means 612 x 792.
+CGContextRef CGPDFContextCreateWithURL(CFURLRef url, const CGRect *mediaBox, CFDictionaryRef auxiliaryInfo) {
+    if (url == NULL)
+        return NULL;
+    CGDataConsumerRef consumer = CGDataConsumerCreateWithURL(url);
+    if (consumer == NULL)
+        return NULL;
+    CGContextRef context = CGPDFContextCreate(consumer, mediaBox, auxiliaryInfo);
+    CGDataConsumerRelease(consumer);
+    return context;
+}
+
+// One rule for a call whose effect the PDF writer cannot produce: abort naming the function when a VISIBLE or
+// interactive effect would be lost (CGPDFContextSetURLForRect, a link a reader clicks); write one note to stderr when only
+// accessibility metadata is lost (the tag calls below: the PDF is still valid and reads the same).
+// GUESS (not in the public documentation): tagged PDF structure is accessibility metadata. The PDF writer has no
+// structure tree, so the tags are accepted and the PDF stays untagged; the first call says so on stderr (rule above).
+static void noteTagsDropped(const char *name) {
+    static int reported;
+    if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "CoreGraphics: %s accepted; tagged PDF structure is not written, the PDF is untagged "
+                        "(GUESS: not in the public documentation)\n", name);
+}
+
+void CGPDFContextBeginTag(CGContextRef context, CGPDFTagType tagType, CFDictionaryRef tagProperties) {
+    noteTagsDropped("CGPDFContextBeginTag");
+}
+
+void CGPDFContextEndTag(CGContextRef context) {
+    noteTagsDropped("CGPDFContextEndTag");
+}
+
+// A link is interactive content the reader of the PDF clicks and the PDF writer has no link annotations: by the rule
+// above the call aborts naming itself (the prototype is documented; the effect is not implemented).
+void CGPDFContextSetURLForRect(CGContextRef context, CFURLRef url, CGRect rect) {
+    fprintf(stderr, "CoreGraphics: CGPDFContextSetURLForRect is not implemented (the PDF writer has no link annotations)\n");
+    abort();
 }
 
 COREGRAPHICS_EXPORT void CGPDFContextClose(CGContextRef self) {
