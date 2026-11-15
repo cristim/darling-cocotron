@@ -59,31 +59,40 @@ bool CGSRegionIsRectangular(CGSRegionRef reg) {
 }
 
 // WebKit's CoreGraphicsSPI.h declares CGError CGSReleaseRegion(const CGRegionRef CF_RELEASES_ARGUMENT): the call
-// gives up the caller's reference, as CGSRegionRelease does, and returns a CGError. GUESS (not in the public
-// documentation, not observed): a NULL region is an illegal argument and is not released.
+// gives up the caller's reference, as CGSRegionRelease does, and returns a CGError. Observed on a real Mac (macOS
+// 26.1, stubs_f1_probe1.c section regions): releasing a region returns 0, and releasing NULL returns 0 too (so it is
+// not an error, and nothing is released).
 CGError CGSReleaseRegion(CGSRegionRef reg) {
-    if (reg == NULL)
-        return kCGErrorIllegalArgument;
-    CGSRegionRelease(reg);
+    if (reg != NULL)
+        CGSRegionRelease(reg);
     return kCGSErrorSuccess;
 }
 
-// GUESS (not in the public documentation, not observed): the prototype is CGError(CGSRegionRef, CGRect *out), the
-// out-parameter style of CGSNewRegionWithRect (WebKit's declaration), and the bounds of a rectangular region are
-// the rectangle. A NULL region or out pointer is an illegal argument.
+// Observed on a real Mac (same probe, and stubs_f1_probe3.txt): the bounds of a region made by CGSNewRegionWithRect
+// are its rectangle and the call returns 0; for a NULL region it also returns 0 AND changes the out rectangle. GUESS
+// (not in the public documentation, not observed): the new value of that rectangle is the zero rectangle (probe 4
+// asks for it); the prototype is CGError(CGSRegionRef, CGRect *out), the out-parameter style of CGSNewRegionWithRect
+// (WebKit's declaration); a NULL out pointer is an illegal argument.
 CGError CGSGetRegionBounds(CGSRegionRef reg, CGRect *bounds) {
-    if (reg == NULL || bounds == NULL)
+    if (bounds == NULL)
         return kCGErrorIllegalArgument;
-    CGSRegionToRect(reg, bounds);
+    if (reg != NULL)
+        CGSRegionToRect(reg, bounds);
+    else
+        *bounds = CGRectZero;
     return kCGSErrorSuccess;
 }
 
-// GUESS (not in the public documentation, not observed): the prototype is
-// CGError(CGSRegionRef, CGSRegionRef, CGSRegionRef *out), and the result is a new region the caller releases with
-// CGSReleaseRegion. Regions here are rectangles, so the union can only be answered when it is itself a rectangle:
-// one rectangle is empty or contains the other, or the two have the same horizontal or vertical extent and
-// overlap or touch. Any other union is not representable, and the call aborts with a message that names it instead
-// of answering with a larger region.
+// Observed on a real Mac (same probe): CGSUnionRegion(a, b, &out) returns 0 and a new region for every pair tried;
+// the bounds of the result were the bounding box of the two rectangles (touching same-width pair (0,0,10,10) and
+// (0,10,10,5): (0,0,10,15); separate pair with (20,20,5,5): (0,0,25,25); partly overlapping pair with (5,5,10,10):
+// (0,0,15,15)). GUESS (not in the public documentation, not observed): the prototype is
+// CGError(CGSRegionRef, CGSRegionRef, CGSRegionRef *out) (the probe called it so), and a NULL argument is an
+// illegal argument. LOUD DEVIATION: regions here are rectangles, so the union is answered only when it is itself a
+// rectangle (one rectangle is empty or contains the other, or the two have the same horizontal or vertical extent
+// and overlap or touch). For the separate and the partly overlapping pairs the Mac answers with a non-rectangular
+// region whose bounds are the bounding box; this implementation aborts with a message that names the call rather
+// than answer with a region that covers more than the union.
 CGError CGSUnionRegion(CGSRegionRef first, CGSRegionRef second, CGSRegionRef *result) {
     if (first == NULL || second == NULL || result == NULL)
         return kCGErrorIllegalArgument;
