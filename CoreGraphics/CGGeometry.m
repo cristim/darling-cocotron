@@ -50,16 +50,18 @@ const CGRect CGRectInfinite = {{0, 0}, {INFINITY, INFINITY}};
 
 /* The same rectangle with a non-negative width and height. A negative extent
  * moves the origin to the far edge, so the rectangle covers the same area.
- * fabs() also turns a width or height of -0 into +0 and clears the sign of a
- * NaN extent, as a real Mac does (probe 11 section 3: -0 gives +0, a NaN width
- * stays NaN with the sign clear). A NaN extent leaves the origin alone because
- * only a negative extent moves it.
+ * fabs() turns a width or height of -0 into +0, as a real Mac does (probe 11
+ * section 3: -0 gives +0), and a NaN width stays NaN with the origin untouched
+ * (probe 11, a POSITIVE NaN: that probe says nothing about the sign of a
+ * negative one). A NaN extent leaves the origin alone because only a negative
+ * extent moves it.
  *
- * GUESS, not in the public documentation: the result for a rectangle with an
- * infinite origin and a negative extent, which is not CGRectNull itself (it comes
- * back with the sign of the extent cleared and the origin moved, so
- * {inf,inf,-3,-4} gives {inf,inf,3,4}); and the sign of a negative NaN extent.
- * CGRectNull itself comes back unchanged, which is what the documentation asks for. */
+ * GUESS, not in the public documentation: the sign of a NaN extent whose sign
+ * bit is set (fabs clears it, so the result is a NaN with the sign clear); and
+ * the result for a rectangle with an infinite origin and a negative extent,
+ * which is not CGRectNull itself (the origin is moved and the extent is made
+ * positive, so {inf,inf,-3,-4} gives {inf,inf,3,4}). CGRectNull itself comes
+ * back unchanged, which is what the documentation asks for. */
 CGRect CGRectStandardize(CGRect rect) {
     if (rect.size.width < 0) {
         rect.origin.x += rect.size.width;

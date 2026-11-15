@@ -48,10 +48,17 @@ int main(void) {
         printf("FAIL: a NaN width stays NaN with the sign clear and the origin is untouched\n");
         failed = 1;
     }
-    // GUESS, not in the public documentation: a negative NaN width has no probe; only NaN-ness and the origin are pinned
+    // GUESS, not in the public documentation: probe 11 passed a positive NaN only. A NaN with the sign bit SET comes
+    // back NaN with the sign clear (fabs), in the width and in the height, and the origin is untouched
     struct Rect neg_nan = standardize((struct Rect){1, 2, -NAN, 4});
-    if (!isnan(neg_nan.w) || neg_nan.x != 1 || neg_nan.y != 2 || neg_nan.h != 4) {
-        printf("FAIL: GUESS: a negative NaN width stays NaN and the origin is untouched\n");
+    struct Rect neg_nan_h = standardize((struct Rect){1, 2, 3, -NAN});
+    if (!signbit(-NAN)) { printf("FAIL: test setup: -NAN has the sign bit set\n"); failed = 1; }
+    if (!isnan(neg_nan.w) || signbit(neg_nan.w) || neg_nan.x != 1 || neg_nan.y != 2 || neg_nan.h != 4) {
+        printf("FAIL: GUESS: a negative NaN width comes back NaN with the sign clear and the origin untouched\n");
+        failed = 1;
+    }
+    if (!isnan(neg_nan_h.h) || signbit(neg_nan_h.h) || neg_nan_h.x != 1 || neg_nan_h.y != 2 || neg_nan_h.w != 3) {
+        printf("FAIL: GUESS: a negative NaN height comes back NaN with the sign clear and the origin untouched\n");
         failed = 1;
     }
     // GUESS, not in the public documentation: an infinite origin with a negative extent is not CGRectNull; the
