@@ -723,10 +723,15 @@ static void UIFSetAttribute(NSMutableDictionary *attributes, NSString *key, id v
     NSFontTypeface *typeface = [fontFamily typefaceWithName: [self fontName]];
 
     // A font no family lists, such as the system font ("San Francisco"), has no typeface and so no trait name; its face is then
-    // named by the font's traits. GUESS (not in the public documentation): that every font has a face.
+    // the style CoreText gives the font (the same string CTFontCopyFontDescriptor puts in the style attribute). A font with no
+    // face has none, and the descriptor says so in the log rather than carrying an invented one. GUESS (not in the public
+    // documentation): that every font has a face.
     NSString *face = [typeface traitName];
     if (face == nil) {
-        face = (NSString *) KTFontStyleNameForTraits(CTFontGetSymbolicTraits((CTFontRef) self));
+        face = [(NSString *) KTFontCopyStyleName((CTFontRef) self) autorelease];
+    }
+    if (face == nil) {
+        NSLog(@"NSFont: -fontDescriptor: font %@ has no face, so its descriptor has no face attribute", [self fontName]);
     }
 
     // Each attribute is set only when it has a value: dictionaryWithObjectsAndKeys: stops at the first nil and drops the
@@ -742,7 +747,12 @@ static void UIFSetAttribute(NSMutableDictionary *attributes, NSString *key, id v
     // // currently returns nil
     UIFSetAttribute(attributes, NSFontTraitsAttribute, [self _fontTraitsAsDictionary]);
     UIFSetAttribute(attributes, NSFontFaceAttribute, face);
-    UIFSetAttribute(attributes, NSFontFixedAdvanceAttribute, [NSNumber numberWithDouble: [self maximumAdvancement].width]);
+    // Only a fixed-pitch font has a fixed advance: the documentation calls the attribute a value that "overrides the glyph
+    // advancement specified by the font", which a proportional font has none to override. GUESS (not in the public documentation)
+    // that a Mac sets it for fixed-pitch fonts and for no other.
+    if (CTFontGetSymbolicTraits((CTFontRef) self) & kCTFontTraitMonoSpace) {
+        UIFSetAttribute(attributes, NSFontFixedAdvanceAttribute, [NSNumber numberWithDouble: [self maximumAdvancement].width]);
+    }
     UIFSetAttribute(attributes, NSFontVisibleNameAttribute, [self displayName]);
 
     NSFontDescriptor *descriptor =

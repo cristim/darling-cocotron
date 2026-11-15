@@ -261,6 +261,7 @@ static void reportNoDesign(NSFontDescriptorSystemDesign design, NSString *reason
 {
     NSString *systemFamily = [[NSFont systemFontOfSize: 0] familyName];
     if (systemFamily == nil) {
+        // Defensive: -[NSFont familyName] falls back to the font name, so there is always a system family.
         reportNoDesign(design, @"there is no system font family");
         return nil;
     }
