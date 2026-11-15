@@ -147,6 +147,13 @@ bool CGImageGetHeadroom(CGImageRef self, float *headroom) {
     return false;
 }
 
+// GUESS (not in the public documentation as a function result): Apple's article on HDR image rendering says images
+// loaded without metadata receive the default content headroom 4.926; no Darling decoder reads headroom metadata, so
+// every image answers that default. NULL gives 0.
+float CGImageGetContentHeadroom(CGImageRef self) {
+    return self != NULL ? 4.926f : 0;
+}
+
 bool CGImageGetShouldInterpolate(CGImageRef self) {
     return O2ImageGetShouldInterpolate((O2ImageRef)self);
 }

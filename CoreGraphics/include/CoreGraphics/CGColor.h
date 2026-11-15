@@ -44,6 +44,10 @@ COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericRGB(CGFloat r, CGFloat g,
 COREGRAPHICS_EXPORT CGColorRef CGColorCreateSRGB(CGFloat red, CGFloat green,
                                                 CGFloat blue, CGFloat alpha)
     CF_SWIFT_NAME(CGColor.init(srgbRed:green:blue:alpha:));
+COREGRAPHICS_EXPORT CGColorRef _Nullable CGColorCreateWithContentHeadroom(float headroom, CGColorSpaceRef _Nullable space,
+                                                                        CGFloat red, CGFloat green, CGFloat blue, CGFloat alpha)
+    CF_SWIFT_NAME(CGColor.init(headroom:colorSpace:red:green:blue:alpha:));
+COREGRAPHICS_EXPORT float CGColorGetContentHeadroom(CGColorRef _Nullable color);
 COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericCMYK(CGFloat c, CGFloat m,
                                                         CGFloat y, CGFloat k,
                                                         CGFloat a);
