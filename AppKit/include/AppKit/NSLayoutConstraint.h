@@ -136,3 +136,6 @@ NS_INLINE NSDirectionalEdgeInsets NSDirectionalEdgeInsetsMake(CGFloat top, CGFlo
 	NSDirectionalEdgeInsets insets = {top, leading, bottom, trailing};
 	return insets;
 }
+
+// All four fields are 0 (macOS 10.15, https://developer.apple.com/documentation/appkit/nsdirectionaledgeinsetszero).
+APPKIT_EXPORT const NSDirectionalEdgeInsets NSDirectionalEdgeInsetsZero;
