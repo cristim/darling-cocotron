@@ -97,6 +97,14 @@ int main(void)
 {
     @autoreleasepool
     {
+        // A read of a registered-class instance while no plain descriptor exists yet (in a child, so the registration
+        // does not reach this process): CoreText must not take the instance for a plain descriptor.
+        expect(survives(^{
+            _CTFontDescriptorSetConcreteClass([ConcreteDescriptor class]);
+            CTFontDescriptorRef first = CTFontDescriptorCreateWithNameAndSize(CFSTR("TestFont"), 14);
+            if (!isConcrete(first) || !nameIs(first, CFSTR("TestFont"))) exit(1);
+        }), @"a registered-class instance made before any plain descriptor is read through -fontAttributes");
+
         CTFontDescriptorRef early = CTFontDescriptorCreateWithNameAndSize(CFSTR("TestFont"), 14);
         CTFontDescriptorRef earlyToo = CTFontDescriptorCreateWithNameAndSize(CFSTR("TestFont"), 14);
         expect(!isConcrete(early), @"no class is registered yet, the descriptor is a plain CF object");
@@ -115,7 +123,7 @@ int main(void)
 
         // Registered late: what was made before keeps working.
         expect(!isConcrete(early) && CFGetTypeID(early) == CTFontDescriptorGetTypeID(), @"the early descriptor is still a plain CF descriptor");
-        expect(nameIs(early, CFSTR("TestFont")), @"the early descriptor is read");
+        expect(survives(^{ if (!nameIs(early, CFSTR("TestFont"))) exit(1); }), @"the early descriptor is read");
         expect(CFEqual(early, earlyToo) && CFHash(early) == CFHash(earlyToo), @"early descriptors with equal attributes are equal");
         expect(CTFontDescriptorIsValid(early), @"the early descriptor is valid");
 
@@ -148,9 +156,12 @@ int main(void)
         CTFontDescriptorRef bold = CTFontDescriptorCreateCopyWithSymbolicTraits(late, kCTFontTraitBold, kCTFontTraitBold);
         expect(isConcrete(bold) && CTFontDescriptorGetSymbolicTraits(bold) == kCTFontTraitBold && nameIs(bold, CFSTR("TestFont")),
                @"a copy of a registered-class descriptor is one too, with the traits and the name");
-        CTFontDescriptorRef boldFromEarly = CTFontDescriptorCreateCopyWithSymbolicTraits(early, kCTFontTraitBold, kCTFontTraitBold);
-        expect(isConcrete(boldFromEarly) && CTFontDescriptorGetSymbolicTraits(boldFromEarly) == kCTFontTraitBold && nameIs(boldFromEarly, CFSTR("TestFont")),
-               @"a copy of an early plain descriptor is made after the registration, so it is one too");
+        __block CTFontDescriptorRef boldFromEarly = NULL;
+        expect(survives(^{
+            CTFontDescriptorRef copy = CTFontDescriptorCreateCopyWithSymbolicTraits(early, kCTFontTraitBold, kCTFontTraitBold);
+            if (!isConcrete(copy) || CTFontDescriptorGetSymbolicTraits(copy) != kCTFontTraitBold || !nameIs(copy, CFSTR("TestFont"))) exit(1);
+        }), @"a copy of an early plain descriptor is made after the registration, so it is one too");
+        boldFromEarly = CTFontDescriptorCreateCopyWithSymbolicTraits(early, kCTFontTraitBold, kCTFontTraitBold);
 
         CTFontDescriptorRef lateToo = CTFontDescriptorCreateWithNameAndSize(CFSTR("TestFont"), 14);
         CTFontDescriptorRef other = CTFontDescriptorCreateWithNameAndSize(CFSTR("TestFont"), 15);

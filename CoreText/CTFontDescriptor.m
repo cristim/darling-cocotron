@@ -121,7 +121,8 @@ void _CTFontDescriptorSetConcreteClass(Class newClass)
 }
 
 // The class CF gave the plain descriptors made by CTFontDescriptorCreateWithAttributes (CF's own, or the cache's bridge
-// class). Only an object of exactly this class has the struct layout, whatever CF type id it answers: an
+// class). Only an object of exactly this class and of the descriptor CF type has the struct layout: the class alone is
+// not enough, CF's own class is shared by every CF type it does not bridge. Whatever type id an object answers, an
 // NSFontDescriptor answers the descriptor type id through -_cfTypeID, also while no class is registered or when it is a
 // subclass, and its second word is an instance variable, not this struct's attributes.
 static Class plainDescriptorClass;
@@ -131,7 +132,7 @@ static bool isPlainDescriptor(CFTypeRef object)
     pthread_mutex_lock(&concreteDescriptorClassLock);
     Class plain = plainDescriptorClass;
     pthread_mutex_unlock(&concreteDescriptorClassLock);
-    return plain != Nil && object_getClass((id)object) == plain;
+    return plain != Nil && object_getClass((id)object) == plain && CFGetTypeID(object) == CTFontDescriptorGetTypeID();
 }
 
 static pthread_once_t bridgeOnce = PTHREAD_ONCE_INIT;
