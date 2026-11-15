@@ -158,6 +158,14 @@ static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
     return [_attributes objectForKey: NSFontMatrixAttribute];
 }
 
+// The PostScript name attribute when the descriptor has one, else its font name attribute: the name of the descriptor of an
+// NSFont is its PostScript name. GUESS (not in the public documentation): the fallback. nil when it has neither (the
+// property is optional).
+- (NSString *) postscriptName {
+    NSString *name = [_attributes objectForKey: (id) kCTFontPostScriptNameAttribute];
+    return name != nil ? name : [_attributes objectForKey: NSFontNameAttribute];
+}
+
 - (NSFontSymbolicTraits) symbolicTraits {
     NSDictionary *fontTraits =
             [_attributes objectForKey: NSFontTraitsAttribute];
