@@ -370,14 +370,32 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 @property NSViewLayerContentsRedrawPolicy layerContentsRedrawPolicy;
 - (CALayer *) makeBackingLayer;
 
-- (NSArray *) backgroundFilters;
-- (void) setBackgroundFilters: (NSArray *) filters;
-- (NSArray *) contentFilters;
-- (void) setContentFilters: (NSArray *) filters;
-- (CIFilter *) compositingFilter;
-- (void) setCompositingFilter: (CIFilter *) filter;
-- (NSShadow *) shadow;
-- (void) setShadow: (NSShadow *) shadow;
+// A layer-backed view that answers YES is updated with -updateLayer instead
+// of being drawn with -drawRect:. The default -updateLayer does nothing.
+@property(readonly) BOOL wantsUpdateLayer;
+- (void) updateLayer;
+
+// NSEdgeInsetsZero here; subclasses whose content sits inside their frame
+// override it, and the two conversions below follow.
+@property(readonly) NSEdgeInsets alignmentRectInsets;
+// Distances from the top and the bottom of the alignment rectangle to the first
+// and last baselines of the view's text (0 for a view without text).
+@property(readonly) CGFloat firstBaselineOffsetFromTop;
+@property(readonly) CGFloat lastBaselineOffsetFromBottom;
+@property(readonly) CGFloat baselineOffsetFromBottom;
+// The smallest size the view's constraints allow; its frame is not changed.
+@property(readonly) NSSize fittingSize;
+- (NSRect) alignmentRectForFrame: (NSRect) frame;
+- (NSRect) frameForAlignmentRect: (NSRect) alignmentRect;
+// Stored; subviews are drawn into their own layers either way.
+@property BOOL canDrawSubviewsIntoLayer;
+// Stored; there are no touch devices to send touches.
+@property NSTouchTypeMask allowedTouchTypes;
+
+@property(nonatomic, copy) NSArray *backgroundFilters;
+@property(nonatomic, copy) NSArray *contentFilters;
+@property(nonatomic, retain) CIFilter *compositingFilter;
+@property(nonatomic, retain) NSShadow *shadow;
 
 @property BOOL needsDisplay;
 - (void) setNeedsDisplayInRect: (NSRect) rect;
@@ -529,6 +547,8 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 @property(readonly, retain) NSLayoutYAxisAnchor *topAnchor;
 @property(readonly, retain) NSLayoutYAxisAnchor *bottomAnchor;
 @property(readonly, retain) NSLayoutYAxisAnchor *centerYAnchor;
+@property(readonly, retain) NSLayoutYAxisAnchor *firstBaselineAnchor;
+@property(readonly, retain) NSLayoutYAxisAnchor *lastBaselineAnchor;
 
 // NSViewNoIntrinsicMetric in both dimensions; subclasses that know their own
 // size override it.

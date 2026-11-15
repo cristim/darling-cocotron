@@ -2031,8 +2031,70 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
     return _layer;
 }
 
-+ (Class) layerClass {
-    return [NSViewBackingLayer class];
+- (BOOL) wantsUpdateLayer {
+    return NO;
+}
+
+- (void) updateLayer {
+}
+
+- (void) prepareForReuse {
+    [self setAlphaValue: 1.0];
+    [self setHidden: NO];
+}
+
+- (NSEdgeInsets) alignmentRectInsets {
+    return NSEdgeInsetsMake(0, 0, 0, 0);
+}
+
+// The insets are measured in the view's own coordinates, so which of top and
+// bottom touches the frame's origin depends on whether the view is flipped.
+- (CGFloat) firstBaselineOffsetFromTop {
+    return 0;
+}
+
+- (CGFloat) lastBaselineOffsetFromBottom {
+    return 0;
+}
+
+- (CGFloat) baselineOffsetFromBottom {
+    return [self lastBaselineOffsetFromBottom];
+}
+
+- (NSSize) fittingSize {
+    return DarlingLayoutFittingSize(self);
+}
+
+- (NSRect) frameForAlignmentRect: (NSRect) alignmentRect {
+    NSEdgeInsets insets = [self alignmentRectInsets];
+    CGFloat originInset = [self isFlipped] ? insets.top : insets.bottom;
+    return NSMakeRect(alignmentRect.origin.x - insets.left, alignmentRect.origin.y - originInset,
+                      alignmentRect.size.width + insets.left + insets.right,
+                      alignmentRect.size.height + insets.top + insets.bottom);
+}
+
+- (NSRect) alignmentRectForFrame: (NSRect) frame {
+    NSEdgeInsets insets = [self alignmentRectInsets];
+    CGFloat originInset = [self isFlipped] ? insets.top : insets.bottom;
+    return NSMakeRect(frame.origin.x + insets.left, frame.origin.y + originInset,
+                      frame.size.width - insets.left - insets.right,
+                      frame.size.height - insets.top - insets.bottom);
+}
+
+- (BOOL) canDrawSubviewsIntoLayer {
+    return NS_EXTRA(NSView, self)->_canDrawSubviewsIntoLayer;
+}
+
+- (void) setCanDrawSubviewsIntoLayer: (BOOL) value {
+    NS_EXTRA(NSView, self)->_canDrawSubviewsIntoLayer = value;
+}
+
+- (NSTouchTypeMask) allowedTouchTypes {
+    return NS_EXTRA(NSView, self)->_allowedTouchTypes;
+}
+
+- (void) setAllowedTouchTypes: (NSTouchTypeMask) value {
+    NS_EXTRA(NSView, self)->_allowedTouchTypes = value;
 }
 
 - (CALayer *) makeBackingLayer {
@@ -3639,8 +3701,283 @@ static NSMutableArray *installedViewConstraints(NSView *view, BOOL create) {
 - (void) setAllowedTouchTypes: (NSUInteger) mask {
 }
 
-- (NSUInteger) allowedTouchTypes {
-    return 0;
++ (BOOL) isCompatibleWithResponsiveScrolling {
+    return YES;
+}
+
+- (NSRect) rectForSmartMagnificationAtPoint: (NSPoint) location
+                                     inRect: (NSRect) visibleRect
+{
+    // Documented default: no suggestion, which makes the scroll view fall
+    // back to its own smart magnification.
+    return NSZeroRect;
+}
+
+- (BOOL) allowsVibrancy {
+    return NO;
+}
+
+- (void) noteFocusRingMaskChanged {
+    // Only a view that is drawing a ring has anything to redraw. The ring is
+    // drawn outside the mask bounds, so invalidate a margin around them.
+    if ([[self window] firstResponder] != self)
+        return;
+
+    NSRect rect = NSInsetRect([self focusRingMaskBounds], -8, -8);
+    if (NSIsEmptyRect(rect))
+        rect = [self bounds];
+    [self setNeedsDisplayInRect: NSInsetRect(rect, -8, -8)];
+}
+
+- (void) willOpenMenu: (NSMenu *) menu withEvent: (NSEvent *) event {
+    // Notification hook; the default implementation does nothing.
+}
+
+- (void) didCloseMenu: (NSMenu *) menu withEvent: (NSEvent *) event {
+    // Notification hook; the default implementation does nothing.
+}
+
+@end
+
+@implementation NSView (NSViewLayerGeometry)
+
+- (BOOL) layerUsesCoreImageFilters {
+    return NS_EXTRA(NSView, self)->_layerUsesCoreImageFilters;
+}
+
+- (void) setLayerUsesCoreImageFilters: (BOOL) flag {
+    NS_EXTRA(NSView, self)->_layerUsesCoreImageFilters = flag;
+}
+
+// The layer's y axis points up, so a flipped view's y axis is mirrored within
+// its bounds to get to layer coordinates (and back, which is the same
+// mirroring).
+// QUIRK: macOS 10.14 mirrors like this; macOS 26 returns the value unchanged
+// for a layer-backed flipped view. We follow the older behaviour, as the
+// older platform is the wider one. Evidence: black-box observation on macOS
+// 10.14.4 and 26.7.3 (tier 2). Test: appkit-view-geometry-api.
+- (NSPoint) _layerPoint: (NSPoint) point {
+    if ([self layer] == nil || ![self isFlipped])
+        return point;
+    NSRect bounds = [self bounds];
+    point.y = NSMinY(bounds) + NSMaxY(bounds) - point.y;
+    return point;
+}
+
+- (NSPoint) convertPointToLayer: (NSPoint) point {
+    return [self _layerPoint: point];
+}
+
+- (NSPoint) convertPointFromLayer: (NSPoint) point {
+    return [self _layerPoint: point];
+}
+
+- (NSSize) convertSizeToLayer: (NSSize) size {
+    return size;
+}
+
+- (NSSize) convertSizeFromLayer: (NSSize) size {
+    return size;
+}
+
+- (NSRect) convertRectToLayer: (NSRect) rect {
+    if ([self layer] == nil || ![self isFlipped])
+        return rect;
+    NSRect bounds = [self bounds];
+    rect.origin.y = NSMinY(bounds) + NSMaxY(bounds) - NSMaxY(rect);
+    return rect;
+}
+
+- (NSRect) convertRectFromLayer: (NSRect) rect {
+    return [self convertRectToLayer: rect];
+}
+
+@end
+
+@implementation NSView (NSViewSafeAreas)
+
+- (BOOL) prefersCompactControlSizeMetrics {
+    return NS_EXTRA(NSView, self)->_prefersCompactControlSizeMetrics;
+}
+
+- (void) setPrefersCompactControlSizeMetrics: (BOOL) flag {
+    NS_EXTRA(NSView, self)->_prefersCompactControlSizeMetrics = flag;
+}
+
+- (NSEdgeInsets) additionalSafeAreaInsets {
+    return NS_EXTRA(NSView, self)->_additionalSafeAreaInsets;
+}
+
+- (void) setAdditionalSafeAreaInsets: (NSEdgeInsets) insets {
+    NS_EXTRA(NSView, self)->_additionalSafeAreaInsets = insets;
+}
+
+- (NSEdgeInsets) safeAreaInsets {
+    // No screen furniture overlaps views here, so only the additional
+    // insets remain.
+    return [self additionalSafeAreaInsets];
+}
+
+- (NSRect) safeAreaRect {
+    NSRect rect = [self bounds];
+    NSEdgeInsets insets = [self safeAreaInsets];
+    rect.origin.x += insets.left;
+    rect.size.width -= insets.left + insets.right;
+    // The insets are given from the visual top/bottom: with a flipped view
+    // the top is at the low y end.
+    if ([self isFlipped]) {
+        rect.origin.y += insets.top;
+    } else {
+        rect.origin.y += insets.bottom;
+    }
+    rect.size.height -= insets.top + insets.bottom;
+    return rect;
+}
+
+@end
+
+@implementation NSView (NSViewLayoutState)
+
+- (BOOL) needsLayout {
+    return NS_EXTRA(NSView, self)->_needsLayout;
+}
+
+- (void) setNeedsLayout: (BOOL) flag {
+    NS_EXTRA(NSView, self)->_needsLayout = flag;
+}
+
+- (BOOL) needsUpdateConstraints {
+    return NS_EXTRA(NSView, self)->_needsUpdateConstraints;
+}
+
+- (void) setNeedsUpdateConstraints: (BOOL) flag {
+    NS_EXTRA(NSView, self)->_needsUpdateConstraints = flag;
+    if (flag) {
+        NS_EXTRA(NSView, self)->_needsLayout = YES;
+        [[self window] setViewsNeedDisplay: YES];
+    }
+}
+
+- (BOOL) clipsToBounds {
+    return NS_EXTRA(NSView, self)->_clipsToBounds;
+}
+
+- (void) setClipsToBounds: (BOOL) flag {
+    NS_EXTRA(NSView, self)->_clipsToBounds = flag;
+}
+
+- (NSRect) preparedContentRect {
+    return NS_EXTRA(NSView, self)->_hasPreparedContentRect ? NS_EXTRA(NSView, self)->_preparedContentRect : [self visibleRect];
+}
+
+- (void) setPreparedContentRect: (NSRect) rect {
+    NS_EXTRA(NSView, self)->_preparedContentRect = rect;
+    NS_EXTRA(NSView, self)->_hasPreparedContentRect = YES;
+}
+
+- (void) updateConstraints {
+    NS_EXTRA(NSView, self)->_needsUpdateConstraints = NO;
+}
+
+- (void) updateConstraintsForSubtreeIfNeeded {
+    // Constraint updates run from descendants toward their containing view.
+    // An update callback can remove or reparent a sibling. Keep the snapshot
+    // alive through callbacks, but only visit children still belonging here.
+    NSArray *children = [_subviews copy];
+    @try {
+        for (NSView *child in children) {
+            if ([child superview] == self)
+                [child updateConstraintsForSubtreeIfNeeded];
+        }
+    } @finally {
+        [children release];
+    }
+    if (NS_EXTRA(NSView, self)->_needsUpdateConstraints) {
+        NS_EXTRA(NSView, self)->_needsUpdateConstraints = NO;
+        [self updateConstraints];
+    }
+}
+
+- (void) layout {
+    NS_EXTRA(NSView, self)->_needsLayout = NO;
+}
+
+- (void) _layoutSubtreeAfterUpdatingConstraints {
+    if (NS_EXTRA(NSView, self)->_needsLayout)
+        [self layout];
+    NSArray *children = [_subviews copy];
+    @try {
+        for (NSView *child in children) {
+            if ([child superview] == self)
+                [child _layoutSubtreeAfterUpdatingConstraints];
+        }
+    } @finally {
+        [children release];
+    }
+}
+
+- (void) layoutSubtreeIfNeeded {
+    // Finish the update phase for the whole subtree before laying out any view.
+    [self updateConstraintsForSubtreeIfNeeded];
+    DarlingLayoutSubtree(self);
+    [self _layoutSubtreeAfterUpdatingConstraints];
+}
+
+@end
+
+@implementation NSView (NSViewLayoutAnchors)
+
+static id anchorForView(NSView *view, Class anchorClass, NSLayoutAttribute attribute)
+{
+    return [[[anchorClass alloc] initWithItem: view attribute: attribute] autorelease];
+}
+
+- (NSLayoutDimension *) widthAnchor {
+    return anchorForView(self, [NSLayoutDimension class], NSLayoutAttributeWidth);
+}
+
+- (NSLayoutDimension *) heightAnchor {
+    return anchorForView(self, [NSLayoutDimension class], NSLayoutAttributeHeight);
+}
+
+- (NSLayoutXAxisAnchor *) leadingAnchor {
+    return anchorForView(self, [NSLayoutXAxisAnchor class], NSLayoutAttributeLeading);
+}
+
+- (NSLayoutXAxisAnchor *) trailingAnchor {
+    return anchorForView(self, [NSLayoutXAxisAnchor class], NSLayoutAttributeTrailing);
+}
+
+- (NSLayoutXAxisAnchor *) leftAnchor {
+    return anchorForView(self, [NSLayoutXAxisAnchor class], NSLayoutAttributeLeft);
+}
+
+- (NSLayoutXAxisAnchor *) rightAnchor {
+    return anchorForView(self, [NSLayoutXAxisAnchor class], NSLayoutAttributeRight);
+}
+
+- (NSLayoutXAxisAnchor *) centerXAnchor {
+    return anchorForView(self, [NSLayoutXAxisAnchor class], NSLayoutAttributeCenterX);
+}
+
+- (NSLayoutYAxisAnchor *) topAnchor {
+    return anchorForView(self, [NSLayoutYAxisAnchor class], NSLayoutAttributeTop);
+}
+
+- (NSLayoutYAxisAnchor *) bottomAnchor {
+    return anchorForView(self, [NSLayoutYAxisAnchor class], NSLayoutAttributeBottom);
+}
+
+- (NSLayoutYAxisAnchor *) firstBaselineAnchor {
+    return anchorForView(self, [NSLayoutYAxisAnchor class], NSLayoutAttributeFirstBaseline);
+}
+
+- (NSLayoutYAxisAnchor *) lastBaselineAnchor {
+    return anchorForView(self, [NSLayoutYAxisAnchor class], NSLayoutAttributeLastBaseline);
+}
+
+- (NSLayoutYAxisAnchor *) centerYAnchor {
+    return anchorForView(self, [NSLayoutYAxisAnchor class], NSLayoutAttributeCenterY);
 }
 
 @end
