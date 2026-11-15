@@ -24,8 +24,9 @@
 //
 // Every value is what a real Mac holds (probe a1, macOS 26.1: our own client program reading the exported symbols
 // with dlsym; the UIKit documentation names the constants but gives no value, see
-// https://developer.apple.com/documentation/uikit/uifont/weight). The nine weights equal the NSFontWeight constants
-// bit for bit: single-precision values widened to double, hence the f suffix. Six strings equal their NSFont...
+// https://developer.apple.com/documentation/uikit/uifont/weight). The nine weights equal what a real Mac holds for
+// the NSFontWeight constants, bit for bit: single-precision values widened to double, hence the f suffix (this tree's
+// own NSFontWeight values are fixed separately). Six strings equal their NSFont...
 // counterparts; UIFontDescriptorTextStyleAttribute has none here and holds NSCTFontUIUsageAttribute.
 APPKIT_EXPORT const CGFloat UIFontWeightUltraLight;
 APPKIT_EXPORT const CGFloat UIFontWeightThin;
