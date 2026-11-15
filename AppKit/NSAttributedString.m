@@ -70,6 +70,12 @@ NSAttributedStringDocumentReadingOptionKey NSDefaultAttributesDocumentOption = @
 NSAttributedStringDocumentReadingOptionKey NSCharacterEncodingDocumentOption = @"CharacterEncoding";
 NSAttributedStringDocumentReadingOptionKey NSTextEncodingNameDocumentOption = @"TextEncodingName";
 NSAttributedStringDocumentReadingOptionKey NSBaseURLDocumentOption = @"BaseURL";
+
+// GUESS (not in the public documentation, not observed on a Mac): Mail imports it. The sibling document options above
+// drop the "NS" and "DocumentOption" affixes, so this value could equally be "ReaderDelegate"; the value only has to equal
+// the symbol. The reader in this tree has no delegate support, so passing a delegate under this key raises
+// NSInternalInconsistencyException from -initWithData:options:documentAttributes:error: instead of being ignored.
+NSAttributedStringDocumentReadingOptionKey NSReaderDelegateDocumentOption = @"NSReaderDelegateDocumentOption";
 NSAttributedStringDocumentReadingOptionKey NSTimeoutDocumentOption = @"Timeout";
 NSAttributedStringDocumentReadingOptionKey NSWebPreferencesDocumentOption = @"WebPreferences";
 NSAttributedStringDocumentReadingOptionKey NSWebResourceLoadDelegateDocumentOption = @"WebResourceLoadDelegate";
@@ -142,6 +148,11 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
         documentAttributes: (NSDictionary **) attributes
                      error: (NSError **) error
 {
+    if ([options objectForKey: NSReaderDelegateDocumentOption] != nil) {
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"-[NSAttributedString initWithData:options:documentAttributes:error:]: the NSReaderDelegateDocumentOption "
+                             "key is not implemented, there is no reader delegate support (GUESS: raising is not in the public documentation)"];
+    }
     NSString *docType = [options objectForKey:NSDocumentTypeDocumentAttribute];
    
     //Infer the document format if not provided

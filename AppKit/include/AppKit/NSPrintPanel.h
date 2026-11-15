@@ -17,6 +17,12 @@ enum {
 
 typedef NSInteger NSPrintPanelOptions;
 
+// The job style hint constants of NSPrintPanel. The NAME NSPrintPhotoJobStyleHint is in Apple's public documentation (type
+// NSPrintPanelJobStyleHint); its string value is not (GUESS, see NSPrintPanel.m).
+typedef NSString *NSPrintPanelJobStyleHint;
+
+APPKIT_EXPORT NSPrintPanelJobStyleHint const NSPrintPhotoJobStyleHint;
+
 @interface NSPrintPanel : NSObject {
     NSMutableDictionary *_attributes;
     NSInteger _options;

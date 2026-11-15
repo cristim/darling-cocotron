@@ -27,6 +27,10 @@ NSString *const NSAppearanceNameTouchBar = @"NSAppearanceNameTouchBar";
 NSString *const NSAppearanceNameLightContent = @"NSAppearanceNameLightContent";
 NSString *const NSAppearanceNameVibrantDark = @"NSAppearanceNameVibrantDark";
 NSString *const NSAppearanceNameVibrantLight = @"NSAppearanceNameVibrantLight";
+
+// GUESS (not in the public documentation, not observed on a Mac): self-named, like every other NSAppearanceName in
+// this file. TV imports it; no appearance of this name is created here.
+NSString *const NSAppearanceNameFunctionRow = @"NSAppearanceNameFunctionRow";
 NSString *const NSAppearanceNameAccessibilityHighContrastAqua =
         @"NSAppearanceNameAccessibilityHighContrastAqua";
 NSString *const NSAppearanceNameAccessibilityHighContrastDarkAqua =
