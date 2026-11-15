@@ -9,6 +9,7 @@
 #import <CoreText/CoreText.h>
 #import <CoreText/KTFont.h>
 #import <Foundation/Foundation.h>
+#include <dlfcn.h>
 #include <stdlib.h>
 
 static void expect(BOOL c, NSString *m)
@@ -61,10 +62,30 @@ static void checkCopyStyleName(const char *name, NSString *expected)
     CFRelease(font);
 }
 
+// A style name from FreeType is UTF-8 or, when the bytes are not, ISO Latin 1: never dropped for its encoding.
+static void checkEncoding(void)
+{
+    CFStringRef (*fromCString)(const char *) = (CFStringRef(*)(const char *))dlsym(RTLD_DEFAULT, "KTFontCopyStyleNameFromCString");
+    expect(fromCString != NULL, @"KTFontCopyStyleNameFromCString exists");
+    NSString *cafe = [NSString stringWithFormat:@"Caf%C", (unichar)0xe9];
+    NSString *lightY = [NSString stringWithFormat:@"Light%C", (unichar)0xff];
+    CFStringRef plain = fromCString("Bold");
+    expect(plain != NULL && [(NSString *)plain isEqualToString:@"Bold"], @"an ASCII name");
+    CFRelease(plain);
+    CFStringRef utf8 = fromCString("Caf\xc3\xa9");
+    expect(utf8 != NULL && [(NSString *)utf8 isEqualToString:cafe], @"a UTF-8 name is decoded as UTF-8");
+    CFRelease(utf8);
+    CFStringRef latin1 = fromCString("Light\xff");
+    expect(latin1 != NULL && [(NSString *)latin1 isEqualToString:lightY], @"a name that is not UTF-8 is decoded as Latin 1, not dropped");
+    CFRelease(latin1);
+    expect(fromCString(NULL) == NULL, @"no name, no style");
+}
+
 int main(void)
 {
     @autoreleasepool
     {
+        checkEncoding();
         // Fontconfig pattern names, the form this stack gives its own fonts ("Liberation Sans:style=Bold:..." is the bold system font).
         checkStyle("Liberation Sans", "Liberation Sans", @"Regular", 0);
         checkStyle("Liberation Sans:style=Bold", "Liberation Sans", @"Bold", kCTFontTraitBold);

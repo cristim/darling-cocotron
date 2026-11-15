@@ -506,16 +506,22 @@ CFStringRef KTFontStyleNameForTraits(uint32_t traits)
     return CFSTR("Regular");
 }
 
+CFStringRef KTFontCopyStyleNameFromCString(const char *name)
+{
+    if (name == NULL)
+        return NULL;
+    CFStringRef style = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingUTF8);
+    return style != NULL ? style : CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingISOLatin1);
+}
+
 CFStringRef KTFontCopyStyleName(CTFontRef font)
 {
     FT_Face face = faceForFont(font);
     if (face == NULL)
         return NULL;
-    if (face->style_name != NULL) {
-        CFStringRef style = CFStringCreateWithCString(kCFAllocatorDefault, face->style_name, kCFStringEncodingUTF8);
-        if (style != NULL)
-            return style;
-    }
+    CFStringRef style = KTFontCopyStyleNameFromCString(face->style_name);
+    if (style != NULL)
+        return style;
     return CFRetain(KTFontStyleNameForTraits(CTFontGetSymbolicTraits(font)));
 }
 

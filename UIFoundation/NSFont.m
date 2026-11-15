@@ -710,6 +710,22 @@ static NSLock *_cacheLock = nil;
     return traitsDictionary;
 }
 
+// Says once per process and font name that the font has no face. YES the first time, NO after that. Private: the test calls it.
++ (BOOL) _reportFontWithoutFace: (NSString *) fontName {
+    static NSMutableSet *reported;
+    @synchronized([NSFont class]) {
+        if (reported == nil) {
+            reported = [[NSMutableSet alloc] init];
+        }
+        if ([reported containsObject: fontName]) {
+            return NO;
+        }
+        [reported addObject: fontName];
+    }
+    NSLog(@"NSFont: -fontDescriptor: font %@ has no face, so its descriptor has no face attribute", fontName);
+    return YES;
+}
+
 static void UIFSetAttribute(NSMutableDictionary *attributes, NSString *key, id value) {
     if (value != nil) {
         [attributes setObject: value forKey: key];
@@ -731,7 +747,7 @@ static void UIFSetAttribute(NSMutableDictionary *attributes, NSString *key, id v
         face = [(NSString *) KTFontCopyStyleName((CTFontRef) self) autorelease];
     }
     if (face == nil) {
-        NSLog(@"NSFont: -fontDescriptor: font %@ has no face, so its descriptor has no face attribute", [self fontName]);
+        [NSFont _reportFontWithoutFace: [self fontName]];
     }
 
     // Each attribute is set only when it has a value: dictionaryWithObjectsAndKeys: stops at the first nil and drops the
