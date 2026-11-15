@@ -21,6 +21,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <stdio.h>
 #include <stdlib.h>
 #import <Onyx2D/O2ColorSpace.h>
+#import <Onyx2D/O2DataProvider.h>
+#include <string.h>
 
 const CFStringRef kCGColorSpaceDisplayP3 = CFSTR("kCGColorSpaceDisplayP3");
 const CFStringRef kCGColorSpaceExtendedDisplayP3 =
@@ -204,4 +206,174 @@ CGColorSpaceRef CGColorSpaceCreateExtendedLinearized(CGColorSpaceRef space) {
 bool CGColorSpaceUsesExtendedRange(CGColorSpaceRef space) {
     const CGColorSpaceRangeForms *forms = rangeFormsForSpace(space);
     return forms != NULL && forms->name == forms->extended;
+}
+
+// ICC based, indexed and property list color spaces. The call contracts are public documentation (ICC data that is
+// not a profile, or an alternate that is missing, gives NULL; the indexed table has m * (lastIndex + 1) bytes). What
+// is NOT in the public documentation, a GUESS:
+//  - A profile is accepted when it has the ICC header (at least 128 bytes, 'acsp' at offset 36) and a data color
+//    space of RGB, GRAY or CMYK (public ICC specification, header layout). A Lab profile gives NULL: Onyx2D has no
+//    Lab space it can describe.
+//  - Rendering ignores the profile and uses the device primaries of the model (the first use says so on stderr),
+//    so a wide-gamut profile is drawn desaturated. Only the model and the profile bytes are kept.
+//  - CGColorSpaceCreateICCBased falls back to the alternate space ("in case the ICC profile is not supported")
+//    when the profile is invalid or its component count differs from nComponents.
+//  - CGColorSpaceCopyICCData answers NULL for every space not made from ICC data (the documented NULL case), where a
+//    real Mac answers data for named spaces too.
+//  - The property list of a named space is its name, of an ICC space its profile data, of an indexed space a
+//    dictionary with the keys kCGIndexedBaseColorSpaceKey, kCGLastIndexKey (a CFNumber) and
+//    kCGIndexedColorTableKey (a CFData), which are the literal key strings WebKit's CoreIPCCGColorSpace.mm uses; a
+//    device, DeviceN or pattern space gives NULL. A property list of any other shape (the extended range
+//    dictionary of ICC data, other dictionaries) gives NULL from CGColorSpaceCreateWithPropertyList.
+@interface CGICCColorSpace : O2ColorSpace {
+    CFDataRef _profile;
+}
+- (CFDataRef)profile;
+@end
+
+@implementation CGICCColorSpace
+- (instancetype)initWithModel:(O2ColorSpaceModel)model profile:(CFDataRef)profile {
+    _type = model;
+    _isPlatformRGB = NO;
+    _profile = CFRetain(profile);
+    return self;
+}
+- (CFDataRef)profile { return _profile; }
+- (void)dealloc {
+    CFRelease(_profile);
+    [super dealloc];
+}
+@end
+
+static bool iccModelOfProfile(CFDataRef profile, O2ColorSpaceModel *model, size_t *components) {
+    if (profile == NULL || CFDataGetLength(profile) < 128)
+        return false;
+    const UInt8 *b = CFDataGetBytePtr(profile);
+    if (memcmp(b + 36, "acsp", 4) != 0)
+        return false;
+    if (memcmp(b + 16, "RGB ", 4) == 0) { *model = kO2ColorSpaceModelRGB; *components = 3; return true; }
+    if (memcmp(b + 16, "GRAY", 4) == 0) { *model = kO2ColorSpaceModelMonochrome; *components = 1; return true; }
+    if (memcmp(b + 16, "CMYK", 4) == 0) { *model = kO2ColorSpaceModelCMYK; *components = 4; return true; }
+    return false;
+}
+
+static CGColorSpaceRef iccSpace(CFDataRef profile, size_t wantComponents) {
+    O2ColorSpaceModel model; size_t components;
+    if (!iccModelOfProfile(profile, &model, &components) || (wantComponents != 0 && components != wantComponents))
+        return NULL;
+    static int reported;
+    if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "CoreGraphics: ICC profiles are not applied; colors use the device primaries of the profile's "
+                        "model (GUESS: not in the public documentation)\n");
+    return (CGColorSpaceRef)[[CGICCColorSpace alloc] initWithModel:model profile:profile];
+}
+
+CGColorSpaceRef CGColorSpaceCreateWithICCData(CFTypeRef data) {
+    if (data == NULL)
+        return NULL;
+    if (CFGetTypeID(data) == CFDataGetTypeID())
+        return iccSpace((CFDataRef)data, 0);
+    if ([(id)data isKindOfClass:[O2DataProvider class]]) {
+        CFDataRef copy = CGDataProviderCopyData((CGDataProviderRef)data);
+        CGColorSpaceRef space = iccSpace(copy, 0);
+        if (copy != NULL)
+            CFRelease(copy);
+        return space;
+    }
+    return NULL;
+}
+
+CGColorSpaceRef CGColorSpaceCreateICCBased(size_t nComponents, const CGFloat *range, CGDataProviderRef profile, CGColorSpaceRef alternate) {
+    if (alternate == NULL || (nComponents != 1 && nComponents != 3 && nComponents != 4))
+        return NULL;
+    CFDataRef data = profile != NULL ? CGDataProviderCopyData(profile) : NULL;
+    CGColorSpaceRef space = data != NULL ? iccSpace(data, nComponents) : NULL;
+    if (data != NULL)
+        CFRelease(data);
+    if (space != NULL)
+        return space;
+    return CGColorSpaceGetNumberOfComponents(alternate) == nComponents ? CGColorSpaceRetain(alternate) : NULL;
+}
+
+CFDataRef CGColorSpaceCopyICCData(CGColorSpaceRef space) {
+    if (space == NULL || ![(id)space isKindOfClass:[CGICCColorSpace class]])
+        return NULL;
+    return CFDataCreateCopy(NULL, [(CGICCColorSpace *)space profile]);
+}
+
+CGColorSpaceRef CGColorSpaceCreateIndexed(CGColorSpaceRef baseSpace, size_t lastIndex, const unsigned char *colorTable) {
+    if (baseSpace == NULL || colorTable == NULL || lastIndex > 255)
+        return NULL;
+    CGColorSpaceModel model = CGColorSpaceGetModel(baseSpace);
+    if (model == kCGColorSpaceModelPattern || model == kCGColorSpaceModelIndexed)
+        return NULL;
+    return (CGColorSpaceRef)[[O2ColorSpace_indexed alloc] initWithColorSpace:(O2ColorSpaceRef)baseSpace hival:lastIndex bytes:colorTable];
+}
+
+static CFStringRef const kIndexedBaseKey = CFSTR("kCGIndexedBaseColorSpaceKey");
+static CFStringRef const kLastIndexKey = CFSTR("kCGLastIndexKey");
+static CFStringRef const kColorTableKey = CFSTR("kCGIndexedColorTableKey");
+
+CFPropertyListRef CGColorSpaceCopyPropertyList(CGColorSpaceRef space) {
+    if (space == NULL)
+        return NULL;
+    if ([(id)space isKindOfClass:[CGICCColorSpace class]])
+        return CFDataCreateCopy(NULL, [(CGICCColorSpace *)space profile]);
+    if ([(id)space isKindOfClass:[O2ColorSpace_indexed class]]) {
+        O2ColorSpace_indexed *indexed = (O2ColorSpace_indexed *)space;
+        CFPropertyListRef base = CGColorSpaceCopyPropertyList((CGColorSpaceRef)[indexed baseColorSpace]);
+        if (base == NULL)
+            return NULL;
+        SInt16 last = (SInt16)[indexed hival];
+        CFNumberRef lastNumber = CFNumberCreate(NULL, kCFNumberSInt16Type, &last);
+        size_t length = O2ColorSpaceGetNumberOfComponents([indexed baseColorSpace]) * ([indexed hival] + 1);
+        CFDataRef table = CFDataCreate(NULL, [indexed paletteBytes], (CFIndex)length);
+        const void *keys[] = { kIndexedBaseKey, kLastIndexKey, kColorTableKey };
+        const void *values[] = { base, lastNumber, table };
+        CFDictionaryRef plist = CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFRelease(base); CFRelease(lastNumber); CFRelease(table);
+        return plist;
+    }
+    if ([(id)space class] == [O2ColorSpace class]) {
+        CFStringRef name = CGColorSpaceGetName(space);
+        return name != NULL ? CFRetain(name) : NULL;
+    }
+    return NULL;
+}
+
+// The property list of an indexed space nests its base space's list, and a base can never be an indexed space, so a
+// valid list is at most two levels deep; anything deeper is refused before it can exhaust the stack (the list may
+// come from another process).
+static const int kMaxPropertyListDepth = 2;
+
+static CGColorSpaceRef spaceFromPropertyList(CFPropertyListRef plist, int depth) {
+    if (plist == NULL || depth >= kMaxPropertyListDepth)
+        return NULL;
+    CFTypeID type = CFGetTypeID(plist);
+    if (type == CFStringGetTypeID())
+        return CGColorSpaceCreateWithName((CFStringRef)plist);
+    if (type == CFDataGetTypeID())
+        return CGColorSpaceCreateWithICCData(plist);
+    if (type != CFDictionaryGetTypeID())
+        return NULL;
+    CFTypeRef base = CFDictionaryGetValue(plist, kIndexedBaseKey);
+    CFTypeRef last = CFDictionaryGetValue(plist, kLastIndexKey);
+    CFTypeRef table = CFDictionaryGetValue(plist, kColorTableKey);
+    if (base == NULL || last == NULL || table == NULL || CFGetTypeID(last) != CFNumberGetTypeID() || CFGetTypeID(table) != CFDataGetTypeID())
+        return NULL;
+    SInt32 lastIndex;
+    if (!CFNumberGetValue(last, kCFNumberSInt32Type, &lastIndex) || lastIndex < 0 || lastIndex > 255)
+        return NULL;
+    CGColorSpaceRef baseSpace = spaceFromPropertyList(base, depth + 1);
+    if (baseSpace == NULL)
+        return NULL;
+    CGColorSpaceRef result = NULL;
+    if ((size_t)CFDataGetLength(table) == CGColorSpaceGetNumberOfComponents(baseSpace) * ((size_t)lastIndex + 1))
+        result = CGColorSpaceCreateIndexed(baseSpace, (size_t)lastIndex, CFDataGetBytePtr(table));
+    CGColorSpaceRelease(baseSpace);
+    return result;
+}
+
+CGColorSpaceRef CGColorSpaceCreateWithPropertyList(CFPropertyListRef plist) {
+    return spaceFromPropertyList(plist, 0);
 }

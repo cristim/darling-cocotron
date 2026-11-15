@@ -12,6 +12,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <CoreFoundation/CoreFoundation.h>
 
 #import <CoreGraphics/CGGeometry.h>
+#import <CoreGraphics/CGDataProvider.h>
 
 typedef struct CF_BRIDGED_TYPE(id) O2ColorSpace *CGColorSpaceRef;
 
@@ -94,6 +95,15 @@ COREGRAPHICS_EXPORT bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef space);
 COREGRAPHICS_EXPORT bool CGColorSpaceIsHLGBased(CGColorSpaceRef space);
 COREGRAPHICS_EXPORT bool CGColorSpaceIsHDR(CGColorSpaceRef space);
 COREGRAPHICS_EXPORT bool CGColorSpaceSupportsOutput(CGColorSpaceRef space);
+
+COREGRAPHICS_EXPORT CGColorSpaceRef _Nullable CGColorSpaceCreateICCBased(size_t nComponents, const CGFloat * _Nullable range,
+                                                                       CGDataProviderRef _Nullable profile, CGColorSpaceRef _Nullable alternate);
+COREGRAPHICS_EXPORT CGColorSpaceRef _Nullable CGColorSpaceCreateWithICCData(CFTypeRef _Nullable data);
+COREGRAPHICS_EXPORT CFDataRef _Nullable CGColorSpaceCopyICCData(CGColorSpaceRef _Nullable space) CF_RETURNS_RETAINED;
+COREGRAPHICS_EXPORT CGColorSpaceRef _Nullable CGColorSpaceCreateIndexed(CGColorSpaceRef _Nullable baseSpace, size_t lastIndex,
+                                                                      const unsigned char * _Nullable colorTable);
+COREGRAPHICS_EXPORT CFPropertyListRef _Nullable CGColorSpaceCopyPropertyList(CGColorSpaceRef _Nullable space) CF_RETURNS_RETAINED;
+COREGRAPHICS_EXPORT CGColorSpaceRef _Nullable CGColorSpaceCreateWithPropertyList(CFPropertyListRef _Nullable plist);
 
 CF_IMPLICIT_BRIDGING_DISABLED
 
