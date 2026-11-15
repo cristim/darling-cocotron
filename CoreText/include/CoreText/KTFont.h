@@ -50,3 +50,8 @@ CORETEXT_EXPORT void _CTFontSetConcreteClass(Class fontClass);
 // UIFoundation registers NSFontDescriptor from +load. Descriptors made earlier stay plain CF objects, which CoreText
 // reads as well, so registering late is not an error; registering a second, different class raises.
 CORETEXT_EXPORT void _CTFontDescriptorSetConcreteClass(Class descriptorClass);
+
+// The style name of a font with these symbolic traits (kCTFontTrait* bits): "Regular", "Bold", "Italic" or "Bold Italic". This
+// CoreText reads no style name from a font file, so a font is named by its traits. A constant string, not to be released.
+// GUESS (not in the public documentation): the names.
+CORETEXT_EXPORT CFStringRef KTFontStyleNameForTraits(uint32_t traits);
