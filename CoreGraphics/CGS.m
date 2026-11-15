@@ -317,25 +317,33 @@ CGError CGSSetWindowTransform(CGSConnectionID cid, CGSWindowID wid, CGAffineTran
 	return CGSSetWindowTransformAtPlacement(cid, wid, 0, 0, transform);
 }
 
-// Calendar imports CGSDisableUpdateToken and CGSReenableUpdateToken. No permitted source documents them, so what
-// follows is a GUESS (not in the public documentation, not observed): by their names they are a balanced pair that
-// holds back and then releases the window server's screen updates for a window or connection, as the public
-// NSDisableScreenUpdates / NSEnableScreenUpdates pair does for an application. Without a window server a window's
-// contents are never composited behind the application's back, so there is nothing to hold back: both calls are
-// accepted and have no effect. They never read their arguments, which stays correct whatever the real prototype is,
-// and return 0, the CGError success value, in a full 64-bit register in case a caller checks a result or keeps the
-// first call's result as a token for the second. The first call of each prints a note to stderr, so the call is never silent.
-#define CGS_UPDATE_TOKEN_NO_EFFECT(name) \
-	int64_t name(void) \
-	{ \
-		static int reported; \
-		if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED)) \
-			fprintf(stderr, "CoreGraphics: " #name " accepts the request; screen updates are never held back\n"); \
-		return 0; \
-	}
+// Calendar imports CGSDisableUpdateToken and CGSReenableUpdateToken. Observed on a real Mac (macOS 26.1,
+// stubs_f1_probe1.c section tokens): the disable call returned a NONZERO value, and the re-enable call, given that
+// value as its second argument, returned 0, and returned 0 again when called a second time. Everything else is a
+// GUESS (not in the public documentation, not observed): by their names they hold back and release the window
+// server's screen updates, as the public NSDisableScreenUpdates / NSEnableScreenUpdates pair does; the nonzero value
+// is a token that the re-enable call takes back (it could instead have been an error code for the probe's
+// arguments: the probe passed 0 where a window or connection may be required); without a window server nothing is
+// composited behind the application's back, so there is nothing to hold back. Disable therefore returns a fresh
+// nonzero token and re-enable accepts any value and returns 0. Neither reads its arguments. The first call of each
+// prints a note to stderr, so the call is never silent.
+static int64_t g_nextUpdateToken = 1;
 
-CGS_UPDATE_TOKEN_NO_EFFECT(CGSDisableUpdateToken)
-CGS_UPDATE_TOKEN_NO_EFFECT(CGSReenableUpdateToken)
+int64_t CGSDisableUpdateToken(void)
+{
+	static int reported;
+	if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
+		fprintf(stderr, "CoreGraphics: CGSDisableUpdateToken returns a token; screen updates are never held back\n");
+	return __atomic_fetch_add(&g_nextUpdateToken, 1, __ATOMIC_RELAXED);
+}
+
+int64_t CGSReenableUpdateToken(void)
+{
+	static int reported;
+	if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
+		fprintf(stderr, "CoreGraphics: CGSReenableUpdateToken accepts any token; screen updates are never held back\n");
+	return 0;
+}
 
 CGError CGSGetWindowTransformAtPlacement(CGSConnectionID cid, CGSWindowID wid, int32_t placement, void *reserved, CGAffineTransform *outTransform)
 {
