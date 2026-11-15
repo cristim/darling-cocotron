@@ -7,10 +7,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-// GUESS (not in the public documentation, not observed): CGSReleaseRegion, CGSGetRegionBounds and CGSUnionRegion
-// (TV imports them) on Cocotron's rectangle-only regions. CGSNewRegionWithRect and CGSReleaseRegion have a
-// declaration in WebKit's CoreGraphicsSPI.h; the other two prototypes, and the results, are guesses. Every EXPECT
-// message says GUESS so that a real Mac that answers differently names what to change.
+// CGSReleaseRegion, CGSGetRegionBounds and CGSUnionRegion (TV imports them) on Cocotron's rectangle-only regions.
+// Messages starting 'observed on a real Mac' pin results the Mac gave (macOS 26.1, stubs_f1_probe1.c section regions);
+// messages with GUESS pin behaviour that is not in the public documentation and was not observed. CGSNewRegionWithRect
+// and CGSReleaseRegion have a declaration in WebKit's CoreGraphicsSPI.h. The abort for a union that is not a
+// rectangle is a LOUD DEVIATION: the Mac returned a region whose bounds are the bounding box for those pairs.
 typedef int (*NewFn)(const CGRect *, void **);
 typedef int (*ReleaseFn)(void *);
 typedef int (*BoundsFn)(void *, CGRect *);
@@ -18,7 +19,7 @@ typedef int (*UnionFn)(void *, void *, void **);
 
 static int failures;
 #define EXPECT(condition, message) \
-    do { if (!(condition)) { printf("FAIL (GUESS): %s\n", message); failures++; } } while (0)
+    do { if (!(condition)) { printf("FAIL: %s\n", message); failures++; } } while (0)
 
 static NewFn newRegion; static ReleaseFn releaseRegion; static BoundsFn bounds; static UnionFn unionRegions;
 
@@ -65,16 +66,18 @@ int main(void) {
     CGRect r = CGRectMake(10, 20, 30, 40), got = CGRectZero;
     void *region = NULL;
     EXPECT(newRegion(&r, &region) == 0 && region != NULL, "a region is created");
-    EXPECT(bounds(region, &got) == 0, "GUESS: getting the bounds of a region succeeds");
-    EXPECT(same(got, r), "GUESS: the bounds of a rectangular region are its rectangle");
-    EXPECT(bounds(NULL, &got) == kCGErrorIllegalArgument, "GUESS: the bounds of a NULL region are an illegal argument");
+    EXPECT(bounds(region, &got) == 0, "observed on a real Mac: getting the bounds of a region returns 0");
+    EXPECT(same(got, r), "observed on a real Mac: the bounds of a region made from a rectangle are that rectangle");
+    CGRect untouched = CGRectMake(1, 2, 3, 4); got = untouched;
+    EXPECT(bounds(NULL, &got) == 0, "observed on a real Mac: the bounds of a NULL region return 0");
+    EXPECT(same(got, untouched), "GUESS: the bounds of a NULL region leave the out rectangle untouched");
     EXPECT(bounds(region, NULL) == kCGErrorIllegalArgument, "GUESS: a NULL out rectangle is an illegal argument");
-    EXPECT(releaseRegion(region) == 0, "GUESS: releasing a region succeeds");
-    EXPECT(releaseRegion(NULL) == kCGErrorIllegalArgument, "GUESS: releasing NULL is an illegal argument");
+    EXPECT(releaseRegion(region) == 0, "observed on a real Mac: releasing a region returns 0");
+    EXPECT(releaseRegion(NULL) == 0, "observed on a real Mac: releasing NULL returns 0");
 
     CGRect united = CGRectZero;
     EXPECT(unite(CGRectMake(0, 0, 10, 10), CGRectMake(0, 10, 10, 5), &united, NULL) == 0 && same(united, CGRectMake(0, 0, 10, 15)),
-           "GUESS: two rectangles with the same width that touch unite into one rectangle");
+           "observed on a real Mac: two rectangles with the same width that touch unite into their bounding box");
     EXPECT(unite(CGRectMake(0, 0, 10, 10), CGRectMake(5, 0, 10, 10), &united, NULL) == 0 && same(united, CGRectMake(0, 0, 15, 10)),
            "GUESS: two rectangles with the same height that overlap unite into one rectangle");
     EXPECT(unite(CGRectMake(0, 0, 10, 10), CGRectMake(2, 3, 4, 4), &united, NULL) == 0 && same(united, CGRectMake(0, 0, 10, 10)),
@@ -83,10 +86,10 @@ int main(void) {
            "GUESS: the union with an empty rectangle is the other rectangle");
     int aborted = 0;
     unite(CGRectMake(0, 0, 10, 10), CGRectMake(20, 20, 5, 5), NULL, &aborted);
-    EXPECT(aborted, "GUESS: the union of two separate rectangles is not a rectangle and aborts loudly, naming CGSUnionRegion");
+    EXPECT(aborted, "GUESS, LOUD DEVIATION (the Mac returns a bounding-box region, (0,0,25,25) observed): the union of two separate rectangles is not a rectangle and aborts, naming CGSUnionRegion");
     aborted = 0;
     unite(CGRectMake(0, 0, 10, 10), CGRectMake(0, 11, 10, 5), NULL, &aborted);
-    EXPECT(aborted, "GUESS: two rectangles of the same width with a gap between them abort loudly");
+    EXPECT(aborted, "GUESS, LOUD DEVIATION: two rectangles of the same width with a gap between them abort");
     // Both orders of every gap, so that neither half of the overlap test of either axis can be dropped.
     struct { CGRect a, b; const char *what; } gaps[] = {
         { {{0, 11}, {10, 5}}, {{0, 0}, {10, 10}}, "same width, the first above the second with a gap" },
@@ -97,12 +100,12 @@ int main(void) {
         aborted = 0;
         unite(gaps[i].a, gaps[i].b, NULL, &aborted);
         char message[128];
-        snprintf(message, sizeof message, "GUESS: two rectangles of %s abort loudly", gaps[i].what);
+        snprintf(message, sizeof message, "GUESS, LOUD DEVIATION: two rectangles of %s abort", gaps[i].what);
         EXPECT(aborted, message);
     }
     aborted = 0;
     unite(CGRectMake(0, 0, 10, 10), CGRectMake(5, 5, 10, 10), NULL, &aborted);
-    EXPECT(aborted, "GUESS: two partly overlapping rectangles that do not share a full side abort loudly");
+    EXPECT(aborted, "GUESS, LOUD DEVIATION (the Mac returns the bounding box (0,0,15,15), observed): two partly overlapping rectangles that do not share a full side abort");
 
     void *one = NULL, *out = NULL;
     newRegion(&r, &one);
