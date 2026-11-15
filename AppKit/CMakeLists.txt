@@ -427,6 +427,7 @@ set(AppKit_sources
 	NSTableRowView.m
 	NSTouchBar.m
 	NSTreeNode.m
+	NSPrivateGeometry.m
 	NSVisualEffectView.m
 	NSGlassEffectView.m
 	NSSharingServiceItemProvider.m
