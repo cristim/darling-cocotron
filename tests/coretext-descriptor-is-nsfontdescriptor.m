@@ -18,6 +18,17 @@ static void expect(BOOL c, NSString *m)
     }
 }
 
+// Holds a dictionary where an NSFontDescriptor holds its attributes, but is none: equality must look at the class.
+@interface Lookalike : NSObject
+{
+    NSDictionary *_attributes;
+}
+- (id)initWithAttributes:(NSDictionary *)attributes;
+@end
+@implementation Lookalike
+- (id)initWithAttributes:(NSDictionary *)attributes { _attributes = [attributes copy]; return self; }
+@end
+
 static BOOL nameIs(CTFontDescriptorRef descriptor, CFStringRef expected)
 {
     CFTypeRef name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute);
@@ -62,6 +73,9 @@ int main(void)
         expect([(id)a isEqual:(id)b] && [(id)a hash] == [(id)b hash], @"equal attributes, equal descriptors (Objective-C)");
         expect(CFEqual(a, viaAppKit) && CFHash(a) == CFHash(viaAppKit), @"made by CoreText or by AppKit, equal attributes are equal descriptors");
         expect(!CFEqual(a, c), @"different attributes, different descriptors");
+        Lookalike *lookalike = [[Lookalike alloc] initWithAttributes:attributes];
+        expect(![(id)a isEqual:lookalike] && ![viaAppKit isEqual:lookalike], @"an object that is no NSFontDescriptor is not equal to one with the same attributes");
+        [lookalike release];
 
         // The attribute and trait names CoreText and AppKit use must be the same strings, or CoreText cannot read what
         // an NSFontDescriptor method wrote. Two pairs differ today and are left out until a real Mac says which side is
