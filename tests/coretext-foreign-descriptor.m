@@ -85,6 +85,18 @@ int main(void)
         CFTypeRef derivedName = CTFontDescriptorCopyAttribute(derived, kCTFontNameAttribute);
         expect(derivedName != NULL && CFEqual(derivedName, CFSTR("Duck")), @"and its name");
         CFRelease(derivedName);
+
+        // With a plain descriptor in existence, objects of other CF types, which share CF's own class with it, still stop
+        // by class name instead of being read as the descriptor struct.
+        CFTypeRef uuid = CFUUIDCreate(NULL);
+        CFTypeRef bag = CFBagCreate(NULL, NULL, 0, &kCFTypeBagCallBacks);
+        CFTypeRef heap = CFBinaryHeapCreate(NULL, 0, &kCFStringBinaryHeapCallBacks, NULL);
+        expectStops("__NSCFType", ^{ CTFontDescriptorCopyAttributes((CTFontDescriptorRef)uuid); });
+        expectStops("__NSCFType", ^{ CTFontDescriptorCopyAttributes((CTFontDescriptorRef)bag); });
+        expectStops("__NSCFType", ^{ CTFontDescriptorCopyAttributes((CTFontDescriptorRef)heap); });
+        CFRelease(uuid);
+        CFRelease(bag);
+        CFRelease(heap);
         CFRelease(derived);
         NSLog(@"coretext-foreign-descriptor: ok");
     }

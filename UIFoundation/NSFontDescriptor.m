@@ -25,6 +25,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
+#import <CoreText/CTFontDescriptor.h>
+#import <CoreText/KTFont.h>
 
 NSFontDescriptorAttributeName NSFontFamilyAttribute = @"NSFontFamilyAttribute";
 NSFontDescriptorAttributeName NSFontNameAttribute = @"NSFontNameAttribute";
@@ -67,6 +69,34 @@ NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignRounded = @"NSCTF
 static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
 
 @implementation NSFontDescriptor : NSObject
+
+// Every CoreText font descriptor is an NSFontDescriptor while UIFoundation is loaded, so a CTFontDescriptorRef that
+// code casts to NSFontDescriptor answers its methods. GUESS (not in the public documentation; needs a real-Mac probe of
+// class(CTFontDescriptorRef) and isKindOfClass: NSFontDescriptor): that the two are the same objects on macOS.
++ (void) load {
+    _CTFontDescriptorSetConcreteClass(self);
+}
+
+// CF asks an Objective-C object for its type through this method, for CFGetTypeID. The attributes of two descriptors
+// decide equality, as they did when a CTFontDescriptor was a plain CF object, so CFEqual and CFHash (which send
+// -isEqual: and -hash to an Objective-C object) agree with that.
+- (CFTypeID) _cfTypeID {
+    return CTFontDescriptorGetTypeID();
+}
+
+- (BOOL) isEqual: (id) other {
+    if (other == self) {
+        return YES;
+    }
+    if (![other isKindOfClass: [NSFontDescriptor class]]) {
+        return NO;
+    }
+    return [_attributes isEqual: ((NSFontDescriptor *) other)->_attributes];
+}
+
+- (NSUInteger) hash {
+    return [_attributes hash];
+}
 
 - initWithFontAttributes: (NSDictionary *) attributes {
     _attributes = [attributes copy];
