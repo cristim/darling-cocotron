@@ -293,6 +293,7 @@ set(AppKit_sources
 	NSLocalizedUserInterface.m
 	NSProgressIndicator.m
 	NSFontCollection.m
+	UIFontNames.m
 	NSDisplay.m
 
 	NSOpenGL/NSOpenGLView.m
