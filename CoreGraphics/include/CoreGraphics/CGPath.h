@@ -23,6 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreGraphics/CGAffineTransform.h>
 #import <CoreGraphics/CGGeometry.h>
 #import <CoreGraphics/CoreGraphicsExport.h>
+#import <CoreFoundation/CFArray.h>
 
 typedef CF_ENUM(int32_t, CGLineCap) {
     kCGLineCapButt,
@@ -165,6 +166,42 @@ COREGRAPHICS_EXPORT void CGPathApplyWithBlock(CGPathRef path,
                                               CF_NOESCAPE CGPathApplyBlock block)
     CF_SWIFT_NAME(CGPath.applyWithBlock(self:_:));
 #endif
+
+/* Boolean operations on filled paths. Apple's public documentation lists
+   these only as Swift methods of CGPath (union(_:using:), intersection,
+   subtracting, symmetricDifference, normalized(using:), lineIntersection,
+   lineSubtracting, componentsSeparated(using:), intersects(_:using:); macOS 13,
+   iOS 16; see developer.apple.com/tutorials/data/documentation/coregraphics/
+   cgpath/union(_:using:).json and its siblings) and documents no C function.
+   A real Mac (macOS 26.1, probe stubs_f2_probe1) exports the seven below under
+   these names and none for the two line operations, which are therefore not
+   declared here. The argument types (path, mask, bool) are inferred from the
+   results the probe saw. The fill rule applies to both paths: true is even-odd,
+   false is non-zero winding. A NULL path gives NULL (false for
+   CGPathIntersectsPath). DEVIATIONS from the Mac: curves are flattened, so a
+   result holds only line segments; a path with a NaN or infinite coordinate, or
+   one too complex for the fixed limits, gives NULL with a message on stderr (see
+   CGPathBoolean.m for the rest). */
+COREGRAPHICS_EXPORT CGPathRef _Nullable
+CGPathCreateCopyByUnioningPath(CGPathRef _Nullable path, CGPathRef _Nullable maskPath,
+                               bool evenOddFillRule);
+COREGRAPHICS_EXPORT CGPathRef _Nullable
+CGPathCreateCopyByIntersectingPath(CGPathRef _Nullable path, CGPathRef _Nullable maskPath,
+                                   bool evenOddFillRule);
+COREGRAPHICS_EXPORT CGPathRef _Nullable
+CGPathCreateCopyBySubtractingPath(CGPathRef _Nullable path, CGPathRef _Nullable maskPath,
+                                  bool evenOddFillRule);
+COREGRAPHICS_EXPORT CGPathRef _Nullable
+CGPathCreateCopyBySymmetricDifferenceOfPath(CGPathRef _Nullable path,
+                                            CGPathRef _Nullable maskPath,
+                                            bool evenOddFillRule);
+COREGRAPHICS_EXPORT CGPathRef _Nullable
+CGPathCreateCopyByNormalizing(CGPathRef _Nullable path, bool evenOddFillRule);
+COREGRAPHICS_EXPORT CFArrayRef _Nullable
+CGPathCreateSeparateComponents(CGPathRef _Nullable path, bool evenOddFillRule);
+COREGRAPHICS_EXPORT bool CGPathIntersectsPath(CGPathRef _Nullable path1,
+                                              CGPathRef _Nullable path2,
+                                              bool evenOddFillRule);
 
 CF_ASSUME_NONNULL_END
 CF_IMPLICIT_BRIDGING_DISABLED
