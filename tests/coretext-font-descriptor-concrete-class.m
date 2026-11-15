@@ -8,6 +8,8 @@
 #import <CoreText/KTFont.h>
 #import <Foundation/Foundation.h>
 #include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static void expect(BOOL condition, NSString *message)
 {
@@ -45,9 +47,16 @@ extern bool CTFontDescriptorIsValid(CTFontDescriptorRef descriptor);
 - (NSUInteger)hash { return [_attributes hash]; }
 @end
 
-@interface OtherDescriptor : ConcreteDescriptor
+// Not a subclass: registering it after ConcreteDescriptor must raise.
+@interface OtherDescriptor : NSObject
 @end
 @implementation OtherDescriptor
+@end
+
+// A subclass of the registered class: its instances are not of the registered class itself.
+@interface SubDescriptor : ConcreteDescriptor
+@end
+@implementation SubDescriptor
 @end
 
 static BOOL isConcrete(CTFontDescriptorRef descriptor) { return [(id)descriptor isMemberOfClass:[ConcreteDescriptor class]]; }
@@ -68,6 +77,22 @@ static BOOL raises(void (^block)(void))
     return NO;
 }
 
+// Runs the block in a child and reports whether it finished normally: a crash or abort in CoreText is then a FAIL
+// line in the parent, not the end of the test.
+static BOOL survives(void (^block)(void))
+{
+    fflush(NULL);
+    pid_t child = fork();
+    if (child == 0)
+    {
+        block();
+        _exit(0);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 int main(void)
 {
     @autoreleasepool
@@ -76,9 +101,16 @@ int main(void)
         CTFontDescriptorRef earlyToo = CTFontDescriptorCreateWithNameAndSize(CFSTR("TestFont"), 14);
         expect(!isConcrete(early), @"no class is registered yet, the descriptor is a plain CF object");
 
+        // An instance of the class that is registered later, made while none is: it answers the descriptor CF type
+        // but is no plain descriptor, so CoreText must read it through -fontAttributes, not from the struct's offset.
+        CTFontDescriptorRef unregistered = (CTFontDescriptorRef)[[ConcreteDescriptor alloc]
+                initWithFontAttributes:@{(id)kCTFontNameAttribute: @"TestFont"}];
+        expect(survives(^{ if (!nameIs(unregistered, CFSTR("TestFont"))) exit(1); }),
+               @"an instance made before the registration is read through -fontAttributes, not as the plain struct");
+
         expect(raises(^{ _CTFontDescriptorSetConcreteClass(Nil); }), @"registering Nil raises");
         _CTFontDescriptorSetConcreteClass([ConcreteDescriptor class]);
-        _CTFontDescriptorSetConcreteClass([ConcreteDescriptor class]);
+        expect(!raises(^{ _CTFontDescriptorSetConcreteClass([ConcreteDescriptor class]); }), @"registering the same class again is fine");
         expect(raises(^{ _CTFontDescriptorSetConcreteClass([OtherDescriptor class]); }), @"a second, different class raises");
 
         // Registered late: what was made before keeps working.
@@ -92,6 +124,22 @@ int main(void)
         expect(CFGetTypeID(late) == CTFontDescriptorGetTypeID(), @"it has the CF type of descriptors");
         expect(nameIs(late, CFSTR("TestFont")), @"CoreText reads the attributes through the object, not from where a plain descriptor keeps them");
         expect(CTFontDescriptorIsValid(late), @"an instance of the registered class is a valid descriptor");
+
+        // A plain descriptor and an instance of the registered class are never equal, whatever their attributes.
+        expect(!CFEqual(early, late) && !CFEqual(late, early), @"an early plain descriptor and a registered-class instance are not equal");
+
+        SubDescriptor *sub = [[SubDescriptor alloc] initWithFontAttributes:@{(id)kCTFontNameAttribute: @"TestFont"}];
+        expect(survives(^{ if (!nameIs((CTFontDescriptorRef)sub, CFSTR("TestFont"))) exit(1); }),
+               @"an instance of a subclass of the registered class is read through -fontAttributes");
+        [sub release];
+
+        CTFontDescriptorRef empty = CTFontDescriptorCreateWithAttributes(NULL);
+        expect(survives(^{
+            CFDictionaryRef none = CTFontDescriptorCopyAttributes(empty);
+            if (none == NULL || CFDictionaryGetCount(none) != 0) exit(1);
+            CFRelease(none);
+        }), @"no attributes at all make a descriptor with an empty dictionary, not a nil one");
+        CFRelease(empty);
 
         CFDictionaryRef all = CTFontDescriptorCopyAttributes(late);
         expect(all != NULL && CFDictionaryGetCount(all) == 2, @"all attributes read back");
@@ -116,6 +164,7 @@ int main(void)
         CFRelease(late);
         CFRelease(earlyToo);
         CFRelease(early);
+        [(id)unregistered release];
         NSLog(@"coretext-font-descriptor-concrete-class: ok");
     }
     return 0;

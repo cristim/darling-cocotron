@@ -120,17 +120,18 @@ void _CTFontDescriptorSetConcreteClass(Class newClass)
                     format:@"_CTFontDescriptorSetConcreteClass(%@): CoreText already creates %@ descriptors", newClass, existing];
 }
 
-// Whether the object is an instance of the registered class (or a subclass). Walks the class chain without sending
-// a message, so it is safe on anything, including a plain CF descriptor whose second word is not an instance variable.
-static bool isConcreteDescriptor(CFTypeRef object)
+// The class CF gave the plain descriptors made by CTFontDescriptorCreateWithAttributes (CF's own, or the cache's bridge
+// class). Only an object of exactly this class has the struct layout, whatever CF type id it answers: an
+// NSFontDescriptor answers the descriptor type id through -_cfTypeID, also while no class is registered or when it is a
+// subclass, and its second word is an instance variable, not this struct's attributes.
+static Class plainDescriptorClass;
+
+static bool isPlainDescriptor(CFTypeRef object)
 {
-    Class registered = registeredDescriptorClass();
-    if (registered == Nil)
-        return false;
-    for (Class c = object_getClass((id)object); c != Nil; c = class_getSuperclass(c))
-        if (c == registered)
-            return true;
-    return false;
+    pthread_mutex_lock(&concreteDescriptorClassLock);
+    Class plain = plainDescriptorClass;
+    pthread_mutex_unlock(&concreteDescriptorClassLock);
+    return plain != Nil && object_getClass((id)object) == plain;
 }
 
 static pthread_once_t bridgeOnce = PTHREAD_ONCE_INIT;
@@ -200,9 +201,9 @@ CFDictionaryRef KTCoreTextDescriptorAttributesFrom(CTFontDescriptorRef descripto
     if (descriptor == NULL)
         return NULL;
     id object = (id)descriptor;
-    // An instance of the registered class has the CF type of descriptors too (its -_cfTypeID says so) but not this
-    // struct: its attributes are read through -fontAttributes below, never from the struct's offset.
-    if (!isConcreteDescriptor(descriptor) && KTCoreTextIsDescriptor(descriptor))
+    // Only what this file made has the struct; anything else that answers the descriptor type id (an NSFontDescriptor)
+    // is read through -fontAttributes below, never from the struct's offset.
+    if (isPlainDescriptor(descriptor))
         return ((struct __CTFontDescriptor *)descriptor)->attributes;
 
     if ([object isKindOfClass:[NSDictionary class]])
@@ -237,6 +238,10 @@ CTFontDescriptorRef CTFontDescriptorCreateWithAttributes(CFDictionaryRef attribu
         return NULL;
     }
     descriptor->attributes = snapshot;
+    pthread_mutex_lock(&concreteDescriptorClassLock);
+    if (plainDescriptorClass == Nil)
+        plainDescriptorClass = object_getClass((id)descriptor);
+    pthread_mutex_unlock(&concreteDescriptorClassLock);
     return descriptor;
 }
 
