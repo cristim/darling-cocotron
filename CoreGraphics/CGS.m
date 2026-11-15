@@ -318,16 +318,18 @@ CGError CGSSetWindowTransform(CGSConnectionID cid, CGSWindowID wid, CGAffineTran
 }
 
 // Calendar imports CGSDisableUpdateToken and CGSReenableUpdateToken. Observed on a real Mac (macOS 26.1,
-// stubs_f1_probe1.c section tokens): the disable call returned a NONZERO value, and the re-enable call, given that
-// value as its second argument, returned 0, and returned 0 again when called a second time. Everything else is a
-// GUESS (not in the public documentation, not observed): by their names they hold back and release the window
-// server's screen updates, as the public NSDisableScreenUpdates / NSEnableScreenUpdates pair does; the nonzero value
-// is a token that the re-enable call takes back (it could instead have been an error code for the probe's
-// arguments: the probe passed 0 where a window or connection may be required); without a window server nothing is
-// composited behind the application's back, so there is nothing to hold back. Disable therefore returns a fresh
-// nonzero token and re-enable accepts any value and returns 0. Neither reads its arguments. The first call of each
-// prints a note to stderr, so the call is never silent.
-static int64_t g_nextUpdateToken = 1;
+// stubs_f1_probe3.txt, probes 1 and 3): the disable call returned a large positive value (above 1011, so not a
+// CGError), a second call returned a different one, re-enabling each returned 0, and re-enabling with the token 0
+// asserted and aborted the process ("Assertion failed: (token != 0), function SLSReenableUpdateToken"). Everything
+// else is a GUESS (not in the public documentation, not observed): by their names they hold back and release the
+// window server's screen updates, as the public NSDisableScreenUpdates / NSEnableScreenUpdates pair does, and
+// without a window server nothing is composited behind the application's back, so nothing is held back. The
+// prototypes (connection, then a token as the second argument, which the probes passed) are a guess; the token's
+// meaning is a guess; its value here is a counter from 0x10000, so that it is nonzero, differs per call and is not
+// in the CGError range. Re-enable accepts any nonzero value (a token never issued, an unbalanced call) and returns
+// 0; like the Mac it aborts on 0 (only the low 32 bits are read, since the caller's token width is unknown). The
+// first call of each prints a note to stderr, so the call is never silent.
+static int64_t g_nextUpdateToken = 0x10000;
 
 int64_t CGSDisableUpdateToken(void)
 {
@@ -337,11 +339,16 @@ int64_t CGSDisableUpdateToken(void)
 	return __atomic_fetch_add(&g_nextUpdateToken, 1, __ATOMIC_RELAXED);
 }
 
-int64_t CGSReenableUpdateToken(void)
+int64_t CGSReenableUpdateToken(uint32_t connection, uint32_t token)
 {
+	(void) connection;
+	if (token == 0) {
+		fprintf(stderr, "Assertion failed: (token != 0), function CGSReenableUpdateToken\n");
+		abort();
+	}
 	static int reported;
 	if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
-		fprintf(stderr, "CoreGraphics: CGSReenableUpdateToken accepts any token; screen updates are never held back\n");
+		fprintf(stderr, "CoreGraphics: CGSReenableUpdateToken accepts the token; screen updates are never held back\n");
 	return 0;
 }
 
