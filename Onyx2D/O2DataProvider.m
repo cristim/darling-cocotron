@@ -108,9 +108,11 @@ void O2DataProviderRelease(O2DataProviderRef self) {
 CFDataRef O2DataProviderCopyData(O2DataProviderRef self) {
     if (self == NULL)
         return NULL;
-    if (self->_data != nil)
-        return (CFDataRef) [[NSData alloc] initWithBytes: [self->_data bytes]
-                                                length: [self->_data length]];
+    // Through the accessor, so that a provider that makes its data on demand (callback providers) is asked.
+    NSData *data = [self data];
+    if (data != nil)
+        return (CFDataRef) [[NSData alloc] initWithBytes: [data bytes]
+                                                length: [data length]];
     else if (self->_path != nil)
         return (CFDataRef) [[NSData alloc] initWithContentsOfFile: self->_path];
     return NULL;

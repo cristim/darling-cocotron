@@ -10,6 +10,8 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreFoundation/CFData.h>
+#import <CoreFoundation/CFURL.h>
+#import <sys/types.h>
 #import <CoreGraphics/CoreGraphicsExport.h>
 
 typedef struct CF_BRIDGED_TYPE(id) O2DataProvider *CGDataProviderRef;
@@ -29,6 +31,18 @@ typedef struct CGDataProviderSequentialCallbacks {
 	CGDataProviderReleaseInfoCallback releaseInfo;
 } CGDataProviderSequentialCallbacks;
 
+typedef const void* (*CGDataProviderGetBytePointerCallback)(void* info);
+typedef void (*CGDataProviderReleaseBytePointerCallback)(void* info, const void* pointer);
+typedef size_t (*CGDataProviderGetBytesAtPositionCallback)(void* info, void* buffer, off_t position, size_t count);
+
+typedef struct CGDataProviderDirectCallbacks {
+	unsigned int version;
+	CGDataProviderGetBytePointerCallback getBytePointer;
+	CGDataProviderReleaseBytePointerCallback releaseBytePointer;
+	CGDataProviderGetBytesAtPositionCallback getBytesAtPosition;
+	CGDataProviderReleaseInfoCallback releaseInfo;
+} CGDataProviderDirectCallbacks;
+
 CF_IMPLICIT_BRIDGING_ENABLED
 
 COREGRAPHICS_EXPORT CGDataProviderRef CGDataProviderRetain(CGDataProviderRef provider);
@@ -39,6 +53,10 @@ COREGRAPHICS_EXPORT CGDataProviderRef CGDataProviderCreateWithCFData(CFDataRef d
 COREGRAPHICS_EXPORT CGDataProviderRef CGDataProviderCreateWithData(void *info, const void *data, size_t size, CGDataProviderReleaseDataCallback releaseCallback);
 
 COREGRAPHICS_EXPORT CGDataProviderRef __nullable CGDataProviderCreateSequential(void* info, const CGDataProviderSequentialCallbacks* callbacks);
+
+COREGRAPHICS_EXPORT CGDataProviderRef __nullable CGDataProviderCreateDirect(void* info, off_t size, const CGDataProviderDirectCallbacks* callbacks);
+
+COREGRAPHICS_EXPORT CGDataProviderRef __nullable CGDataProviderCreateWithURL(CFURLRef url);
 
 COREGRAPHICS_EXPORT CFDataRef CGDataProviderCopyData(CGDataProviderRef self);
 
