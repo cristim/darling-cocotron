@@ -68,16 +68,18 @@ CGError CGSReleaseRegion(CGSRegionRef reg) {
     return kCGSErrorSuccess;
 }
 
-// Observed on a real Mac (same probe): the bounds of a region made by CGSNewRegionWithRect are its rectangle, the
-// call returns 0, and a NULL region also returns 0. GUESS (not in the public documentation, not observed): the
-// prototype is CGError(CGSRegionRef, CGRect *out), the out-parameter style of CGSNewRegionWithRect (WebKit's
-// declaration); what the Mac wrote for a NULL region is unknown, so the out rectangle is left untouched; a NULL out
-// pointer is an illegal argument.
+// Observed on a real Mac (same probe, and stubs_f1_probe3.txt): the bounds of a region made by CGSNewRegionWithRect
+// are its rectangle and the call returns 0; for a NULL region it also returns 0 AND changes the out rectangle. GUESS
+// (not in the public documentation, not observed): the new value of that rectangle is the zero rectangle (probe 4
+// asks for it); the prototype is CGError(CGSRegionRef, CGRect *out), the out-parameter style of CGSNewRegionWithRect
+// (WebKit's declaration); a NULL out pointer is an illegal argument.
 CGError CGSGetRegionBounds(CGSRegionRef reg, CGRect *bounds) {
     if (bounds == NULL)
         return kCGErrorIllegalArgument;
     if (reg != NULL)
         CGSRegionToRect(reg, bounds);
+    else
+        *bounds = CGRectZero;
     return kCGSErrorSuccess;
 }
 

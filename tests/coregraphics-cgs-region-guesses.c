@@ -70,7 +70,8 @@ int main(void) {
     EXPECT(same(got, r), "observed on a real Mac: the bounds of a region made from a rectangle are that rectangle");
     CGRect untouched = CGRectMake(1, 2, 3, 4); got = untouched;
     EXPECT(bounds(NULL, &got) == 0, "observed on a real Mac: the bounds of a NULL region return 0");
-    EXPECT(same(got, untouched), "GUESS: the bounds of a NULL region leave the out rectangle untouched");
+    EXPECT(!same(got, untouched), "observed on a real Mac (stubs_f1_probe3.txt): the bounds of a NULL region change the out rectangle");
+    EXPECT(same(got, CGRectZero), "GUESS (not in the public documentation, not observed): the new rectangle is the zero rectangle");
     EXPECT(bounds(region, NULL) == kCGErrorIllegalArgument, "GUESS: a NULL out rectangle is an illegal argument");
     EXPECT(releaseRegion(region) == 0, "observed on a real Mac: releasing a region returns 0");
     EXPECT(releaseRegion(NULL) == 0, "observed on a real Mac: releasing NULL returns 0");
