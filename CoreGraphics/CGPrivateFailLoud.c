@@ -30,6 +30,10 @@
 
 CG_FAIL_LOUD(CGBitmapGetAlignedBytesPerRow)        // Maps
 CG_FAIL_LOUD(CGBitmapContextCreateWithDictionary)  // ColorSync Utility
+// Observed on a real Mac (macOS 26.1, stubs_f1_probe1.c section spaces): the arrays differ per mask and per run,
+// not by Mozilla's mask bits: masks 1, 2, 4 and 0 gave empty arrays, 5 gave 3 numbers, 7 gave 8 and 0xffff gave 20
+// (SInt64, duplicates occur), identifiers of live window server state. No implicit space reproduces that.
+CG_FAIL_LOUD(CGSCopySpaces)                        // QuickTime Player
 
 // The window server (CGS) calls QuickTime Player, TV and ColorSync Utility import.
 CG_FAIL_LOUD(CGSSetHotKey)                        // no-op would collide with upstream Cocotron's X11 hot key grabs
