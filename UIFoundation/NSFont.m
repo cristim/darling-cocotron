@@ -710,29 +710,66 @@ static NSLock *_cacheLock = nil;
     return traitsDictionary;
 }
 
+// Says once per process and font name that the font has no face. YES the first time, NO after that. Private: the test calls it.
++ (BOOL) _reportFontWithoutFace: (NSString *) fontName {
+    static NSMutableSet *reported;
+    @synchronized([NSFont class]) {
+        if (reported == nil) {
+            reported = [[NSMutableSet alloc] init];
+        }
+        if ([reported containsObject: fontName]) {
+            return NO;
+        }
+        [reported addObject: fontName];
+    }
+    NSLog(@"NSFont: -fontDescriptor: font %@ has no face, so its descriptor has no face attribute", fontName);
+    return YES;
+}
+
+static void UIFSetAttribute(NSMutableDictionary *attributes, NSString *key, id value) {
+    if (value != nil) {
+        [attributes setObject: value forKey: key];
+    }
+}
+
 - (NSFontDescriptor *) fontDescriptor {
 
     NSFontFamily *fontFamily =
             [UIFAppKitClass(NSFontFamily) fontFamilyWithName: [self familyName]];
     NSFontTypeface *typeface = [fontFamily typefaceWithName: [self fontName]];
 
-    NSDictionary *attributes = [NSDictionary
-            dictionaryWithObjectsAndKeys:
-                    [self fontName], NSFontNameAttribute, [self familyName],
-                    NSFontFamilyAttribute,
-                    [[NSNumber numberWithDouble: [self pointSize]] stringValue],
-                    NSFontSizeAttribute,
-                    //								[self
-                    // matrix], NSFontMatrixAttribute,
-                    //// currently returns nil
-                    // [self coveredCharacterSet], NSFontCharacterSetAttribute,
-                    // // currently returns nil
-                    [self _fontTraitsAsDictionary], NSFontTraitsAttribute,
-                    [typeface traitName], NSFontFaceAttribute,
-                    [NSNumber
-                            numberWithDouble: [self maximumAdvancement].width],
-                    NSFontFixedAdvanceAttribute, [self displayName],
-                    NSFontVisibleNameAttribute, nil];
+    // A font no family lists, such as the system font ("San Francisco"), has no typeface and so no trait name; its face is then
+    // the style CoreText gives the font (the same string CTFontCopyFontDescriptor puts in the style attribute). A font with no
+    // face has none, and the descriptor says so in the log rather than carrying an invented one. GUESS (not in the public
+    // documentation): that every font has a face.
+    NSString *face = [typeface traitName];
+    if (face == nil) {
+        face = [(NSString *) KTFontCopyStyleName((CTFontRef) self) autorelease];
+    }
+    if (face == nil) {
+        [NSFont _reportFontWithoutFace: [self fontName]];
+    }
+
+    // Each attribute is set only when it has a value: dictionaryWithObjectsAndKeys: stops at the first nil and drops the
+    // attributes after it without a word.
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithCapacity: 8];
+    UIFSetAttribute(attributes, NSFontNameAttribute, [self fontName]);
+    UIFSetAttribute(attributes, NSFontFamilyAttribute, [self familyName]);
+    UIFSetAttribute(attributes, NSFontSizeAttribute, [[NSNumber numberWithDouble: [self pointSize]] stringValue]);
+    //								[self
+    // matrix], NSFontMatrixAttribute,
+    //// currently returns nil
+    // [self coveredCharacterSet], NSFontCharacterSetAttribute,
+    // // currently returns nil
+    UIFSetAttribute(attributes, NSFontTraitsAttribute, [self _fontTraitsAsDictionary]);
+    UIFSetAttribute(attributes, NSFontFaceAttribute, face);
+    // Only a fixed-pitch font has a fixed advance: the documentation calls the attribute a value that "overrides the glyph
+    // advancement specified by the font", which a proportional font has none to override. GUESS (not in the public documentation)
+    // that a Mac sets it for fixed-pitch fonts and for no other.
+    if (CTFontGetSymbolicTraits((CTFontRef) self) & kCTFontTraitMonoSpace) {
+        UIFSetAttribute(attributes, NSFontFixedAdvanceAttribute, [NSNumber numberWithDouble: [self maximumAdvancement].width]);
+    }
+    UIFSetAttribute(attributes, NSFontVisibleNameAttribute, [self displayName]);
 
     NSFontDescriptor *descriptor =
             [NSFontDescriptor fontDescriptorWithFontAttributes: attributes];

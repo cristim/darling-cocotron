@@ -493,6 +493,38 @@ CTFontRef CTFontCreateForStringWithLanguage(CTFontRef currentFont, CFStringRef s
     return result;
 }
 
+CFStringRef KTFontStyleNameForTraits(uint32_t traits)
+{
+    BOOL bold = (traits & kCTFontTraitBold) != 0;
+    BOOL italic = (traits & kCTFontTraitItalic) != 0;
+    if (bold && italic)
+        return CFSTR("Bold Italic");
+    if (bold)
+        return CFSTR("Bold");
+    if (italic)
+        return CFSTR("Italic");
+    return CFSTR("Regular");
+}
+
+CFStringRef KTFontCopyStyleNameFromCString(const char *name)
+{
+    if (name == NULL)
+        return NULL;
+    CFStringRef style = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingUTF8);
+    return style != NULL ? style : CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingISOLatin1);
+}
+
+CFStringRef KTFontCopyStyleName(CTFontRef font)
+{
+    FT_Face face = faceForFont(font);
+    if (face == NULL)
+        return NULL;
+    CFStringRef style = KTFontCopyStyleNameFromCString(face->style_name);
+    if (style != NULL)
+        return style;
+    return CFRetain(KTFontStyleNameForTraits(CTFontGetSymbolicTraits(font)));
+}
+
 CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef font)
 {
     CFMutableDictionaryRef attributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -504,6 +536,12 @@ CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef font)
             CFDictionarySetValue(attributes, keys[i], names[i]);
             CFRelease(names[i]);
         }
+    }
+    // No style without a face: its traits would be an empty answer dressed as "Regular".
+    CFStringRef style = KTFontCopyStyleName(font);
+    if (style != NULL) {
+        CFDictionarySetValue(attributes, kCTFontStyleNameAttribute, style);
+        CFRelease(style);
     }
     double size = fontSize(font);
     CFNumberRef sizeNumber = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &size);

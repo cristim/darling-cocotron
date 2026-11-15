@@ -68,6 +68,24 @@ NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignRounded = @"NSCTF
 
 static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
 
+// Says, once per process and (design, reason), why fontDescriptorWithDesign: answers nil. The result is optional in the public
+// documentation, so nil stays the answer; the report keeps it from being a silent one.
+static void reportNoDesign(NSFontDescriptorSystemDesign design, NSString *reason) {
+    static NSMutableSet *reported;
+    NSString *shown = design != nil ? design : @"(nil design)";
+    @synchronized([NSFontDescriptor class]) {
+        if (reported == nil) {
+            reported = [[NSMutableSet alloc] init];
+        }
+        NSString *key = [NSString stringWithFormat: @"%@|%@", shown, reason];
+        if ([reported containsObject: key]) {
+            return;
+        }
+        [reported addObject: key];
+    }
+    NSLog(@"NSFontDescriptor: fontDescriptorWithDesign: %@ returns nil: %@", shown, reason);
+}
+
 @implementation NSFontDescriptor : NSObject
 
 // Every CoreText font descriptor is an NSFontDescriptor while UIFoundation is loaded, so a CTFontDescriptorRef that
@@ -158,6 +176,14 @@ static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
     return [_attributes objectForKey: NSFontMatrixAttribute];
 }
 
+// The PostScript name attribute when the descriptor has one, else its font name attribute: the name of the descriptor of an
+// NSFont is its PostScript name. GUESS (not in the public documentation): the fallback. nil when it has neither (the
+// property is optional).
+- (NSString *) postscriptName {
+    NSString *name = [_attributes objectForKey: (id) kCTFontPostScriptNameAttribute];
+    return name != nil ? name : [_attributes objectForKey: NSFontNameAttribute];
+}
+
 - (NSFontSymbolicTraits) symbolicTraits {
     NSDictionary *fontTraits =
             [_attributes objectForKey: NSFontTraitsAttribute];
@@ -235,12 +261,15 @@ static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
 {
     NSString *systemFamily = [[NSFont systemFontOfSize: 0] familyName];
     if (systemFamily == nil) {
+        // Defensive: -[NSFont familyName] falls back to the font name, so there is always a system family.
+        reportNoDesign(design, @"there is no system font family");
         return nil;
     }
     NSDictionary *traits = [_attributes objectForKey: NSFontTraitsAttribute];
     if ([traits objectForKey: NSFontUIFontDesignTrait] == nil) {
         NSFont *font = [NSFont fontWithDescriptor: self size: [self pointSize]];
         if (![[font familyName] isEqualToString: systemFamily]) {
+            reportNoDesign(design, @"designs apply only to the system font and this descriptor is another font");
             return nil;
         }
     }
@@ -253,6 +282,7 @@ static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
     } else if ([design isEqualToString: NSFontDescriptorSystemDesignRounded]) {
         generic = @"ui-rounded";
     } else if (![design isEqualToString: NSFontDescriptorSystemDesignDefault]) {
+        reportNoDesign(design, @"not a system design");
         return nil;
     }
 
@@ -260,6 +290,7 @@ static NSString *const NSFontUIFontDesignTrait = @"NSCTFontUIFontDesignTrait";
     if (generic != nil) {
         family = [[UIFAppKitClass(NSDisplay) currentDisplay] fontFamilyNameForGenericFamily: generic];
         if (family == nil) {
+            reportNoDesign(design, [NSString stringWithFormat: @"no installed family answers the %@ generic family", generic]);
             return nil;
         }
     }

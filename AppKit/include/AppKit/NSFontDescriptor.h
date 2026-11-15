@@ -128,6 +128,7 @@ APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleCaption2;
 - (CGFloat) pointSize;
 - (NSAffineTransform *) matrix;
 - (NSFontSymbolicTraits) symbolicTraits;
+- (nullable NSString *) postscriptName;
 
 - (NSFontDescriptor *) fontDescriptorByAddingAttributes:
         (NSDictionary *) attributes;
