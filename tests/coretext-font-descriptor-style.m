@@ -1,12 +1,13 @@
-// The descriptor of a font carries its style name (kCTFontStyleNameAttribute), as CTFontDescriptorCopyAttribute reads it.
-// Before, CTFontCopyFontDescriptor set no style, so the attribute was NULL for every font.
+// The descriptor of a font carries its style name (kCTFontStyleNameAttribute), as CTFontDescriptorCopyAttribute reads it. Before,
+// CTFontCopyFontDescriptor set no style, so the attribute was NULL for every font.
 //
-// GUESS (not in the public documentation): the style names. This CoreText has no style name for a face, so it derives one
-// from the symbolic traits: "Regular", "Bold", "Italic", "Bold Italic". A real-Mac probe (mac-probe/guess_notes_fontdesc_attrs.m)
-// shows what Apple answers.
-// kCTFontURLAttribute and kCTFontFormatAttribute stay NULL: this CoreText keeps no file or format for a font. The test pins that
-// so a later change that adds them has to update it.
+// The style is the style name of the font's face as FreeType reads it from the font file; only a face with no style name is
+// named from the font's symbolic traits (KTFontStyleNameForTraits). GUESS (not in the public documentation): that this is the
+// style a Mac gives; a real-Mac probe (mac-probe/guess_notes_fontdesc_attrs.m) shows what Apple answers.
+// kCTFontURLAttribute and kCTFontFormatAttribute stay NULL: no accessor gives CoreText the file or format of a font. The test
+// pins that so a later change that adds them has to update it.
 #import <CoreText/CoreText.h>
+#import <CoreText/KTFont.h>
 #import <Foundation/Foundation.h>
 #include <stdlib.h>
 
@@ -34,26 +35,55 @@ static NSString *styleOf(CTFontRef font)
     return result;
 }
 
+// family is the family the font must come from: a missing test font is a failure, not a substitute that passes.
+static void checkStyle(const char *name, const char *family, NSString *expected, uint32_t traits)
+{
+    CTFontRef font = CTFontCreateWithName((CFStringRef)@(name), 14, NULL);
+    expect(font != NULL, @"font");
+    CFStringRef familyName = CTFontCopyFamilyName(font);
+    expect(familyName != NULL && [(NSString *)familyName isEqualToString:@(family)],
+           [NSString stringWithFormat:@"the test font %s is installed (family %@)", name, familyName]);
+    CFRelease(familyName);
+    expect((CTFontGetSymbolicTraits(font) & (kCTFontTraitBold | kCTFontTraitItalic)) == traits,
+           [NSString stringWithFormat:@"%s has the symbolic traits the test expects", name]);
+    NSString *style = styleOf(font);
+    expect([style isEqualToString:expected], [NSString stringWithFormat:@"the style of %s is %@, got %@", name, expected, style]);
+    CFRelease(font);
+}
+
+// After the descriptor checks, so a build without KTFontCopyStyleName reports the descriptor failure first.
+static void checkCopyStyleName(const char *name, NSString *expected)
+{
+    CTFontRef font = CTFontCreateWithName((CFStringRef)@(name), 14, NULL);
+    CFStringRef copied = KTFontCopyStyleName(font);
+    expect(copied != NULL && [(NSString *)copied isEqualToString:expected], @"KTFontCopyStyleName answers the style of the descriptor");
+    CFRelease(copied);
+    CFRelease(font);
+}
+
 int main(void)
 {
     @autoreleasepool
     {
         // Fontconfig pattern names, the form this stack gives its own fonts ("Liberation Sans:style=Bold:..." is the bold system font).
-        CTFontRef regular = CTFontCreateWithName(CFSTR("Liberation Sans"), 14, NULL);
-        expect(regular != NULL && !(CTFontGetSymbolicTraits(regular) & (kCTFontTraitBold | kCTFontTraitItalic)), @"a regular font");
-        expect([styleOf(regular) isEqualToString:@"Regular"], @"the descriptor of a regular font names its style Regular");
+        checkStyle("Liberation Sans", "Liberation Sans", @"Regular", 0);
+        checkStyle("Liberation Sans:style=Bold", "Liberation Sans", @"Bold", kCTFontTraitBold);
+        checkStyle("Liberation Sans:style=Italic", "Liberation Sans", @"Italic", kCTFontTraitItalic);
+        checkStyle("Liberation Sans:style=Bold Italic", "Liberation Sans", @"Bold Italic", kCTFontTraitBold | kCTFontTraitItalic);
+        // Styles the traits cannot name: the face's own name, not the traits' "Regular".
+        checkStyle("C059", "C059", @"Roman", 0);
+        checkStyle("Z003:style=Medium Italic", "Z003", @"Medium Italic", kCTFontTraitItalic);
+        checkStyle("URW Bookman:style=Light", "URW Bookman", @"Light", 0);
+        checkCopyStyleName("Liberation Sans:style=Bold Italic", @"Bold Italic");
+        checkCopyStyleName("URW Bookman:style=Light", @"Light");
 
-        CTFontRef bold = CTFontCreateWithName(CFSTR("Liberation Sans:style=Bold"), 14, NULL);
-        expect(bold != NULL && (CTFontGetSymbolicTraits(bold) & kCTFontTraitBold), @"a bold font");
-        expect([styleOf(bold) isEqualToString:@"Bold"], @"the descriptor of a bold font names its style Bold");
+        // The names for traits, used only when a face has no style name.
+        expect([(NSString *)KTFontStyleNameForTraits(0) isEqualToString:@"Regular"], @"no traits: Regular");
+        expect([(NSString *)KTFontStyleNameForTraits(kCTFontTraitBold) isEqualToString:@"Bold"], @"bold: Bold");
+        expect([(NSString *)KTFontStyleNameForTraits(kCTFontTraitItalic) isEqualToString:@"Italic"], @"italic: Italic");
+        expect([(NSString *)KTFontStyleNameForTraits(kCTFontTraitBold | kCTFontTraitItalic) isEqualToString:@"Bold Italic"], @"bold and italic: Bold Italic");
+        expect([(NSString *)KTFontStyleNameForTraits(kCTFontTraitMonoSpace) isEqualToString:@"Regular"], @"other traits do not name a style");
 
-        CTFontRef italic = CTFontCreateWithName(CFSTR("Liberation Sans:style=Italic"), 14, NULL);
-        expect(italic != NULL && (CTFontGetSymbolicTraits(italic) & kCTFontTraitItalic), @"an italic font");
-        expect([styleOf(italic) isEqualToString:@"Italic"], @"the descriptor of an italic font names its style Italic");
-
-        CFRelease(italic);
-        CFRelease(bold);
-        CFRelease(regular);
         NSLog(@"coretext-font-descriptor-style: ok");
     }
     return 0;

@@ -506,6 +506,19 @@ CFStringRef KTFontStyleNameForTraits(uint32_t traits)
     return CFSTR("Regular");
 }
 
+CFStringRef KTFontCopyStyleName(CTFontRef font)
+{
+    FT_Face face = faceForFont(font);
+    if (face == NULL)
+        return NULL;
+    if (face->style_name != NULL) {
+        CFStringRef style = CFStringCreateWithCString(kCFAllocatorDefault, face->style_name, kCFStringEncodingUTF8);
+        if (style != NULL)
+            return style;
+    }
+    return CFRetain(KTFontStyleNameForTraits(CTFontGetSymbolicTraits(font)));
+}
+
 CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef font)
 {
     CFMutableDictionaryRef attributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -519,8 +532,11 @@ CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef font)
         }
     }
     // No style without a face: its traits would be an empty answer dressed as "Regular".
-    if (faceForFont(font) != NULL)
-        CFDictionarySetValue(attributes, kCTFontStyleNameAttribute, KTFontStyleNameForTraits(CTFontGetSymbolicTraits(font)));
+    CFStringRef style = KTFontCopyStyleName(font);
+    if (style != NULL) {
+        CFDictionarySetValue(attributes, kCTFontStyleNameAttribute, style);
+        CFRelease(style);
+    }
     double size = fontSize(font);
     CFNumberRef sizeNumber = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &size);
     CFDictionarySetValue(attributes, kCTFontSizeAttribute, sizeNumber);
