@@ -19,11 +19,20 @@
 
 #import <AppKit/NSApplication.h>
 
-// Private. Notes sends isRunningTest and then isLaunchedForTesting to its NSApplication subclass at launch (a launch that
-// answers neither raises an unrecognized selector exception and the app goes on without finishing its startup). Neither
-// the subclass nor anything it inherits defines them, so the answers belong to a category or to AppKit; nothing public
-// documents either name. GUESS: both are test environment probes, and an app that is not under a test harness answers NO.
-// A category an application framework defines on NSApplication replaces these.
+// HOLD: not for upstream until a maintainer signs off (upstream AGENTS.md section 3 and section 7: a private selector, inference
+// tier evidence). It exists so a stock app's launch can continue while its owner is unknown.
+//
+// QUIRK: NSApplication answers NO to isRunningTest and isLaunchedForTesting.
+// Not documented: no public source names either selector. Evidence, inference tier (the weakest): a stock application sends
+// both to its NSApplication subclass at launch. By name, neither the subclass, NSApplication in this tree, NSResponder, NSView,
+// NSWindow nor NSObject defines them, and no loaded image adds them to any of those classes: an own probe listed, by image base
+// name, the images that contribute methods to NSApplication (this tree's AppKit, ViewBridge, _AppIntents_AppKit and CoreCDPUI)
+// and to NSView and NSWindow (about a dozen cache images and the application itself), so categories of cache images and of the
+// application do attach to this tree's classes and a loader-wide category failure is not the explanation. With both answering
+// NO the launch continues. NO is the neutral answer of a process outside a test harness. OS versions: unknown. Not scoped by
+// application. If an image later defines the same selector on NSApplication, which definition wins is undefined (Apple,
+// "Programming with Objective-C", Customizing Existing Classes), so nothing here relies on being replaced.
+// Test: tests/appkit-application-test-probes.m
 @implementation NSApplication (TestProbes)
 
 - (BOOL) isRunningTest {
