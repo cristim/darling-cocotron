@@ -158,7 +158,7 @@ typedef struct {
     BOOL isSet;
 } StoredSize;
 
-static StoredSize labelSize, buttonSize, systemSize;
+static StoredSize labelSize, buttonSize, systemSize, smallSystemSize;
 
 static CGFloat readStoredSize(StoredSize *size, NSString *property) {
     @synchronized([UIFont class]) {
@@ -199,6 +199,14 @@ static void storeSize(StoredSize *size, CGFloat value) {
 
 + (void) _setSystemFontSize: (CGFloat) size {
     storeSize(&systemSize, size);
+}
+
++ (CGFloat) smallSystemFontSize {
+    return readStoredSize(&smallSystemSize, @"smallSystemFontSize");
+}
+
++ (void) _setSmallSystemFontSize: (CGFloat) size {
+    storeSize(&smallSystemSize, size);
 }
 
 // GUESS: UIKit does not document the formula; AppKit's default line height (ascent + descent + leading) is used.
