@@ -97,6 +97,7 @@ set(AppKit_sources
 	NSClipView.m
 	NSApplication.m
 	NSApplicationTestProbes.m
+	NSFileManagerAppGroupContainer.m
 	NSResponder.m
 	NSColorList.m
 	NSImageRep.m
