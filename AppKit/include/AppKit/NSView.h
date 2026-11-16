@@ -594,6 +594,17 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 
 @end
 
+@interface NSView (NSViewSafeArea)
+
+// Custom insets added to the safe area of the view (zero by default).
+@property NSEdgeInsets additionalSafeAreaInsets;
+// The superview's safe area plus additionalSafeAreaInsets; zero while the view is not in a window.
+@property(readonly) NSEdgeInsets safeAreaInsets;
+// The bounds minus safeAreaInsets.
+@property(readonly) NSRect safeAreaRect;
+
+@end
+
 @protocol NSViewToolTipOwner <NSObject>
 - (NSString *) view: (NSView *) view
         stringForToolTip: (NSToolTipTag) tag
