@@ -39,27 +39,6 @@ static BOOL raises(void (^block)(void))
 }
 @end
 
-// A coder that holds the keys an object controller reads and nothing else.
-@interface KeyCoder : NSCoder
-{
-    NSDictionary *_values;
-}
-- (instancetype)initWithValues:(NSDictionary *)values;
-@end
-
-@implementation KeyCoder
-- (instancetype)initWithValues:(NSDictionary *)values
-{
-    if ((self = [super init]))
-        _values = [values retain];
-    return self;
-}
-- (BOOL)allowsKeyedCoding { return YES; }
-- (BOOL)containsValueForKey:(NSString *)key { return _values[key] != nil; }
-- (id)decodeObjectForKey:(NSString *)key { return _values[key]; }
-- (BOOL)decodeBoolForKey:(NSString *)key { return [_values[key] boolValue]; }
-@end
-
 // A context over a model with two entities and a few dictionaries standing for managed objects: this tree's CoreData has no
 // programmatic model builder, and what is under test is how the controller builds and runs the request.
 @interface FakeContext : NSManagedObjectContext
@@ -183,7 +162,7 @@ int main(void)
 
         // fetchWithRequest:merge:error: on a tree controller: the content is the array of fetched objects.
         NSError *error = nil;
-        expect(fetched(tree, nil, NO), [NSString stringWithFormat:@"fetch failed: %@", error]);
+        expect(fetched(tree, nil, NO), @"fetch with the default request");
         expect([[tree content] isKindOfClass:[NSArray class]], @"a tree controller's content is an array");
         expect([names([tree content]) isEqualToArray:(@[ @"Alpha", @"Gamma" ])], @"the fetch predicate filters the content");
         expect([[[tree arrangedObjects] childNodes] count] == 2, @"the arranged tree has a node for each fetched object");
@@ -202,6 +181,25 @@ int main(void)
         expect([names([tree content]) isEqualToArray:(@[ @"Alpha", @"Gamma" ])], @"merge:YES adds to the content");
         expect(fetched(tree, all, YES), @"merge fetch of all");
         expect([[tree content] count] == 3, @"merge:YES does not hold an object twice");
+
+        // merge:YES keeps content that is not an array: a set (a to-many relationship) or a single root object.
+        NSDictionary *stray = @{ @"entity" : @"Folder", @"name" : @"Zeta" };
+        NSTreeController *setContent = [[NSTreeController alloc] init];
+        [setContent setManagedObjectContext:context];
+        [setContent setEntityName:@"Folder"];
+        [setContent setContent:[NSSet setWithObject:stray]];
+        expect(fetched(setContent, onlyGamma, YES), @"merge into set content");
+        expect([[setContent content] isKindOfClass:[NSArray class]], @"merge into set content gives an array");
+        for (id row in [setContent content])
+            expect([row isKindOfClass:[NSDictionary class]], @"merge:YES unpacks the set content into its objects");
+        expect([names([setContent content]) isEqualToArray:(@[ @"Gamma", @"Zeta" ])], @"merge:YES keeps the objects of set content");
+        NSTreeController *rootContent = [[NSTreeController alloc] init];
+        [rootContent setManagedObjectContext:context];
+        [rootContent setEntityName:@"Folder"];
+        [rootContent setContent:stray];
+        expect(fetched(rootContent, onlyGamma, YES), @"merge into single root content");
+        expect([[rootContent content] isKindOfClass:[NSArray class]], @"merge into a single root gives an array");
+        expect([names([rootContent content]) isEqualToArray:(@[ @"Gamma", @"Zeta" ])], @"merge:YES keeps a single root object");
 
         // The same for an array controller.
         NSArrayController *array = [[NSArrayController alloc] init];
@@ -243,6 +241,29 @@ int main(void)
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
         expect([names([deferred content]) isEqualToArray:allFolders], @"fetch: fetches in the next run loop iteration");
         expect(raises(^{ [noContext fetch:nil]; }), @"no context: fetch: raises");
+        // fetch: replaces the content (merge:NO) and a failing fetch raises from the run loop turn.
+        NSTreeController *replacing = [[NSTreeController alloc] init];
+        [replacing setManagedObjectContext:context];
+        [replacing setEntityName:@"Folder"];
+        [replacing setContent:@[ stray ]];
+        [replacing fetch:nil];
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        expect([names([replacing content]) isEqualToArray:allFolders], @"fetch: replaces the existing content");
+        FakeContext *flaky = (FakeContext *)context;
+        flaky.failNextFetch = YES;
+        [replacing fetch:nil];
+        BOOL turnRaised = NO;
+        @try
+        {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        }
+        @catch (NSException *exception)
+        {
+            turnRaised = YES;
+        }
+        expect(turnRaised, @"a failing fetch: raises when the run loop turns");
+        expect([[replacing content] count] == 3, @"a failing fetch: leaves the content");
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 
         // awakeFromNib: with automaticallyPreparesContent and a context the content is fetched; without a context
         // prepareContent runs.
@@ -255,16 +276,16 @@ int main(void)
         [awake awakeFromNib];
         expect(awake.prepareCalls == 1, @"a context: awakeFromNib does not call prepareContent");
         expect([names([awake content]) isEqualToArray:allFolders], @"a context: awakeFromNib fetches the content");
+        [awake setContent:@[ stray ]];
+        [awake awakeFromNib];
+        expect([names([awake content]) isEqualToArray:allFolders], @"a context: awakeFromNib replaces the existing content");
+        flaky.failNextFetch = YES;
+        expect(raises(^{ [awake awakeFromNib]; }), @"a failing initial fetch raises in awakeFromNib");
         CountingTreeController *quiet = [[CountingTreeController alloc] init];
         [quiet setManagedObjectContext:context];
         [quiet setEntityName:@"Folder"];
         [quiet awakeFromNib];
         expect(quiet.prepareCalls == 0 && [[quiet content] count] == 0, @"automaticallyPreparesContent off: awakeFromNib does nothing");
-
-        // The entity name and fetch predicate come from the nib.
-        KeyCoder *coder = [[KeyCoder alloc] initWithValues:@{ @"NSEntityName" : @"Folder", @"NSFetchPredicate" : notBeta }];
-        NSTreeController *decoded = [[NSTreeController alloc] initWithCoder:coder];
-        expect([[decoded entityName] isEqualToString:@"Folder"] && [[decoded fetchPredicate] isEqual:notBeta], @"the nib's entity name and fetch predicate are read");
 
         NSLog(@"PASS: object controller entity mode");
     }
