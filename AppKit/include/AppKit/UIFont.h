@@ -65,6 +65,11 @@ enum {
 + (CGFloat) systemFontSize;
 + (void) _setSystemFontSize: (CGFloat) size;
 
+// The size of the standard small system font, in points (public UIKit API), and its UIKit-private setter: the same
+// contract and the same GUESSES again, independent of the other three sizes.
++ (CGFloat) smallSystemFontSize;
++ (void) _setSmallSystemFontSize: (CGFloat) size;
+
 @property(readonly) NSString *familyName;
 @property(readonly) NSString *fontName;
 @property(readonly) CGFloat pointSize;
