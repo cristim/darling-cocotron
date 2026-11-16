@@ -45,6 +45,16 @@ enum {
 + (NSArray<NSString *> *) familyNames;
 + (NSArray<NSString *> *) fontNamesForFamilyName: (NSString *) familyName;
 
+// The standard font sizes, in points (public UIKit API: "the standard font size, in points, for labels", "... for
+// buttons", "the size, in points, of the standard system font" and "... of the standard small system font"). Each
+// answers the size UIKit stored with its private setter (+_setLabelFontSize: and its three siblings, implemented in
+// UIFont.m and deliberately not declared here) and raises NSInternalInconsistencyException while none was stored
+// (GUESS: the documentation gives no default value for any platform; nothing here invents one).
++ (CGFloat) labelFontSize;
++ (CGFloat) buttonFontSize;
++ (CGFloat) systemFontSize;
++ (CGFloat) smallSystemFontSize;
+
 @property(readonly) NSString *familyName;
 @property(readonly) NSString *fontName;
 @property(readonly) CGFloat pointSize;
