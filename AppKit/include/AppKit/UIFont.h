@@ -45,30 +45,15 @@ enum {
 + (NSArray<NSString *> *) familyNames;
 + (NSArray<NSString *> *) fontNamesForFamilyName: (NSString *) familyName;
 
-// The standard label font size, in points (public UIKit API). It answers the size UIKit stored with
-// +_setLabelFontSize: and raises NSInternalInconsistencyException while none was stored (GUESS: the documentation
-// gives no default value for any platform; nothing here invents one).
+// The standard font sizes, in points (public UIKit API: "the standard font size, in points, for labels", "... for
+// buttons", "the size, in points, of the standard system font" and "... of the standard small system font"). Each
+// answers the size UIKit stored with its private setter (+_setLabelFontSize: and its three siblings, implemented in
+// UIFont.m and deliberately not declared here) and raises NSInternalInconsistencyException while none was stored
+// (GUESS: the documentation gives no default value for any platform; nothing here invents one).
 + (CGFloat) labelFontSize;
-
-// UIKit private (underscore selector, not in the public documentation): UIKitCore sends it while an application
-// starts. GUESS from the name alone that it sets the size +labelFontSize answers; the argument's range and the
-// effect on existing fonts are unobserved, so any value is stored as given and no font is resized.
-+ (void) _setLabelFontSize: (CGFloat) size;
-
-// The standard button font size, in points (public UIKit API), and its UIKit-private setter: the same contract and
-// the same GUESSES as the label pair above, and independent of it.
 + (CGFloat) buttonFontSize;
-+ (void) _setButtonFontSize: (CGFloat) size;
-
-// The size of the standard system font, in points (public UIKit API), and its UIKit-private setter: the same contract
-// and the same GUESSES again, independent of the label and button sizes.
 + (CGFloat) systemFontSize;
-+ (void) _setSystemFontSize: (CGFloat) size;
-
-// The size of the standard small system font, in points (public UIKit API), and its UIKit-private setter: the same
-// contract and the same GUESSES again, independent of the other three sizes.
 + (CGFloat) smallSystemFontSize;
-+ (void) _setSmallSystemFontSize: (CGFloat) size;
 
 @property(readonly) NSString *familyName;
 @property(readonly) NSString *fontName;
