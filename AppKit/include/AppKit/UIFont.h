@@ -60,6 +60,11 @@ enum {
 + (CGFloat) buttonFontSize;
 + (void) _setButtonFontSize: (CGFloat) size;
 
+// The size of the standard system font, in points (public UIKit API), and its UIKit-private setter: the same contract
+// and the same GUESSES again, independent of the label and button sizes.
++ (CGFloat) systemFontSize;
++ (void) _setSystemFontSize: (CGFloat) size;
+
 @property(readonly) NSString *familyName;
 @property(readonly) NSString *fontName;
 @property(readonly) CGFloat pointSize;
