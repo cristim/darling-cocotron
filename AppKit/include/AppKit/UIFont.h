@@ -55,6 +55,11 @@ enum {
 // effect on existing fonts are unobserved, so any value is stored as given and no font is resized.
 + (void) _setLabelFontSize: (CGFloat) size;
 
+// The standard button font size, in points (public UIKit API), and its UIKit-private setter: the same contract and
+// the same GUESSES as the label pair above, and independent of it.
++ (CGFloat) buttonFontSize;
++ (void) _setButtonFontSize: (CGFloat) size;
+
 @property(readonly) NSString *familyName;
 @property(readonly) NSString *fontName;
 @property(readonly) CGFloat pointSize;
