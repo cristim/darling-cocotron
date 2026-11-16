@@ -33,8 +33,10 @@
 - (id) representedObject;
 - (NSTreeNode *) parentNode;
 - (NSArray *) childNodes;
+- (NSMutableArray *) mutableChildNodes;
 - (BOOL) isLeaf;
 - (NSIndexPath *) indexPath;
 - (NSTreeNode *) descendantNodeAtIndexPath: (NSIndexPath *) indexPath;
+- (void) sortWithSortDescriptors: (NSArray *) sortDescriptors recursively: (BOOL) recursively;
 
 @end
