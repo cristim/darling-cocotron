@@ -295,6 +295,7 @@ set(AppKit_sources
 	NSLocalizedUserInterface.m
 	NSProgressIndicator.m
 	NSFontCollection.m
+	NSFontDescriptor.m
 	UIFontNames.m
 	NSDisplay.m
 
