@@ -54,6 +54,36 @@
     return _childNodes ? (NSArray *) _childNodes : [NSArray array];
 }
 
+// Documented: nodes inserted into mutableChildNodes get the receiver as parent, removed nodes get nil, and the array is
+// key-value observable. The array is the KVC proxy for "childNodes", driven by the indexed accessors below.
+- (NSMutableArray *) mutableChildNodes {
+    return [self mutableArrayValueForKey: @"childNodes"];
+}
+
+- (NSUInteger) countOfChildNodes {
+    return [[self childNodes] count];
+}
+
+- (id) objectInChildNodesAtIndex: (NSUInteger) index {
+    return [[self childNodes] objectAtIndex: index];
+}
+
+- (void) insertObject: (NSTreeNode *) node inChildNodesAtIndex: (NSUInteger) index {
+    [self childNodes];
+    if (_childNodes == nil)
+        _childNodes = [[NSMutableArray alloc] init];
+    [_childNodes insertObject: node atIndex: index];
+    node->_parentNode = self;
+}
+
+- (void) removeObjectFromChildNodesAtIndex: (NSUInteger) index {
+    [self childNodes];
+    NSTreeNode *node = [_childNodes objectAtIndex: index];
+    [[node retain] autorelease];
+    [_childNodes removeObjectAtIndex: index];
+    node->_parentNode = nil;
+}
+
 - (BOOL) isLeaf {
     return [[self childNodes] count] == 0;
 }

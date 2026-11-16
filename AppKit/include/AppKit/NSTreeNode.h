@@ -33,6 +33,7 @@
 - (id) representedObject;
 - (NSTreeNode *) parentNode;
 - (NSArray *) childNodes;
+- (NSMutableArray *) mutableChildNodes;
 - (BOOL) isLeaf;
 - (NSIndexPath *) indexPath;
 - (NSTreeNode *) descendantNodeAtIndexPath: (NSIndexPath *) indexPath;
