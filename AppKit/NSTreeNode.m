@@ -20,6 +20,7 @@
 #import <AppKit/NSTreeNode.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSIndexPath.h>
+#import <Foundation/NSSortDescriptor.h>
 
 @implementation NSTreeNode
 
@@ -134,6 +135,34 @@
         node = index < [children count] ? [children objectAtIndex: index] : nil;
     }
     return node;
+}
+
+// Documented: sorts the child nodes by the values of their represented objects with the descriptors, and the subtrees
+// too when recursively is YES. The first descriptor is the primary key and later ones refine ties, as for
+// -[NSArray sortedArrayUsingDescriptors:] (developer.apple.com, NSArray sortedArray(using:)).
+// GUESS (not in the public documentation): equal nodes keep their order; an empty descriptor list leaves the order alone;
+// the reorder is one KVO change of childNodes.
+- (void) sortWithSortDescriptors: (NSArray *) sortDescriptors recursively: (BOOL) recursively {
+    [self childNodes];   // lazy load, see insertObject:inChildNodesAtIndex:
+    if ([sortDescriptors count] == 0 || _childNodes == nil)
+        return;
+
+    [self willChangeValueForKey: @"childNodes"];
+    [_childNodes sortWithOptions: NSSortStable
+                 usingComparator: ^NSComparisonResult(NSTreeNode *a, NSTreeNode *b) {
+        for (NSSortDescriptor *descriptor in sortDescriptors) {
+            NSComparisonResult result = [descriptor compareObject: [a representedObject]
+                                                         toObject: [b representedObject]];
+            if (result != NSOrderedSame)
+                return result;
+        }
+        return NSOrderedSame;
+    }];
+    [self didChangeValueForKey: @"childNodes"];
+
+    if (recursively)
+        for (NSTreeNode *child in _childNodes)
+            [child sortWithSortDescriptors: sortDescriptors recursively: YES];
 }
 
 @end
