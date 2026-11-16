@@ -20,6 +20,7 @@
 #import <AppKit/NSTreeNode.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSIndexPath.h>
+#import <Foundation/NSSortDescriptor.h>
 
 @implementation NSTreeNode
 
@@ -111,6 +112,32 @@
         node = index < [children count] ? [children objectAtIndex: index] : nil;
     }
     return node;
+}
+
+// Documented: sorts the child nodes by their represented objects with the descriptors, and the subtrees too when
+// recursively is YES. GUESS (not in the public documentation): descriptors apply in order, the first that does not
+// answer equal decides; equal nodes keep their order; an empty descriptor list leaves the order alone.
+- (void) sortWithSortDescriptors: (NSArray *) sortDescriptors recursively: (BOOL) recursively {
+    [self childNodes];
+    if ([sortDescriptors count] == 0 || _childNodes == nil)
+        return;
+
+    [self willChangeValueForKey: @"childNodes"];
+    [_childNodes sortWithOptions: NSSortStable
+                 usingComparator: ^NSComparisonResult(NSTreeNode *a, NSTreeNode *b) {
+        for (NSSortDescriptor *descriptor in sortDescriptors) {
+            NSComparisonResult result = [descriptor compareObject: a->_representedObject
+                                                         toObject: b->_representedObject];
+            if (result != NSOrderedSame)
+                return result;
+        }
+        return NSOrderedSame;
+    }];
+    [self didChangeValueForKey: @"childNodes"];
+
+    if (recursively)
+        for (NSTreeNode *child in _childNodes)
+            [child sortWithSortDescriptors: sortDescriptors recursively: YES];
 }
 
 @end
