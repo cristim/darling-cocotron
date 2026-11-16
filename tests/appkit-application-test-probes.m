@@ -1,5 +1,6 @@
-// Notes asks its NSApplication subclass isRunningTest and isLaunchedForTesting at launch. An app outside a test harness
-// answers NO to both (GUESS: nothing public documents either name); before this the calls were unrecognized selectors.
+// QUIRK test (HOLD, see AppKit/NSApplicationTestProbes.m): a stock application sends isRunningTest and isLaunchedForTesting to its
+// NSApplication subclass at launch. A process outside a test harness answers NO to both (inference tier: nothing public
+// documents either name); before this the calls were unrecognized selectors.
 #import <AppKit/AppKit.h>
 #include <stdlib.h>
 
