@@ -60,36 +60,74 @@ static BOOL raises(void (^block)(void))
 - (BOOL)decodeBoolForKey:(NSString *)key { return [_values[key] boolValue]; }
 @end
 
+// A context over a model with two entities and a few dictionaries standing for managed objects: this tree's CoreData has no
+// programmatic model builder, and what is under test is how the controller builds and runs the request.
+@interface FakeContext : NSManagedObjectContext
+{
+    NSPersistentStoreCoordinator *_fakeCoordinator;
+    NSArray *_rows;
+}
+@property (nonatomic) BOOL failNextFetch;
+@property (nonatomic) int fetches;
+- (instancetype)initFake;
+@end
+
+@implementation FakeContext
+- (instancetype)initFake
+{
+    if ((self = [super init]))
+    {
+        NSEntityDescription *folder = [[NSEntityDescription alloc] init];
+        [folder setName:@"Folder"];
+        NSEntityDescription *note = [[NSEntityDescription alloc] init];
+        [note setName:@"Note"];
+        NSManagedObjectModel *model = [[NSManagedObjectModel alloc] init];
+        [model setEntities:@[ folder, note ]];
+        _fakeCoordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
+        NSMutableArray *rows = [NSMutableArray array];
+        for (NSString *name in @[ @"Alpha", @"Beta", @"Gamma" ])
+            [rows addObject:[@{ @"entity" : @"Folder", @"name" : name } mutableCopy]];
+        [rows addObject:[@{ @"entity" : @"Note", @"name" : @"Stray" } mutableCopy]];
+        _rows = [rows retain];
+    }
+    return self;
+}
+- (NSPersistentStoreCoordinator *)persistentStoreCoordinator { return _fakeCoordinator; }
+- (NSArray *)executeFetchRequest:(NSFetchRequest *)request error:(NSError **)error
+{
+    self.fetches++;
+    if (self.failNextFetch)
+    {
+        self.failNextFetch = NO;
+        if (error != NULL)
+            *error = [NSError errorWithDomain:@"FakeContext" code:7 userInfo:nil];
+        return nil;
+    }
+    NSPredicate *entity = [NSPredicate predicateWithFormat:@"entity == %@", [[request entity] name]];
+    NSArray *rows = [_rows filteredArrayUsingPredicate:entity];
+    return [request predicate] != nil ? [rows filteredArrayUsingPredicate:[request predicate]] : rows;
+}
+@end
+
 static NSManagedObjectContext *makeContext(void)
 {
-    NSEntityDescription *folder = [[NSEntityDescription alloc] init];
-    [folder setName:@"Folder"];
-    NSEntityDescription *note = [[NSEntityDescription alloc] init];
-    [note setName:@"Note"];
-    for (NSEntityDescription *entity in @[ folder, note ])
-    {
-        NSAttributeDescription *name = [[NSAttributeDescription alloc] init];
-        [name setName:@"name"];
-        [name setAttributeType:NSStringAttributeType];
-        [name setOptional:YES];
-        [entity setProperties:@[ name ]];
-    }
-    NSManagedObjectModel *model = [[NSManagedObjectModel alloc] init];
-    [model setEntities:@[ folder, note ]];
-    NSPersistentStoreCoordinator *coordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
+    return [[FakeContext alloc] initFake];
+}
+
+// A fetch that must work: a raise or a NO is reported as a FAIL line, not left to crash the test.
+static BOOL fetched(NSObjectController *controller, NSFetchRequest *request, BOOL merge)
+{
     NSError *error = nil;
-    expect([coordinator addPersistentStoreWithType:NSInMemoryStoreType configuration:nil URL:nil options:nil error:&error] != nil,
-           [NSString stringWithFormat:@"in-memory store: %@", error]);
-    NSManagedObjectContext *context = [[NSManagedObjectContext alloc] init];
-    [context setPersistentStoreCoordinator:coordinator];
-    for (NSString *name in @[ @"Alpha", @"Beta", @"Gamma" ])
+    BOOL ok = NO;
+    @try
     {
-        NSManagedObject *object = [NSEntityDescription insertNewObjectForEntityForName:@"Folder" inManagedObjectContext:context];
-        [object setValue:name forKey:@"name"];
+        ok = [controller fetchWithRequest:request merge:merge error:&error];
     }
-    NSManagedObject *stray = [NSEntityDescription insertNewObjectForEntityForName:@"Note" inManagedObjectContext:context];
-    [stray setValue:@"Stray" forKey:@"name"];
-    return context;
+    @catch (NSException *exception)
+    {
+        expect(NO, [NSString stringWithFormat:@"%@ fetch raised: %@", [controller class], [exception reason]]);
+    }
+    return ok;
 }
 
 static NSFetchRequest *folderRequest(NSManagedObjectContext *context, NSString *name)
@@ -115,6 +153,7 @@ int main(void)
 
         // Accessors.
         NSTreeController *tree = [[NSTreeController alloc] init];
+        expect([tree respondsToSelector:@selector(setManagedObjectContext:)], @"NSTreeController answers setManagedObjectContext:");
         expect([tree managedObjectContext] == nil && [tree entityName] == nil && [tree fetchPredicate] == nil, @"a new controller has no entity mode state");
         expect(![tree usesLazyFetching], @"lazy fetching is off by default");
         [tree setManagedObjectContext:context];
@@ -144,44 +183,56 @@ int main(void)
 
         // fetchWithRequest:merge:error: on a tree controller: the content is the array of fetched objects.
         NSError *error = nil;
-        expect([tree fetchWithRequest:nil merge:NO error:&error], [NSString stringWithFormat:@"fetch failed: %@", error]);
+        expect(fetched(tree, nil, NO), [NSString stringWithFormat:@"fetch failed: %@", error]);
         expect([[tree content] isKindOfClass:[NSArray class]], @"a tree controller's content is an array");
         expect([names([tree content]) isEqualToArray:(@[ @"Alpha", @"Gamma" ])], @"the fetch predicate filters the content");
         expect([[[tree arrangedObjects] childNodes] count] == 2, @"the arranged tree has a node for each fetched object");
 
         // An explicit request wins over the default one; merge:NO replaces the content.
         NSFetchRequest *all = folderRequest(context, nil);
-        expect([tree fetchWithRequest:all merge:NO error:&error], @"explicit fetch");
+        expect(fetched(tree, all, NO), @"explicit fetch");
         expect([names([tree content]) isEqualToArray:allFolders], @"an explicit request is not filtered by the fetch predicate");
         NSFetchRequest *onlyGamma = folderRequest(context, @"Gamma");
-        expect([tree fetchWithRequest:onlyGamma merge:NO error:&error], @"narrow fetch");
+        expect(fetched(tree, onlyGamma, NO), @"narrow fetch");
         expect([names([tree content]) isEqualToArray:(@[ @"Gamma" ])], @"merge:NO replaces the content");
 
         // merge:YES keeps the content and adds the objects it does not hold.
         NSFetchRequest *onlyAlpha = folderRequest(context, @"Alpha");
-        expect([tree fetchWithRequest:onlyAlpha merge:YES error:&error], @"merge fetch");
+        expect(fetched(tree, onlyAlpha, YES), @"merge fetch");
         expect([names([tree content]) isEqualToArray:(@[ @"Alpha", @"Gamma" ])], @"merge:YES adds to the content");
-        expect([tree fetchWithRequest:all merge:YES error:&error], @"merge fetch of all");
+        expect(fetched(tree, all, YES), @"merge fetch of all");
         expect([[tree content] count] == 3, @"merge:YES does not hold an object twice");
 
         // The same for an array controller.
         NSArrayController *array = [[NSArrayController alloc] init];
         [array setManagedObjectContext:context];
         [array setEntityName:@"Folder"];
-        expect([array fetchWithRequest:nil merge:NO error:&error], @"array controller fetch");
+        expect(fetched(array, nil, NO), @"array controller fetch");
         expect([names([array arrangedObjects]) isEqualToArray:allFolders], @"an array controller arranges the fetched objects");
 
         // No context: fetchWithRequest raises.
         NSArrayController *noContext = [[NSArrayController alloc] init];
         expect(raises(^{ [noContext fetchWithRequest:all merge:NO error:NULL]; }), @"no context: fetchWithRequest raises");
 
+        // A failing request answers NO with the context's error and leaves the content as it was.
+        FakeContext *failing = (FakeContext *)context;
+        NSUInteger before = [[tree content] count];
+        failing.failNextFetch = YES;
+        error = nil;
+        expect(![tree fetchWithRequest:all merge:NO error:&error], @"a failing fetch answers NO");
+        expect([[error domain] isEqualToString:@"FakeContext"] && [error code] == 7, @"the context's error is handed back");
+        expect([[tree content] count] == before, @"a failing fetch leaves the content");
+
         // A controller with one content object takes the one fetched object and refuses several.
         NSObjectController *single = [[NSObjectController alloc] initWithContent:nil];
         [single setManagedObjectContext:context];
         [single setEntityName:@"Folder"];
-        expect([single fetchWithRequest:onlyGamma merge:NO error:&error], @"single fetch");
-        expect([[[single content] valueForKey:@"name"] isEqualToString:@"Gamma"], @"the one fetched object is the content");
+        expect(fetched(single, onlyGamma, NO), @"single fetch");
+        id one = [single content];
+        expect(one != nil && ![one isKindOfClass:[NSArray class]] && [[one valueForKey:@"name"] isEqualToString:@"Gamma"], @"the one fetched object is the content");
         expect(raises(^{ [single fetchWithRequest:all merge:NO error:NULL]; }), @"several fetched objects for one content object raise");
+        expect(fetched(single, folderRequest(context, @"Nobody"), NO), @"empty fetch for one content object");
+        expect([single content] == nil, @"no fetched object: the content is nil");
 
         // fetch: is deferred to the next run loop iteration and raises at once without a context.
         NSTreeController *deferred = [[NSTreeController alloc] init];
