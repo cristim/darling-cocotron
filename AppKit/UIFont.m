@@ -150,6 +150,76 @@ static UIFont *wrap(NSFont *font) {
     return names;
 }
 
+// QUIRK: UIKitCore sends the UIKit-private class methods +_setLabelFontSize:, +_setButtonFontSize:,
+// +_setSystemFontSize: and +_setSmallSystemFontSize: while an application starts, and the process dies with an
+// unrecognized-selector exception without them. Each is taken to store the size that the public property of the same
+// name (labelFontSize, buttonFontSize, systemFontSize, smallSystemFontSize) answers.
+// Evidence: inference only, the weakest tier (needs maintainer approval): the selector names, read from the exception
+// text of guest runs of Mac Catalyst applications; the public documentation of the four properties gives no value
+// and does not mention the setters. It is general, not application-specific: the sender is UIKitCore, so any
+// Catalyst application sends the same messages.
+// Not observed, so not implemented: the argument range (any value, zero, negative and NaN included, is stored as
+// given), any effect on existing fonts or on NSFont's own sizes (none), and a default (a read before the first store
+// raises, because none is documented).
+// One process-wide setting per property, not thread-local: UIKit may store a size on a different thread than the one
+// that reads it; the storage is guarded by one lock.
+// Test: tests/appkit-uifont-font-sizes.m
+typedef struct {
+    CGFloat value;
+    BOOL isSet;
+} StoredSize;
+
+static StoredSize labelSize, buttonSize, systemSize, smallSystemSize;
+
+static CGFloat readStoredSize(StoredSize *size, NSString *property) {
+    @synchronized([UIFont class]) {
+        if (!size->isSet) {
+            [NSException raise: NSInternalInconsistencyException
+                        format: @"+[UIFont %@] was read before UIKit stored a size with its private setter", property];
+        }
+        return size->value;
+    }
+}
+
+static void storeSize(StoredSize *size, CGFloat value) {
+    @synchronized([UIFont class]) {
+        size->value = value;
+        size->isSet = YES;
+    }
+}
+
++ (CGFloat) labelFontSize {
+    return readStoredSize(&labelSize, @"labelFontSize");
+}
+
++ (void) _setLabelFontSize: (CGFloat) size {
+    storeSize(&labelSize, size);
+}
+
++ (CGFloat) buttonFontSize {
+    return readStoredSize(&buttonSize, @"buttonFontSize");
+}
+
++ (void) _setButtonFontSize: (CGFloat) size {
+    storeSize(&buttonSize, size);
+}
+
++ (CGFloat) systemFontSize {
+    return readStoredSize(&systemSize, @"systemFontSize");
+}
+
++ (void) _setSystemFontSize: (CGFloat) size {
+    storeSize(&systemSize, size);
+}
+
++ (CGFloat) smallSystemFontSize {
+    return readStoredSize(&smallSystemSize, @"smallSystemFontSize");
+}
+
++ (void) _setSmallSystemFontSize: (CGFloat) size {
+    storeSize(&smallSystemSize, size);
+}
+
 // GUESS: UIKit does not document the formula; AppKit's default line height (ascent + descent + leading) is used.
 - (CGFloat) lineHeight {
     return [_font defaultLineHeightForFont];
