@@ -22,9 +22,13 @@
 // additionalSafeAreaInsets property. If the view is not currently installed in a view hierarchy, or is not yet visible
 // onscreen, the insets in this property are 0"; safeAreaRect is the rectangle in the view's coordinate system that
 // contains the unobscured portion of the view.
-// GUESS (not in the public documentation): no window furniture (title bar, toolbar) contributes to the insets, only
-// the additional insets of the view and its ancestors; the superview's insets are inherited unchanged (not clipped to
-// the subview's frame); "visible onscreen" is approximated by "has a window"; in a flipped view top is the minimum y.
+// Known gap (documented behaviour not implemented): window furniture. The documentation says the safe area excludes
+// what "the window's title bar" covers; here only the additional insets of the view and its ancestors count, so a
+// window with a full-size content view gets a top inset of 0.
+// GUESS (not in the public documentation): the superview's insets are inherited unchanged, which reads "the superview's
+// safe area" as an inset set and is the less conservative reading (the safe area of a subview may instead be clipped to
+// the part of it that the ancestors cover); "visible onscreen" is approximated by "has a window"; in a flipped view top is
+// the minimum y; a safeAreaRect whose insets exceed the bounds has a negative size.
 
 #import <AppKit/NSView.h>
 #import <AppKit/NSWindow.h>
