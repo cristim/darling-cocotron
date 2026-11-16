@@ -82,6 +82,16 @@ int main(void)
         expect(sameInsets([kid safeAreaInsets], sum), [NSString stringWithFormat:@"a subview adds its own insets to the superview's, got %@", describe([kid safeAreaInsets])]);
         expect(sameInsets([parent safeAreaInsets], parentInsets), @"a subview's insets do not change the superview's");
 
+        // two levels below the root: the insets of every ancestor add up, not only the parent's own additional insets
+        WindowedView *leaf = [[[WindowedView alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease];
+        gClaimWindow = NO;   // adding a subview to a view with a window talks to the window
+        [kid addSubview:leaf];
+        gClaimWindow = YES;
+        NSEdgeInsets leafInsets = {100, 200, 300, 400};
+        [leaf setAdditionalSafeAreaInsets:leafInsets];
+        NSEdgeInsets total = {111, 222, 333, 444};
+        expect(sameInsets([leaf safeAreaInsets], total), [NSString stringWithFormat:@"a sub-subview adds its insets to those of all its ancestors, got %@", describe([leaf safeAreaInsets])]);
+
         // top is the maximum y in an unflipped view, the minimum y in a flipped one
         NSRect rect = [kid safeAreaRect];
         expect(NSEqualRects(rect, NSMakeRect(22, 33, 200 - 22 - 44, 200 - 11 - 33)), [NSString stringWithFormat:@"the safe area rectangle of an unflipped view is the bounds minus the insets, got %@", NSStringFromRect(rect)]);
