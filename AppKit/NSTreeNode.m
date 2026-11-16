@@ -54,6 +54,59 @@
     return _childNodes ? (NSArray *) _childNodes : [NSArray array];
 }
 
+// Documented: nodes inserted into mutableChildNodes get the receiver as parent, removed nodes get nil, and the array is
+// key-value observable. The array is the KVC proxy for "childNodes", driven by the indexed accessors below.
+- (NSMutableArray *) mutableChildNodes {
+    return [self mutableArrayValueForKey: @"childNodes"];
+}
+
+- (NSUInteger) countOfChildNodes {
+    return [[self childNodes] count];
+}
+
+- (id) objectInChildNodesAtIndex: (NSUInteger) index {
+    return [[self childNodes] objectAtIndex: index];
+}
+
+- (void) insertObject: (NSTreeNode *) node inChildNodesAtIndex: (NSUInteger) index {
+    if (![node isKindOfClass: [NSTreeNode class]])
+        [NSException raise: NSInvalidArgumentException
+                    format: @"%@: only NSTreeNode objects can be child nodes, got %@", [self class], [node class]];
+    // GUESS (not in the public documentation): a node cannot become a child of itself or of one of its descendants.
+    for (NSTreeNode *ancestor = self; ancestor != nil; ancestor = ancestor->_parentNode)
+        if (ancestor == node)
+            [NSException raise: NSInvalidArgumentException
+                        format: @"%@: a node cannot be a child of itself or of its descendants", [self class]];
+
+    // Asking for childNodes first lets a subclass that loads its children lazily (_NSTreeControllerNode) do it now;
+    // loading after the insert would overwrite the array and lose the new node.
+    [self childNodes];
+    [[node retain] autorelease];
+    // GUESS: a node that has another parent is moved, so it is never a child of two nodes. A node that is already a
+    // child of the receiver is left where it is: array reorders (exchange, replace with a sibling) reach here as a
+    // remove and an insert, in either order, and must work.
+    NSTreeNode *oldParent = node->_parentNode;
+    if (oldParent != nil && oldParent != self) {
+        NSUInteger oldIndex = [[oldParent childNodes] indexOfObjectIdenticalTo: node];
+        if (oldIndex != NSNotFound)
+            [[oldParent mutableChildNodes] removeObjectAtIndex: oldIndex];
+    }
+    if (_childNodes == nil)
+        _childNodes = [[NSMutableArray alloc] init];
+    [_childNodes insertObject: node atIndex: index];
+    node->_parentNode = self;
+}
+
+- (void) removeObjectFromChildNodesAtIndex: (NSUInteger) index {
+    [self childNodes];   // lazy load, see insertObject:inChildNodesAtIndex:
+    NSTreeNode *node = [_childNodes objectAtIndex: index];
+    [[node retain] autorelease];
+    [_childNodes removeObjectAtIndex: index];
+    // a reorder inserts before it removes, so the node may still be in the array
+    if ([_childNodes indexOfObjectIdenticalTo: node] == NSNotFound)
+        node->_parentNode = nil;
+}
+
 - (BOOL) isLeaf {
     return [[self childNodes] count] == 0;
 }
