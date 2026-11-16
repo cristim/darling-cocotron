@@ -96,6 +96,7 @@ set(AppKit_sources
 	NSCustomImageRep.m
 	NSClipView.m
 	NSApplication.m
+	NSApplicationTestProbes.m
 	NSResponder.m
 	NSColorList.m
 	NSImageRep.m
