@@ -45,7 +45,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // YES for the controllers whose content is an array of objects (NSArrayController, NSTreeController).
 - (BOOL) _holdsMultipleObjects;
 - (void) _setFetchedObjects: (NSArray *) objects merge: (BOOL) merge;
-- (void) _performFetch;
+- (void) _performFetch: (NSFetchRequest *) request;
 @end
 
 @implementation NSObjectController
@@ -94,11 +94,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _editable = [coder decodeBoolForKey: @"NSEditable"];
         _automaticallyPreparesContent =
                 [coder decodeBoolForKey: @"NSAutomaticallyPreparesContent"];
-        // GUESS: nothing public documents the archive keys of an object controller. These two are the keys that
-        // _NSManagedProxy (the entity mode proxy of this tree) reads, and a missing key decodes to nil.
-        _entityName = [[coder decodeObjectForKey: @"NSEntityName"] copy];
-        _fetchPredicate = [[coder decodeObjectForKey: @"NSFetchPredicate"] copy];
-
         _observedKeys = [[NSCountedSet alloc] init];
         _selection =
                 [[NSControllerSelectionProxy alloc] initWithController: self];
@@ -109,8 +104,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) prepareContent {
 }
 
-// Documented: with automaticallyPreparesContent and a managed object context the initial content is fetched
-// from the context with the fetch predicate; without a context prepareContent creates it.
+// Documented (automaticallyPreparesContent): with a managed object context the initial content is fetched from the context
+// with the current fetch predicate; without one prepareContent creates it. GUESS (inference, needs maintainer approval): a
+// failed initial fetch raises, which the nib loader reports as an exception in awakeFromNib.
 - (void) awakeFromNib {
     if (![self automaticallyPreparesContent])
         return;
@@ -292,10 +288,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return request;
 }
 
-// GUESS: nothing public documents the single-object case. A controller whose content is an array (array and tree
-// controllers) takes the fetched objects as its content; one with a single content object takes the one object, and
-// more than one object raises. merge: adds the objects the content does not hold yet, and is ignored by a single
-// content object controller (a fetched object replaces its content).
+// Documented (fetch(with:merge:)): merge:YES merges the existing content with the fetch result, merge:NO replaces the whole
+// content, and a nil request is the default fetch request. GUESS (not in the public documentation, inference only, needs
+// maintainer approval): the content shape and the merge rule. A controller whose content is an array (array and tree
+// controllers) takes the fetched objects as its content; a merge keeps the existing content (an array, an NSSet or a single
+// object) and adds the fetched objects it does not hold yet. A controller with one content object takes the one fetched
+// object (merge does not apply) and raises for more than one.
 - (BOOL) _holdsMultipleObjects {
     return NO;
 }
@@ -303,11 +301,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _setFetchedObjects: (NSArray *) objects merge: (BOOL) merge {
     if ([self _holdsMultipleObjects]) {
         NSMutableArray *content = [NSMutableArray array];
-        if (merge && [_content isKindOfClass: [NSArray class]])
-            [content addObjectsFromArray: _content];
-        for (id object in objects)
-            if (![content containsObject: object])
-                [content addObject: object];
+        if (merge && _content != nil) {
+            if ([_content isKindOfClass: [NSArray class]])
+                [content addObjectsFromArray: _content];
+            else if ([_content isKindOfClass: [NSSet class]])
+                [content addObjectsFromArray: [_content allObjects]];
+            else
+                [content addObject: _content];
+            NSMutableSet *held = [NSMutableSet setWithArray: content];
+            for (id object in objects)
+                if (![held containsObject: object]) {
+                    [held addObject: object];
+                    [content addObject: object];
+                }
+        } else {
+            [content addObjectsFromArray: objects];
+        }
         [self setContent: content];
         return;
     }
@@ -319,7 +328,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 // Documented: "performs a number of actions that you cannot reproduce"; the ones here are the request, the
-// execution on the context and the content update. GUESS: a nil request is the default fetch request.
+// execution on the context and the content update.
 - (BOOL) fetchWithRequest: (NSFetchRequest *) request
                     merge: (BOOL) merge
                     error: (NSError **) error
@@ -336,16 +345,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return YES;
 }
 
-// Documented: the fetch happens in the next iteration of the run loop. GUESS: a failed fetch raises there
-// (the documentation says the error is presented as a sheet), and a missing context or entity name raises at once.
+// Documented: the fetch happens in the next iteration of the run loop, and its error is presented as a sheet. GUESS (inference,
+// needs maintainer approval): fetch: replaces the content (merge:NO), and a missing context or entity name raises at once.
+// NOT implemented: presenting the error. A failed fetch raises from the run loop timer instead, so nothing is shown to the
+// user: a Cocotron application run loop logs the exception, an NSRunLoop alone passes it to its caller.
 - (void) fetch: (id) sender {
-    (void) [self defaultFetchRequest];
-    [self performSelector: @selector(_performFetch) withObject: nil afterDelay: 0.0];
+    NSFetchRequest *request = [self defaultFetchRequest];
+    [self performSelector: @selector(_performFetch:) withObject: request afterDelay: 0.0];
 }
 
-- (void) _performFetch {
+- (void) _performFetch: (NSFetchRequest *) request {
     NSError *error = nil;
-    if (![self fetchWithRequest: nil merge: NO error: &error])
+    if (![self fetchWithRequest: request merge: NO error: &error])
         [NSException raise: NSInternalInconsistencyException
                     format: @"%@: fetch: failed: %@", [self class], error];
 }
