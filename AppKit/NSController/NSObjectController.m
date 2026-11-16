@@ -292,9 +292,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // content, and a nil request is the default fetch request. GUESS (not in the public documentation, inference only, needs
 // maintainer approval): the content shape and the merge rule. A controller whose content is an array (array and tree
 // controllers) takes the fetched objects as its content; a merge keeps the existing content (an array, an NSSet or a single
-// object) and adds the fetched objects it does not hold yet. An NSSet can only be held by an NSTreeController: NSArrayController's
-// setContent: (existing behaviour) wraps any non-array into a one-element array, so there the set is one element. A controller with one content object takes the one fetched
-// object (merge does not apply) and raises for more than one.
+// object) and adds the fetched objects it does not hold yet. An NSSet can only be held by an NSTreeController:
+// NSArrayController's setContent: (existing behaviour) wraps any non-array into a one-element array, so there the set is one
+// element. A controller with one content object takes the one fetched object (merge does not apply) and raises for more than
+// one.
 - (BOOL) _holdsMultipleObjects {
     return NO;
 }
@@ -350,17 +351,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // needs maintainer approval): fetch: replaces the content (merge:NO), and a missing context or entity name raises at once.
 // NOT implemented: presenting the error (this tree has presentError: only on NSDocument). A failed fetch is logged with the
 // controller and the NSError and the content is left as it was; it does not raise, because an exception out of the run loop
-// timer callout would leave the one-shot timer armed and marked firing, so it would never be invalidated. The request is built
-// at the call: a context or entity name changed before the turn still runs the old request.
+// timer callout would leave the one-shot timer scheduled and marked firing, so it would never be invalidated. Any exception
+// the deferred fetch raises (the context cleared before the turn, several objects for a single content object controller) is
+// logged by name and reason for the same reason. The request is built at the call: a context or entity name changed before the
+// turn still runs the old request.
 - (void) fetch: (id) sender {
     NSFetchRequest *request = [self defaultFetchRequest];
     [self performSelector: @selector(_performFetch:) withObject: request afterDelay: 0.0];
 }
 
 - (void) _performFetch: (NSFetchRequest *) request {
-    NSError *error = nil;
-    if (![self fetchWithRequest: request merge: NO error: &error])
-        NSLog(@"%@: fetch: failed, the error is not presented and the content is left as it was: %@", [self class], error);
+    @try {
+        NSError *error = nil;
+        if (![self fetchWithRequest: request merge: NO error: &error])
+            NSLog(@"%@: fetch: failed, the error is not presented and the content is left as it was: %@", [self class], error);
+    } @catch (NSException *exception) {
+        NSLog(@"%@: fetch: raised %@, the content is left as it was: %@", [self class], [exception name], [exception reason]);
+    }
 }
 
 - (id) _observedKeys {

@@ -294,6 +294,39 @@ int main(void)
         expect(!turnRaised, @"a failing fetch: does not raise out of the run loop turn");
         expect([[replacing content] count] == 3, @"a failing fetch: leaves the content");
         expect(flaky.fetches > 0 && !flaky.failNextFetch, @"a failing fetch: reached the context");
+
+        // Any exception of the deferred fetch stays inside the turn: the context cleared between fetch: and the turn, and
+        // several objects for a single content object controller.
+        NSTreeController *cleared = [[NSTreeController alloc] init];
+        [cleared setManagedObjectContext:context];
+        [cleared setEntityName:@"Folder"];
+        [cleared fetch:nil];
+        [cleared setManagedObjectContext:nil];
+        BOOL clearedRaised = NO;
+        @try
+        {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        }
+        @catch (NSException *exception)
+        {
+            clearedRaised = YES;
+        }
+        expect(!clearedRaised, @"fetch: with the context cleared before the turn does not raise out of the run loop turn");
+        NSObjectController *crowded = [[NSObjectController alloc] initWithContent:nil];
+        [crowded setManagedObjectContext:context];
+        [crowded setEntityName:@"Folder"];
+        [crowded fetch:nil];
+        BOOL crowdedRaised = NO;
+        @try
+        {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        }
+        @catch (NSException *exception)
+        {
+            crowdedRaised = YES;
+        }
+        expect(!crowdedRaised, @"fetch: for a single content object controller with several objects does not raise out of the run loop turn");
+        expect([crowded content] == nil, @"fetch: for a single content object controller with several objects leaves the content");
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 
         // awakeFromNib: with automaticallyPreparesContent and a context the content is fetched; without a context
