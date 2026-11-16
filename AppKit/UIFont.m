@@ -150,26 +150,47 @@ static UIFont *wrap(NSFont *font) {
     return names;
 }
 
-// One process-wide setting, not thread-local: UIKit may set it on a different thread than the one that reads it.
-// GUESS: the name says the setter stores the size labelFontSize answers; no other behaviour is observed.
-static CGFloat labelFontSizeValue;
-static BOOL labelFontSizeIsSet;
+// One process-wide setting per size property, not thread-local: UIKit may store a size on a different thread than the
+// one that reads it. GUESS: the private setter's name says it stores the size its property answers; no other
+// behaviour is observed.
+typedef struct {
+    CGFloat value;
+    BOOL isSet;
+} StoredSize;
 
-+ (CGFloat) labelFontSize {
+static StoredSize labelSize, buttonSize;
+
+static CGFloat readStoredSize(StoredSize *size, NSString *property) {
     @synchronized([UIFont class]) {
-        if (!labelFontSizeIsSet) {
+        if (!size->isSet) {
             [NSException raise: NSInternalInconsistencyException
-                        format: @"+[UIFont labelFontSize] was read before +[UIFont _setLabelFontSize:] stored a size"];
+                        format: @"+[UIFont %@] was read before UIKit stored a size with its private setter", property];
         }
-        return labelFontSizeValue;
+        return size->value;
     }
 }
 
-+ (void) _setLabelFontSize: (CGFloat) size {
+static void storeSize(StoredSize *size, CGFloat value) {
     @synchronized([UIFont class]) {
-        labelFontSizeValue = size;
-        labelFontSizeIsSet = YES;
+        size->value = value;
+        size->isSet = YES;
     }
+}
+
++ (CGFloat) labelFontSize {
+    return readStoredSize(&labelSize, @"labelFontSize");
+}
+
++ (void) _setLabelFontSize: (CGFloat) size {
+    storeSize(&labelSize, size);
+}
+
++ (CGFloat) buttonFontSize {
+    return readStoredSize(&buttonSize, @"buttonFontSize");
+}
+
++ (void) _setButtonFontSize: (CGFloat) size {
+    storeSize(&buttonSize, size);
 }
 
 // GUESS: UIKit does not document the formula; AppKit's default line height (ascent + descent + leading) is used.
