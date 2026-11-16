@@ -103,6 +103,8 @@ set(CoreGraphics_sources
 	CGPDFDocument.m
 	CGPDFPage.m
 	CGPDFString.m
+	CGPSConverter.m
+	CGStyle.m
 	CGShading.m
 	CGWindow.m
 	CGWindowLevel.m

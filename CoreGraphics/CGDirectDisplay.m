@@ -26,6 +26,7 @@
 #import <IOKit/graphics/IOGraphicsLib.h>
 #import <IOKit/graphics/IOGraphicsTypes.h>
 #include <dlfcn.h>
+#include <stdio.h>
 #import <CoreFoundation/CFUUID.h>
 
 
@@ -766,6 +767,44 @@ boolean_t CGDisplayIsActive(CGDirectDisplayID display) {
         }
     }
     return (display == CGMainDisplayID());
+}
+
+// CGDisplayIsOnline follows the public documentation (a connected display: here, one CGGetOnlineDisplayList lists).
+boolean_t CGDisplayIsOnline(CGDirectDisplayID display) {
+    if (display == kCGNullDirectDisplay)
+        return 0;
+    uint32_t count = 0;
+    if (CGGetOnlineDisplayList(0, NULL, &count) != kCGErrorSuccess || count == 0)
+        return 0;
+    CGDirectDisplayID *displays = malloc(count * sizeof(CGDirectDisplayID));
+    if (displays == NULL)
+        return 0;
+    boolean_t online = 0;
+    uint32_t listed = count;
+    if (CGGetOnlineDisplayList(count, displays, &listed) == kCGErrorSuccess) {
+        for (uint32_t i = 0; i < listed && i < count; i++) {
+            if (displays[i] == display)
+                online = 1;
+        }
+    }
+    free(displays);
+    return online;
+}
+
+// Darling has no Metal. The result is documented as nullable, so NULL is a legitimate answer.
+void *CGDirectDisplayCopyCurrentMetalDevice(CGDirectDisplayID display) {
+    return NULL;
+}
+
+// GUESS (not in the public documentation): there is no screen capture here, so access is not granted. An app that
+// believes it has access would capture blank or stale images; false sends it to its permission-denied path. The
+// first call says so on stderr.
+bool CGRequestScreenCaptureAccess(void) {
+    static int reported;
+    if (!__atomic_exchange_n(&reported, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "CoreGraphics: CGRequestScreenCaptureAccess: screen capture is not available, access is "
+                        "not granted (GUESS: not in the public documentation)\n");
+    return false;
 }
 
 // The X11 and Wayland backends report no display power state, and a display
