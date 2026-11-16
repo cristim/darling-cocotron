@@ -45,6 +45,16 @@ enum {
 + (NSArray<NSString *> *) familyNames;
 + (NSArray<NSString *> *) fontNamesForFamilyName: (NSString *) familyName;
 
+// The standard label font size, in points (public UIKit API). It answers the size UIKit stored with
+// +_setLabelFontSize: and raises NSInternalInconsistencyException while none was stored (GUESS: the documentation
+// gives no default value for any platform; nothing here invents one).
++ (CGFloat) labelFontSize;
+
+// UIKit private (underscore selector, not in the public documentation): UIKitCore sends it while an application
+// starts. GUESS from the name alone that it sets the size +labelFontSize answers; the argument's range and the
+// effect on existing fonts are unobserved, so any value is stored as given and no font is resized.
++ (void) _setLabelFontSize: (CGFloat) size;
+
 @property(readonly) NSString *familyName;
 @property(readonly) NSString *fontName;
 @property(readonly) CGFloat pointSize;

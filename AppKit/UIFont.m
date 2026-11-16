@@ -150,6 +150,28 @@ static UIFont *wrap(NSFont *font) {
     return names;
 }
 
+// One process-wide setting, not thread-local: UIKit may set it on a different thread than the one that reads it.
+// GUESS: the name says the setter stores the size labelFontSize answers; no other behaviour is observed.
+static CGFloat labelFontSizeValue;
+static BOOL labelFontSizeIsSet;
+
++ (CGFloat) labelFontSize {
+    @synchronized([UIFont class]) {
+        if (!labelFontSizeIsSet) {
+            [NSException raise: NSInternalInconsistencyException
+                        format: @"+[UIFont labelFontSize] was read before +[UIFont _setLabelFontSize:] stored a size"];
+        }
+        return labelFontSizeValue;
+    }
+}
+
++ (void) _setLabelFontSize: (CGFloat) size {
+    @synchronized([UIFont class]) {
+        labelFontSizeValue = size;
+        labelFontSizeIsSet = YES;
+    }
+}
+
 // GUESS: UIKit does not document the formula; AppKit's default line height (ascent + descent + leading) is used.
 - (CGFloat) lineHeight {
     return [_font defaultLineHeightForFont];
