@@ -28,6 +28,18 @@ static BOOL raises(void (^block)(void))
     return NO;
 }
 
+@interface CountingRequestTreeController : NSTreeController
+@property (nonatomic) int requests;
+@end
+
+@implementation CountingRequestTreeController
+- (NSFetchRequest *)defaultFetchRequest
+{
+    self.requests++;
+    return [super defaultFetchRequest];
+}
+@end
+
 @interface CountingTreeController : NSTreeController
 @property (nonatomic) int prepareCalls;
 @end
@@ -160,7 +172,7 @@ int main(void)
         [bare setEntityName:@"NoSuchEntity"];
         expect(raises(^{ (void)[bare defaultFetchRequest]; }), @"an entity the model does not have: the default request raises");
 
-        // fetchWithRequest:merge:error: on a tree controller: the content is the array of fetched objects.
+        // GUESS (inference tier): fetchWithRequest:merge:error: on a tree controller: the content is the array of fetched objects.
         NSError *error = nil;
         expect(fetched(tree, nil, NO), @"fetch with the default request");
         expect([[tree content] isKindOfClass:[NSArray class]], @"a tree controller's content is an array");
@@ -201,6 +213,13 @@ int main(void)
         expect([[rootContent content] isKindOfClass:[NSArray class]], @"merge into a single root gives an array");
         expect([names([rootContent content]) isEqualToArray:(@[ @"Gamma", @"Zeta" ])], @"merge:YES keeps a single root object");
 
+        // merge:YES into a controller with no content just takes the fetched objects.
+        NSTreeController *empty = [[NSTreeController alloc] init];
+        [empty setManagedObjectContext:context];
+        [empty setEntityName:@"Folder"];
+        expect(fetched(empty, onlyGamma, YES), @"merge into no content");
+        expect([names([empty content]) isEqualToArray:(@[ @"Gamma" ])], @"merge:YES into no content gives the fetched objects");
+
         // The same for an array controller.
         NSArrayController *array = [[NSArrayController alloc] init];
         [array setManagedObjectContext:context];
@@ -221,7 +240,7 @@ int main(void)
         expect([[error domain] isEqualToString:@"FakeContext"] && [error code] == 7, @"the context's error is handed back");
         expect([[tree content] count] == before, @"a failing fetch leaves the content");
 
-        // A controller with one content object takes the one fetched object and refuses several.
+        // GUESS (inference tier): a controller with one content object takes the one fetched object and refuses several.
         NSObjectController *single = [[NSObjectController alloc] initWithContent:nil];
         [single setManagedObjectContext:context];
         [single setEntityName:@"Folder"];
@@ -241,7 +260,16 @@ int main(void)
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
         expect([names([deferred content]) isEqualToArray:allFolders], @"fetch: fetches in the next run loop iteration");
         expect(raises(^{ [noContext fetch:nil]; }), @"no context: fetch: raises");
-        // fetch: replaces the content (merge:NO) and a failing fetch raises from the run loop turn.
+        // fetch: asks for the default fetch request once (the documented customization point is a subclass override).
+        CountingRequestTreeController *counting = [[CountingRequestTreeController alloc] init];
+        [counting setManagedObjectContext:context];
+        [counting setEntityName:@"Folder"];
+        [counting fetch:nil];
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        expect(counting.requests == 1, @"fetch: builds the default fetch request once");
+        expect([[counting content] count] == 3, @"fetch: with the counted request fetched");
+
+        // fetch: replaces the content (merge:NO) and a failing fetch is reported without raising.
         NSTreeController *replacing = [[NSTreeController alloc] init];
         [replacing setManagedObjectContext:context];
         [replacing setEntityName:@"Folder"];
@@ -261,8 +289,11 @@ int main(void)
         {
             turnRaised = YES;
         }
-        expect(turnRaised, @"a failing fetch: raises when the run loop turns");
+        // GUESS (the documentation presents the error as a sheet): a failing fetch: is logged and does not raise out of the run
+        // loop timer callout, which would leave the timer armed and marked firing.
+        expect(!turnRaised, @"a failing fetch: does not raise out of the run loop turn");
         expect([[replacing content] count] == 3, @"a failing fetch: leaves the content");
+        expect(flaky.fetches > 0 && !flaky.failNextFetch, @"a failing fetch: reached the context");
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 
         // awakeFromNib: with automaticallyPreparesContent and a context the content is fetched; without a context
