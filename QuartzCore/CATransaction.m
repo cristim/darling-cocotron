@@ -147,6 +147,24 @@ static id implicitTransactionDidBeginHandler;
 }
 
 // Private, sent to the class by Mac Catalyst frameworks and not documented. The
+// name asks for a block to run at a commit phase. The caller asserts on the result
+// of this call ("failed to register commit handler for phase = 2 (current is N)"),
+// so it answers a BOOL. Neither the phase values nor the block's signature are
+// known, and Cocotron does not run commit phases, so the handler is not kept and
+// never runs: a caller that depends on it sees no effect.
++ (BOOL) addCommitHandler: (id) handler forPhase: (NSInteger) phase {
+    return YES;
+}
+
+// Private, sent to the class by Mac Catalyst frameworks and not documented. The
+// name asks which commit phase is running. Cocotron commits transactions without
+// phases, so none is running and the answer is 0 (GUESS: 0 means no phase; the
+// private numbering is unknown).
++ (NSInteger) currentPhase {
+    return 0;
+}
+
+// Private, sent to the class by Mac Catalyst frameworks and not documented. The
 // name asks to stop a run loop observer from committing transactions (GUESS: the
 // argument is a BOOL, YES disables). Nothing in Cocotron has run loop observer
 // commits (an implicit transaction is committed from a run loop perform), so the
