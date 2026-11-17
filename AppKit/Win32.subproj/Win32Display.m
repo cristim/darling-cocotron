@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import "../CocotronThreadShared.h"
 #import "O2Context_gdi+AppKit.h"
 #import <AppKit/Win32Cursor.h>
 #import <AppKit/Win32DeviceContextWindow.h>
@@ -265,7 +266,7 @@ static BOOL CALLBACK monitorEnumerator(HMONITOR hMonitor, HDC hdcMonitor,
 }
 
 - (NSDraggingManager *) draggingManager {
-    return NSThreadSharedInstance(@"Win32DraggingManager");
+    return CocotronThreadSharedObject(@"Win32DraggingManager", YES);
 }
 
 - (CGWindow *) windowWithFrame: (NSRect) frame

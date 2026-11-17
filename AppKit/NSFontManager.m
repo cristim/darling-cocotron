@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "CocotronThreadShared.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSFont.h>
@@ -40,7 +41,7 @@ static Class _fontPanelFactory;
     if (_fontManagerFactory != Nil)
         name = NSStringFromClass(_fontManagerFactory);
 
-    return NSThreadSharedInstance(name);
+    return CocotronThreadSharedObject(name, YES);
 }
 
 + (void) setFontManagerFactory: (Class) value {

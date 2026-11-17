@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 // Original - Christopher Lloyd <cjwl@objc.net>
+#import "CocotronThreadShared.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSDisplay.h>
 #import <AppKit/NSPageLayout.h>
@@ -28,7 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @implementation NSPageLayout
 
 + (NSPageLayout *) pageLayout {
-    return NSThreadSharedInstance(@"NSPageLayout");
+    return CocotronThreadSharedObject(@"NSPageLayout", YES);
 }
 
 - (int) runModalWithPrintInfo: (NSPrintInfo *) printInfo {

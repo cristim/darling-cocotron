@@ -18,6 +18,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "CocotronThreadShared.h"
 #import <AppKit/NSGraphicsContextFunctions.h>
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSStringDrawer.h>
@@ -66,7 +67,7 @@ const CGFloat NSStringDrawerLargeDimension = 1000000.;
 @implementation NSStringDrawer
 
 + (NSStringDrawer *) sharedStringDrawer {
-    return NSThreadSharedInstance(@"NSStringDrawer");
+    return CocotronThreadSharedObject(@"NSStringDrawer", YES);
 }
 
 - (NSStringDrawer *) init {

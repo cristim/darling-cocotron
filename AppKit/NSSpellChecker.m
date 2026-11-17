@@ -27,7 +27,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSNumber.h>
 #import <Foundation/NSOrthography.h>
-#import <Foundation/NSSpellEngine.h>
+#import "NSSpellEngine.h"
 #import <Foundation/NSUserDefaults.h>
 
 NSString *const NSSpellCheckerDidChangeAutomaticTextReplacementNotification =

@@ -53,6 +53,7 @@ set(UIFoundation_sources
 	NSMutableParagraphStyle.m
 	NSParagraphStyle.m
 	NSRangeArray.m
+	NSRangeEntries.m
 	NSShadow.m
 	NSTextAttachment.m
 	NSTextAttachmentViewProvider.m
