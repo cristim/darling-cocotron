@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import "../CocotronThreadShared.h"
 #import <AppKit/NSGraphicsContext.h>
 #import <AppKit/NSOpenGLContext.h>
 #import <AppKit/NSOpenGLPixelFormat.h>
@@ -31,13 +32,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @implementation NSOpenGLContext
 
 static inline NSOpenGLContext *_currentContext() {
-    return (NSOpenGLContext *) NSThreadSharedInstanceDoNotCreate(
-            @"NSOpenGLContext");
+    return (NSOpenGLContext *) CocotronThreadSharedObject(@"NSOpenGLContext", NO);
 }
 
 static void _setCurrentContext(NSOpenGLContext *context) {
-    [NSCurrentThread() setSharedObject: context
-                          forClassName: @"NSOpenGLContext"];
+    CocotronThreadSetSharedObject(@"NSOpenGLContext", context);
 }
 
 static inline void _clearCurrentContext() {

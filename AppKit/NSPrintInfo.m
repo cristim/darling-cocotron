@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "CocotronThreadShared.h"
 #import <AppKit/NSPrintInfo.h>
 #import <AppKit/NSPrinter.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -62,7 +63,7 @@ NSString *const NSPrintSavePath = @"NSPrintSavePath";
 @implementation NSPrintInfo
 
 + (NSPrintInfo *) sharedPrintInfo {
-    return NSThreadSharedInstance(@"NSPrintInfo");
+    return CocotronThreadSharedObject(@"NSPrintInfo", YES);
 }
 
 + (NSPrinter *) defaultPrinter {
@@ -70,11 +71,7 @@ NSString *const NSPrintSavePath = @"NSPrintSavePath";
 }
 
 + (void) setSharedPrintInfo: (NSPrintInfo *) printInfo {
-    NSMutableDictionary *shared = [[NSThread currentThread] sharedDictionary];
-    if (printInfo != nil)
-        [shared setObject: printInfo forKey: @"NSPrintInfo"];
-    else
-        [shared removeObjectForKey: @"NSPrintInfo"];
+    CocotronThreadSetSharedObject(@"NSPrintInfo", printInfo);
 }
 
 - initWithDictionary: (NSDictionary *) dictionary {

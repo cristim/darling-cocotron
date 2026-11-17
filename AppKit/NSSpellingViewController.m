@@ -23,7 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSSpellChecker.h>
 #import <AppKit/NSTableView.h>
 #import <AppKit/NSWindow.h>
-#import <Foundation/NSSpellEngine.h>
+#import "NSSpellEngine.h"
 
 @class NSTableColumn;
 

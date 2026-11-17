@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import "CocotronThreadShared.h"
 #import <AppKit/NSBitmapImageRep-Private.h>
 #import <AppKit/NSCachedImageRep.h>
 #import <AppKit/NSGraphicsContext.h>
@@ -155,7 +156,7 @@ NSString *const NSGraphicsContextPDFFormat = @"NSGraphicsContextPDFFormat";
 }
 
 static NSMutableArray *_contextStack() {
-    NSMutableDictionary *shared = [NSCurrentThread() sharedDictionary];
+    NSMutableDictionary *shared = CocotronThreadSharedDictionary();
     NSMutableArray *stack = [shared objectForKey: @"NSGraphicsContext.stack"];
 
     if (stack == nil) {
@@ -167,7 +168,7 @@ static NSMutableArray *_contextStack() {
 }
 
 static NSGraphicsContext *_currentContext() {
-    NSMutableDictionary *shared = [NSCurrentThread() sharedDictionary];
+    NSMutableDictionary *shared = CocotronThreadSharedDictionary();
     id result = [shared objectForKey: @"NSGraphicsContext"];
 
     if (result == [NSNull null])
@@ -197,7 +198,7 @@ NSMutableArray *NSCurrentFocusStack() {
 }
 
 + (void) setCurrentContext: (NSGraphicsContext *) context {
-    NSMutableDictionary *shared = [NSCurrentThread() sharedDictionary];
+    NSMutableDictionary *shared = CocotronThreadSharedDictionary();
 
     if (context == nil)
         [shared setObject: [NSNull null] forKey: @"NSGraphicsContext"];

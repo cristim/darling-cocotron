@@ -23,7 +23,6 @@
 #import <Foundation/NSAutoreleasePool.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSPathUtilities.h>
-#import <Foundation/NSPlatform.h>
 #import <Foundation/NSString.h>
 #import <dispatch/dispatch.h>
 
@@ -108,7 +107,7 @@ static NSMutableArray<NSString *> *_nibPaths(void) {
         name = [name stringByDeletingPathExtension];
         NSBundle *bundle = self;
         NSString *platformName = [name
-                stringByAppendingFormat: @"-%@", NSPlatformResourceNameSuffix];
+                stringByAppendingFormat: @"-%@", @"darwin"];
 
         path = [bundle pathForResource: platformName ofType: @"nib"];
         if (path == nil)

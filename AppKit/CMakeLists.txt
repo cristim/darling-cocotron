@@ -116,6 +116,7 @@ set(AppKit_sources
 	NSAffineTransform.m
 	NSMeasurementUnit.m
 	NSSpellChecker.m
+	NSSpellEngine.m
 	NSTokenAttachmentCell.m
 	NSStatusBar.m
 	NSSecureTextField.m

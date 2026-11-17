@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "CocotronThreadShared.h"
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSWorkspace.h>
 #import <AppKit/NSRunningApplication.h>
@@ -74,7 +75,7 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
 @implementation NSWorkspace
 
 + (NSWorkspace *) sharedWorkspace {
-    return NSThreadSharedInstance(@"NSWorkspace");
+    return CocotronThreadSharedObject(@"NSWorkspace", YES);
 }
 
 - init {

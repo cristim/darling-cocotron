@@ -1,8 +1,10 @@
 #import "CATransactionGroup.h"
 #import "CATransactionInternal.h"
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
 #import <Foundation/NSNumber.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSThread.h>
 #import <QuartzCore/CALayerContext.h>
 #import <QuartzCore/CATransaction.h>
 
@@ -17,7 +19,12 @@ NSString *const kCATransactionCompletionBlock =
 @implementation CATransaction
 
 static NSMutableArray *transactionStack() {
-    NSMutableDictionary *shared = [NSCurrentThread() sharedDictionary];
+    NSMutableDictionary *td = [[NSThread currentThread] threadDictionary];
+    NSMutableDictionary *shared = [td objectForKey: @"__cocotron_sharedDictionary"];
+    if (shared == nil) {
+        shared = [NSMutableDictionary dictionary];
+        [td setObject: shared forKey: @"__cocotron_sharedDictionary"];
+    }
     id stack = [shared objectForKey: @"CATransactionStack"];
 
     if (stack == nil) {
