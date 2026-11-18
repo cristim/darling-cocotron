@@ -3444,22 +3444,11 @@ static CGFloat backingScaleFactor(NSView *view) {
     return [self superview];
 }
 
-// Cocotron's layout pass does not own a native constraint solver. Native
-// activation code queries this even for already-recorded constraints.
-- (id) nsli_layoutEngine {
-    return nil;
+// What the constraint solver reads as the view's intrinsic size. It is the public size unless a view
+// class has a size that is known to the layout only (NSTextField: wrapped text height).
+- (NSSize) _intrinsicContentSizeForLayout {
+    return [self intrinsicContentSize];
 }
-
-// Native constraint activation asks every constraint item whether it may take
-// part in a constraint. A view always may; without this answer the native code
-// rejects the constraint with "Constraint items must each be a view or layout
-// guide" (Automator's AMWorkflowView raises it from -awakeFromNib).
-- (BOOL) nsli_isLegalConstraintItem {
-    return YES;
-}
-
-
-
 
 - (NSUserInterfaceLayoutDirection) userInterfaceLayoutDirection {
     return _hasUserInterfaceLayoutDirection
