@@ -608,6 +608,7 @@ add_framework(AppKit
 		jpeg png tiff
 		CoreServices
 		UniformTypeIdentifiers
+		compression
 )
 
 # The text classes (NSFont, NSTextStorage, NSLayoutManager and the rest) live in UIFoundation, as on macOS; AppKit

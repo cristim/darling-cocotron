@@ -27,6 +27,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSImage.h>
 #import <AppKit/NSAppearance.h>
 #import "NSImageDrawingCache.h"
+#import "NSAssetCatalog.h"
 #import <AppKit/NSImageRep.h>
 #import <AppKit/NSPDFImageRep.h>
 #import <AppKit/NSPasteboard.h>
@@ -417,6 +418,16 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
                 if (image) {
                     break;
                 }
+            }
+        }
+    }
+    // Then the image sets of the bundles' asset catalogs.
+    if (image == nil) {
+        for (NSBundle *bundle in [self _checkBundles]) {
+            image = [[NSAssetCatalog catalogForBundle: bundle] imageNamed: name];
+            if (image != nil) {
+                [image setName: name];
+                break;
             }
         }
     }
@@ -2102,10 +2113,11 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
     return [NSURL fileURLWithPath: path];
 }
 
+// An image file of the bundle, else an image set of its asset catalog.
 - (NSImage *) imageForResource: (NSString *) name {
     NSString *path = [self pathForImageResource: name];
     if (path == nil)
-        return nil;
+        return [[NSAssetCatalog catalogForBundle: self] imageNamed: name];
     return [[[NSImage alloc] initWithContentsOfFile: path] autorelease];
 }
 
