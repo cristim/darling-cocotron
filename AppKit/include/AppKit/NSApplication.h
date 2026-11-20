@@ -117,6 +117,14 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
     NSApplicationPresentationDisableCursorLocationAssistance = 1 << 12,
 };
 
+// Values from Apple's public documentation (deprecated there, still imported by apps).
+typedef NS_OPTIONS(NSUInteger, NSRemoteNotificationType) {
+    NSRemoteNotificationTypeNone = 0,
+    NSRemoteNotificationTypeBadge = 1 << 0,
+    NSRemoteNotificationTypeSound = 1 << 1,
+    NSRemoteNotificationTypeAlert = 1 << 2,
+};
+
 typedef NS_OPTIONS(NSInteger, NSWindowListOptions) {
     NSWindowListOrderedFrontToBack = (1 << 0),
 };
@@ -274,6 +282,12 @@ typedef NS_OPTIONS(NSInteger, NSWindowListOptions) {
 - (void) runPageLayout: sender;
 - (void) orderFrontColorPanel: sender;
 - (void) orderFrontCharacterPalette: sender;
+
+- (void) registerForRemoteNotifications;
+- (void) unregisterForRemoteNotifications;
+- (BOOL) isRegisteredForRemoteNotifications;
+- (void) registerForRemoteNotificationTypes: (NSRemoteNotificationType) types;
+- (NSRemoteNotificationType) enabledRemoteNotificationTypes;
 
 - (void) hide: sender;
 - (void) hideOtherApplications: sender;
