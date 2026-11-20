@@ -2276,6 +2276,25 @@ static _Atomic long relaunchOnLoginDisableCount;
     _presentationOptions = options;
 }
 
+// Darling has no push service: a registration is accepted and never completes,
+// so the application is never registered and no notification type is enabled.
+- (void) registerForRemoteNotifications {
+}
+
+- (void) unregisterForRemoteNotifications {
+}
+
+- (BOOL) isRegisteredForRemoteNotifications {
+    return NO;
+}
+
+- (void) registerForRemoteNotificationTypes: (NSRemoteNotificationType) types {
+}
+
+- (NSRemoteNotificationType) enabledRemoteNotificationTypes {
+    return NSRemoteNotificationTypeNone;
+}
+
 @end
 
 int NSApplicationMain(int argc, const char *argv[]) {
