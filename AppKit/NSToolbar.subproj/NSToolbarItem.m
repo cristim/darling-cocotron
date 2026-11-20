@@ -320,6 +320,12 @@ extern NSSize _NSToolbarIconSizeSmall;
     return _view;
 }
 
+// GUESS, not in the public documentation: a private selector that an app was
+// seen to send an NSToolbarItem subclass; answered as the item's view.
+- (NSView *) _view {
+    return _view;
+}
+
 - (NSSize) minSize {
     return _minSize;
 }
@@ -474,6 +480,26 @@ extern NSSize _NSToolbarIconSizeSmall;
     _tag = tag;
     if ([_view respondsToSelector: @selector(setTag:)])
         [(id) _view setTag: tag];
+}
+
+// Public API since macOS 10.15. GUESS, not in the public documentation: the
+// default is NO and the flag is kept but not yet drawn.
+- (BOOL) isBordered {
+    return _bordered;
+}
+
+- (void) setBordered: (BOOL) bordered {
+    _bordered = bordered;
+}
+
+// GUESS, not in the public documentation: a "hidden" binding on an item sets
+// this. The flag is kept but the toolbar does not yet leave a hidden item out.
+- (BOOL) isHidden {
+    return _hidden;
+}
+
+- (void) setHidden: (BOOL) hidden {
+    _hidden = hidden;
 }
 
 - (void) setEnabled: (BOOL) enabled {

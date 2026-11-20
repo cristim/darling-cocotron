@@ -69,6 +69,8 @@ APPKIT_EXPORT NSToolbarItemIdentifier NSToolbarToggleSidebarItemIdentifier;
     NSInteger _visibilityPriority;
     BOOL _autovalidates;
     BOOL _isEnabled;
+    BOOL _bordered;
+    BOOL _hidden;
 }
 
 - (instancetype) initWithItemIdentifier: (NSToolbarItemIdentifier) identifier;
@@ -94,6 +96,11 @@ APPKIT_EXPORT NSToolbarItemIdentifier NSToolbarToggleSidebarItemIdentifier;
 - (void) setMaxSize: (NSSize) size;
 - (void) setVisibilityPriority: (NSInteger) value;
 - (void) setAutovalidates: (BOOL) value;
+
+- (BOOL) isBordered;
+- (void) setBordered: (BOOL) bordered;
+- (BOOL) isHidden;
+- (void) setHidden: (BOOL) hidden;
 
 - (NSImage *) image;
 - target;

@@ -42,4 +42,29 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _subitems = subitems;
 }
 
+- (NSToolbarItemGroupSelectionMode) selectionMode {
+    return _selectionMode;
+}
+
+- (void) setSelectionMode: (NSToolbarItemGroupSelectionMode) mode {
+    _selectionMode = mode;
+}
+
+- (NSToolbarItemGroupControlRepresentation) controlRepresentation {
+    return _controlRepresentation;
+}
+
+- (void) setControlRepresentation:
+        (NSToolbarItemGroupControlRepresentation) representation {
+    _controlRepresentation = representation;
+}
+
+- (NSInteger) selectedIndex {
+    return _selectedIndex;
+}
+
+- (void) setSelectedIndex: (NSInteger) index {
+    _selectedIndex = index;
+}
+
 @end

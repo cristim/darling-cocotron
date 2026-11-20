@@ -51,6 +51,8 @@
     [copy setLabel: [self label]];
     [copy setPaletteLabel: [self paletteLabel]];
     [copy setToolTip: [self toolTip]];
+    [copy setBordered: [self isBordered]];
+    [copy setHidden: [self isHidden]];
     [[copy searchField] setStringValue: [_searchField stringValue]];
     [[copy searchField] setTarget: [_searchField target]];
     [[copy searchField] setAction: [_searchField action]];
@@ -59,6 +61,17 @@
 
 - (NSSearchField *) searchField {
     return _searchField;
+}
+
+// The new field becomes the item's view, as the nib path above does.
+- (void) setSearchField: (NSSearchField *) searchField {
+    if (searchField == _searchField)
+        return;
+    [searchField retain];
+    [_searchField release];
+    _searchField = searchField;
+    [self setView: _searchField];
+    [[_searchField cell] _setResignsFirstResponderWithCancel: _resignsFirstResponderWithCancel];
 }
 
 - (CGFloat) preferredWidthForSearchField {
