@@ -47,6 +47,7 @@ typedef enum {
     BOOL _heightTracksTextView;
 }
 
+- initWithSize: (NSSize) size;
 - initWithContainerSize: (NSSize) size;
 
 - (NSSize) containerSize;

@@ -50,6 +50,10 @@ typedef NS_ENUM(NSInteger, NSImageResizingMode) {
     NSMutableArray *_representations;
     id _delegate;
     BOOL _isFlipped;
+    BOOL _restoreFlippedOnUnlock;
+    BOOL _flippedBeforeLockFocusFlipped;
+    NSUInteger _lockFocusDepth;
+    NSUInteger _flippedLockFocusDepth;
     BOOL _isTemplate;
     BOOL _scalesWhenResized;
     BOOL _matchesOnMultipleResolution;
@@ -139,6 +143,7 @@ typedef NS_ENUM(NSInteger, NSImageResizingMode) {
                                          factor: (float) factor;
 
 - (void) lockFocus;
+- (void) lockFocusFlipped: (BOOL) flipped;
 - (void) lockFocusOnRepresentation: (NSImageRep *) representation;
 - (void) unlockFocus;
 
