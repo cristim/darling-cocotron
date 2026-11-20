@@ -78,6 +78,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (BOOL) createsSortDescriptor;
 - (BOOL) raisesForNotApplicableKeys;
 - (BOOL) isDisplayPatternBinding;
+- (BOOL) isEnabledBinding;
 - (BOOL) continuouslyUpdatesValue;
 - (id) multipleValuesPlaceholder;
 - (id) noSelectionPlaceholder;

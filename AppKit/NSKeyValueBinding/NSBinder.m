@@ -137,8 +137,22 @@ static void *NSBinderChangeContext;
     return [_binding hasPrefix: @"displayPatternValue"];
 }
 
+// enabled, enabled2...: the model drives the view and nothing the view does to
+// its own state is written back (Cocoa Bindings Reference). Without this a
+// view that changes its own enabled state, such as a toolbar item validating,
+// sets the bound model key, which is often read-only.
+- (BOOL) isEnabledBinding {
+    if ([_binding isEqualToString: @"enabled"])
+        return YES;
+    if (![_binding hasPrefix: @"enabled"])
+        return NO;
+    NSString *suffix = [_binding substringFromIndex: [@"enabled" length]];
+    return [suffix length] > 0 && [suffix rangeOfCharacterFromSet:
+            [[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location == NSNotFound;
+}
+
 - (BOOL) allowsReverseTransformation {
-    if ([self isDisplayPatternBinding])
+    if ([self isDisplayPatternBinding] || [self isEnabledBinding])
         return NO;
 
     NSValueTransformer *transformer = [self valueTransformer];
