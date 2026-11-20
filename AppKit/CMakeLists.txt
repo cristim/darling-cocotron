@@ -411,6 +411,9 @@ set(AppKit_sources
 	NSAccessibility.m
 	NSAppearance.m
 	NSAccessibilityElement.m
+	NSAccessibilityProperties.m
+	NSFontTextStyle.m
+	NSViewBackgroundColor.m
 	NSMenuItemBadge.m
 	NSTintConfiguration.m
 	NSAccessibilityCustomAction.m

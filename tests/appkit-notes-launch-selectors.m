@@ -1,0 +1,65 @@
+/*
+Guest test for the Cocotron AppKit and UIFoundation selectors Notes' main-window
+launch needs. Each missing one raised "unrecognized selector" and ended the launch.
+It uses only the Objective-C runtime, so it builds without Foundation headers.
+
+Deletion probe: remove any one method and its line reports FAIL.
+
+Build (host, against the v6 stage; needs only the runtime headers):
+  clang -target aarch64-apple-darwin20 -nostdinc -isystem <clang-resource>/include \
+	-I<sdk>/usr/include -I<tree>/src/external/objc4/runtime -I<tree>/basic-headers \
+	-fuse-ld=<ld64> -arch arm64 -Wl,-syslibroot,<stage> -lobjc -framework AppKit -framework Foundation
+*/
+#include <objc/runtime.h>
+#include <objc/message.h>
+#include <stdio.h>
+
+static int failures;
+
+static void present(const char *cls, int isClassMethod, const char *sel)
+{
+	Class c = objc_getClass(cls);
+	int ok = c != NULL && (isClassMethod ? class_getClassMethod(c, sel_registerName(sel)) != NULL
+					      : class_getInstanceMethod(c, sel_registerName(sel)) != NULL);
+	printf("%s %c[%s %s]\n", ok ? "PASS" : "FAIL", isClassMethod ? '+' : '-', cls, sel);
+	if (!ok)
+		failures++;
+}
+
+int main(void)
+{
+	present("NSToolbarItem", 0, "setBordered:");
+	present("NSToolbarItem", 0, "isBordered");
+	present("NSToolbarItem", 0, "setHidden:");
+	present("NSToolbarItem", 0, "_view");
+	present("NSToolbarItemGroup", 0, "setSelectionMode:");
+	present("NSToolbarItemGroup", 0, "setControlRepresentation:");
+	present("NSToolbarItemGroup", 0, "setSelectedIndex:");
+	present("NSSearchToolbarItem", 0, "setSearchField:");
+	present("NSSeparatorToolbarItem", 1, "separatorToolbarItemWithIdentifier:trackingSplitView:dividerIndex:");
+	present("NSMenu", 1, "standardImportFromDeviceMenuWithOptions:");
+	present("NSApplication", 0, "registerForRemoteNotificationTypes:");
+	present("NSApplication", 0, "isRegisteredForRemoteNotifications");
+	present("NSOutlineView", 0, "numberOfChildrenOfItem:");
+	present("NSOutlineView", 0, "child:ofItem:");
+	present("NSWindow", 0, "contentLayoutRect");
+	present("NSImage", 0, "lockFocusFlipped:");
+	present("NSTextContainer", 0, "initWithSize:");
+	present("NSFont", 1, "preferredFontForTextStyle:options:");
+	present("NSFont", 1, "preferredFontForTextStyle:addingSymbolicTraits:");
+	present("NSView", 0, "setBackgroundColor:");
+	present("NSView", 0, "setAccessibilityRole:");
+	present("NSCell", 0, "setAccessibilityRole:");
+	present("NSToolbarItem", 0, "isHidden");
+	present("NSToolbarItemGroup", 0, "selectionMode");
+	present("NSToolbarItemGroup", 0, "controlRepresentation");
+	present("NSToolbarItemGroup", 0, "selectedIndex");
+	present("NSApplication", 0, "registerForRemoteNotifications");
+	present("NSApplication", 0, "unregisterForRemoteNotifications");
+	present("NSApplication", 0, "enabledRemoteNotificationTypes");
+	present("NSView", 0, "accessibilityRole");
+	present("NSCell", 0, "accessibilityRole");
+	present("NSView", 0, "backgroundColor");
+	printf("RESULT failures=%d\n", failures);
+	return failures ? 1 : 0;
+}
