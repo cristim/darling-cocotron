@@ -714,6 +714,10 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     NSImage *result = NSCopyObject(self, 0, zone);
 
     result->_name = [_name copy];
+    if (_restoreFlippedOnUnlock)
+        result->_isFlipped = _flippedBeforeLockFocusFlipped;
+    result->_restoreFlippedOnUnlock = NO;
+    result->_lockFocusDepth = 0;
     result->_backgroundColor = [_backgroundColor copy];
     result->_representations = [_representations mutableCopy];
     result->_accessibilityDescription = [_accessibilityDescription copy];
@@ -1164,6 +1168,29 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     [self lockFocusOnRepresentation: nil];
 }
 
+// Draws into the image with the given orientation until the matching
+// -unlockFocus, which puts the image's own flipped state back. The graphics
+// context asks the image for isFlipped while it is locked, so the state has to
+// stay changed for the whole lock, not just while the lock is taken. The state
+// is saved by the outermost flipped lock only and restored when the focus stack
+// is back at its depth, so a nested lock (flipped or not) on the image does not
+// restore it early; an inner flipped lock's orientation stays until then.
+- (void) lockFocusFlipped: (BOOL) flipped {
+    BOOL wasFlipped = _isFlipped;
+    _isFlipped = flipped;
+    @try {
+        [self lockFocusOnRepresentation: nil];
+    } @catch (id exception) {
+        _isFlipped = wasFlipped;
+        @throw;
+    }
+    if (!_restoreFlippedOnUnlock) {
+        _flippedBeforeLockFocusFlipped = wasFlipped;
+        _flippedLockFocusDepth = _lockFocusDepth;
+        _restoreFlippedOnUnlock = YES;
+    }
+}
+
 - (void) lockFocusOnRepresentation: (NSImageRep *) representation {
     NSGraphicsContext *context = nil;
     CGContextRef graphicsPort;
@@ -1226,17 +1253,26 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
         CGAffineTransform flip = {1, 0, 0, -1, 0, [self size].height};
         CGContextConcatCTM(graphicsPort, flip);
     }
+    _lockFocusDepth++;
 }
 
 - (void) unlockFocus {
     // Remove the pushed view
     [[[NSGraphicsContext currentContext] focusStack] removeLastObject];
+    NSUInteger depth = _lockFocusDepth;
+    if (_lockFocusDepth > 0)
+        _lockFocusDepth--;
 
     CGContextRef graphicsPort = NSCurrentGraphicsPort();
 
     CGContextRestoreGState(graphicsPort);
 
     [NSGraphicsContext restoreGraphicsState];
+
+    if (_restoreFlippedOnUnlock && depth == _flippedLockFocusDepth) {
+        _isFlipped = _flippedBeforeLockFocusFlipped;
+        _restoreFlippedOnUnlock = NO;
+    }
 }
 
 - (BOOL) drawRepresentation: (NSImageRep *) representation

@@ -344,6 +344,16 @@ static inline id childOfItemAtIndex(NSOutlineView *self, id item,
     return [_dataSource outlineView: self isItemExpandable: item];
 }
 
+// Public API: the item's child count and children come from the data source
+// (or the bound content), as the internal row building asks for them.
+- (NSInteger) numberOfChildrenOfItem: (id) item {
+    return numberOfChildrenOfItemAndReload(self, item, YES);
+}
+
+- child: (NSInteger) index ofItem: (id) item {
+    return childOfItemAtIndex(self, item, index);
+}
+
 - (NSInteger) levelForItem: (id) item {
     if (!_rowCacheValid) {
         [self loadRootItem];

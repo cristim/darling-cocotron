@@ -56,7 +56,13 @@ static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
     return self;
 }
 
+// initWithSize: is the public designated initializer; initWithContainerSize:
+// is its older name, so -init and the old name reach a subclass's override.
 - initWithContainerSize: (NSSize) size {
+    return [self initWithSize: size];
+}
+
+- initWithSize: (NSSize) size {
     _size = size;
     _textView = nil;
     _layoutManager = nil;

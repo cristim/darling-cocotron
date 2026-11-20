@@ -1857,6 +1857,14 @@ static BOOL _allowsAutomaticWindowTabbing;
     return result;
 }
 
+// The part of the window, in window coordinates, that title bar, toolbar and
+// menu bar leave free. A Cocotron window's content view never extends under
+// them, so that is all of the content view.
+- (NSRect) contentLayoutRect {
+    NSRect content = [self contentRectForFrameRect: [self frame]];
+    return NSMakeRect(0, 0, content.size.width, content.size.height);
+}
+
 - (NSRect) contentRectForFrameRect: (NSRect) frameRect {
     NSRect result = [[NSDisplay currentDisplay] insetRect: frameRect
                            forNativeWindowBorderWithStyle: [self styleMask]];

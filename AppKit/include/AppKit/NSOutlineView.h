@@ -68,6 +68,8 @@ APPKIT_EXPORT NSString *const NSOutlineViewDisclosureButtonKey;
 - parentForItem: item;
 
 - (BOOL) isExpandable: item;
+- (NSInteger) numberOfChildrenOfItem: item;
+- child: (NSInteger) index ofItem: item;
 - (NSInteger) levelForItem: item;
 - (NSInteger) levelForRow: (NSInteger) row;
 - (BOOL) isItemExpanded: item;

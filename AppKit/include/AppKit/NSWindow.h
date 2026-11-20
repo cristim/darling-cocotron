@@ -586,6 +586,7 @@ typedef NS_ENUM(NSUInteger, NSWindowTabbingMode) {
 
 - (NSRect) frameRectForContentRect: (NSRect) rect;
 - (NSRect) contentRectForFrameRect: (NSRect) rect;
+- (NSRect) contentLayoutRect;
 - (NSRect) constrainFrameRect: (NSRect) rect toScreen: (NSScreen *) screen;
 
 - (NSWindow *) parentWindow;
