@@ -20,11 +20,36 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @class NSArray;
 
+// Values from Apple's public documentation.
+typedef NS_ENUM(NSInteger, NSToolbarItemGroupSelectionMode) {
+    NSToolbarItemGroupSelectionModeSelectOne = 0,
+    NSToolbarItemGroupSelectionModeSelectAny = 1,
+    NSToolbarItemGroupSelectionModeMomentary = 2,
+};
+
+typedef NS_ENUM(NSInteger, NSToolbarItemGroupControlRepresentation) {
+    NSToolbarItemGroupControlRepresentationAutomatic = 0,
+    NSToolbarItemGroupControlRepresentationExpanded = 1,
+    NSToolbarItemGroupControlRepresentationCollapsed = 2,
+};
+
 @interface NSToolbarItemGroup : NSToolbarItem {
     NSArray *_subitems;
+    NSToolbarItemGroupSelectionMode _selectionMode;
+    NSToolbarItemGroupControlRepresentation _controlRepresentation;
+    NSInteger _selectedIndex;
 }
 
 - (NSArray *) subitems;
 - (void) setSubitems: (NSArray *) subitems;
+
+// Kept and returned; the group does not yet draw or enforce them.
+- (NSToolbarItemGroupSelectionMode) selectionMode;
+- (void) setSelectionMode: (NSToolbarItemGroupSelectionMode) mode;
+- (NSToolbarItemGroupControlRepresentation) controlRepresentation;
+- (void) setControlRepresentation:
+        (NSToolbarItemGroupControlRepresentation) representation;
+- (NSInteger) selectedIndex;
+- (void) setSelectedIndex: (NSInteger) index;
 
 @end
