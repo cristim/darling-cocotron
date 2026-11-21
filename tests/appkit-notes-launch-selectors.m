@@ -58,6 +58,7 @@ int main(void)
 	present("NSApplication", 0, "unregisterForRemoteNotifications");
 	present("NSApplication", 0, "enabledRemoteNotificationTypes");
 	present("NSView", 0, "accessibilityRole");
+	present("NSArrayController", 0, "_addKeyPathsFromPredicate:toSet:");
 	present("NSCell", 0, "accessibilityRole");
 	present("NSView", 0, "backgroundColor");
 	printf("RESULT failures=%d\n", failures);
