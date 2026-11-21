@@ -27,6 +27,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSKeyValueObserving.h>
 #import <Foundation/NSPredicate.h>
+#import <Foundation/NSComparisonPredicate.h>
+#import <Foundation/NSCompoundPredicate.h>
+#import <Foundation/NSExpression.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSSortDescriptor.h>
 #import <Foundation/NSString.h>
@@ -183,6 +186,33 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 
     return sortedObjects;
+}
+
+- (void) _addKeyPathsFromExpression: (NSExpression *) expression toSet: (NSMutableSet *) set {
+    switch ([expression expressionType]) {
+    case NSKeyPathExpressionType:
+        [set addObject: [expression keyPath]];
+        break;
+    case NSFunctionExpressionType:
+        [self _addKeyPathsFromExpression: [expression operand] toSet: set];
+        for (NSExpression *argument in [expression arguments])
+            [self _addKeyPathsFromExpression: argument toSet: set];
+        break;
+    default:
+        break;
+    }
+}
+
+// GUESS: the selector is private to AppKit and an application was seen to send it to its controller subclass while
+// handling a Core Data change. Answered from its name: adds to the set every key path the predicate compares.
+- (void) _addKeyPathsFromPredicate: (NSPredicate *) predicate toSet: (NSMutableSet *) set {
+    if ([predicate isKindOfClass: [NSCompoundPredicate class]]) {
+        for (NSPredicate *subpredicate in [(NSCompoundPredicate *) predicate subpredicates])
+            [self _addKeyPathsFromPredicate: subpredicate toSet: set];
+    } else if ([predicate isKindOfClass: [NSComparisonPredicate class]]) {
+        [self _addKeyPathsFromExpression: [(NSComparisonPredicate *) predicate leftExpression] toSet: set];
+        [self _addKeyPathsFromExpression: [(NSComparisonPredicate *) predicate rightExpression] toSet: set];
+    }
 }
 
 - (id) arrangedObjects {
