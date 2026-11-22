@@ -350,6 +350,15 @@ int main(void)
         [quiet setEntityName:@"Folder"];
         [quiet awakeFromNib];
         expect(quiet.prepareCalls == 0 && [[quiet content] count] == 0, @"automaticallyPreparesContent off: awakeFromNib does nothing");
+        CountingTreeController *noEntity = [[CountingTreeController alloc] init];
+        [noEntity setAutomaticallyPreparesContent:YES];
+        [noEntity setManagedObjectContext:context];
+        expect(!raises(^{ [noEntity awakeFromNib]; }), @"a context and no entity name: awakeFromNib does not raise");
+        expect(noEntity.prepareCalls == 0 && [[noEntity content] count] == 0, @"a context and no entity name: awakeFromNib fetches and prepares nothing");
+        NSError *noEntityError = nil;
+        expect([noEntity fetchWithRequest:nil merge:NO error:&noEntityError] && [[noEntity content] count] == 0,
+               @"a context and no entity name: the default fetch succeeds with empty content");
+        expect(raises(^{ [noEntity defaultFetchRequest]; }), @"a context and no entity name: defaultFetchRequest still raises");
 
         NSLog(@"PASS: object controller entity mode");
     }
