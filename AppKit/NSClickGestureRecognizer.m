@@ -19,7 +19,38 @@
 
 #import <AppKit/NSClickGestureRecognizer.h>
 
+#import <objc/runtime.h>
+
+static char clickButtonMaskKey, clickCountKey, clickTouchesKey;
+
 @implementation NSClickGestureRecognizer
+
+- (NSUInteger) buttonMask {
+    NSNumber *value = objc_getAssociatedObject(self, &clickButtonMaskKey);
+    return value ? [value unsignedIntegerValue] : 1;
+}
+
+- (void) setButtonMask: (NSUInteger) mask {
+    objc_setAssociatedObject(self, &clickButtonMaskKey, [NSNumber numberWithUnsignedInteger: mask], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (NSInteger) numberOfClicksRequired {
+    NSNumber *value = objc_getAssociatedObject(self, &clickCountKey);
+    return value ? [value integerValue] : 1;
+}
+
+- (void) setNumberOfClicksRequired: (NSInteger) count {
+    objc_setAssociatedObject(self, &clickCountKey, [NSNumber numberWithInteger: count], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (NSInteger) numberOfTouchesRequired {
+    NSNumber *value = objc_getAssociatedObject(self, &clickTouchesKey);
+    return value ? [value integerValue] : 1;
+}
+
+- (void) setNumberOfTouchesRequired: (NSInteger) count {
+    objc_setAssociatedObject(self, &clickTouchesKey, [NSNumber numberWithInteger: count], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

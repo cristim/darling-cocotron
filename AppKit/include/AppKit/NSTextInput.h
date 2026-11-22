@@ -33,6 +33,9 @@ typedef NSString *NSTextInputSourceIdentifier;
 
 + (NSTextInputContext *)currentInputContext;
 + (NSString *)localizedNameForInputSource:(NSTextInputSourceIdentifier)inputSourceIdentifier;
+// Not in the public headers (GUESS from one application's use: it sends hasPrefix: to the result, so a string). There is one
+// input source here, so this answers the user's current locale identifier.
++ (NSString *)localeForInputSource:(NSTextInputSourceIdentifier)inputSourceIdentifier;
 - (instancetype)initWithClient:(id)client;
 - (id)client;
 - (BOOL)handleEvent:(NSEvent *)event;

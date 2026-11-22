@@ -19,7 +19,47 @@
 
 #import <AppKit/NSPressGestureRecognizer.h>
 
+#import <objc/runtime.h>
+
+static char pressButtonMaskKey, pressDurationKey, pressMovementKey, pressTouchesKey;
+
 @implementation NSPressGestureRecognizer
+
+- (NSUInteger) buttonMask {
+    NSNumber *value = objc_getAssociatedObject(self, &pressButtonMaskKey);
+    return value ? [value unsignedIntegerValue] : 1;
+}
+
+- (void) setButtonMask: (NSUInteger) mask {
+    objc_setAssociatedObject(self, &pressButtonMaskKey, [NSNumber numberWithUnsignedInteger: mask], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (NSTimeInterval) minimumPressDuration {
+    NSNumber *value = objc_getAssociatedObject(self, &pressDurationKey);
+    return value ? [value doubleValue] : 0.5;  // GUESS: the default is not documented
+}
+
+- (void) setMinimumPressDuration: (NSTimeInterval) duration {
+    objc_setAssociatedObject(self, &pressDurationKey, [NSNumber numberWithDouble: duration], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (CGFloat) allowableMovement {
+    NSNumber *value = objc_getAssociatedObject(self, &pressMovementKey);
+    return value ? [value doubleValue] : 10;  // GUESS: the default is not documented
+}
+
+- (void) setAllowableMovement: (CGFloat) movement {
+    objc_setAssociatedObject(self, &pressMovementKey, [NSNumber numberWithDouble: movement], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (NSInteger) numberOfTouchesRequired {
+    NSNumber *value = objc_getAssociatedObject(self, &pressTouchesKey);
+    return value ? [value integerValue] : 1;
+}
+
+- (void) setNumberOfTouchesRequired: (NSInteger) count {
+    objc_setAssociatedObject(self, &pressTouchesKey, [NSNumber numberWithInteger: count], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

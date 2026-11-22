@@ -23,4 +23,10 @@
 
 @interface NSPressGestureRecognizer : NSGestureRecognizer <NSCoding>
 
+// Public configuration, kept and returned; no events are recognized yet.
+@property NSUInteger buttonMask;
+@property NSTimeInterval minimumPressDuration;
+@property CGFloat allowableMovement;
+@property NSInteger numberOfTouchesRequired;
+
 @end
