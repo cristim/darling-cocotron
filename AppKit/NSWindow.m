@@ -4025,6 +4025,12 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
 
 @implementation NSWindow (Darling)
 
+- (void) enableSnapshotRestoration {
+}
+
+- (void) disableSnapshotRestoration {
+}
+
 - (CGWindow *) platformWindow {
     if (_platformWindow == nil) {
         if ([NSThread isMainThread]) {
