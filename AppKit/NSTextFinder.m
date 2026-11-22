@@ -1,12 +1,6 @@
 #import <AppKit/NSTextFinder.h>
 
-@implementation NSTextFinder {
-    id<NSTextFinderClient> _client;
-    id<NSTextFinderBarContainer> _findBarContainer;
-    BOOL _incrementalSearchingEnabled;
-    BOOL _incrementalSearchingShouldDimContentView;
-    BOOL _findIndicatorNeedsUpdate;
-}
+@implementation NSTextFinder
 
 - (id<NSTextFinderClient>) client {
     return _client;

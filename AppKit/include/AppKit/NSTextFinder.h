@@ -41,7 +41,13 @@ typedef NS_ENUM(NSInteger, NSScrollViewFindBarPosition) {
 // A text finder keeps the settings an application gives it and its find bar container. It does not search yet:
 // validateAction: answers NO for every action and performAction: does nothing. The client and the find bar container are not
 // retained, so they must outlive the finder.
-@interface NSTextFinder : NSObject
+@interface NSTextFinder : NSObject {
+    id<NSTextFinderClient> _client;
+    id<NSTextFinderBarContainer> _findBarContainer;
+    BOOL _incrementalSearchingEnabled;
+    BOOL _incrementalSearchingShouldDimContentView;
+    BOOL _findIndicatorNeedsUpdate;
+}
 
 @property(assign) id<NSTextFinderClient> client;
 @property(assign) id<NSTextFinderBarContainer> findBarContainer;
