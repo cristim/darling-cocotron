@@ -111,6 +111,11 @@ public:
             if (view == root) {
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
                 add(g.width == frame.size.width); add(g.height == frame.size.height);
+            } else if ([[view superview] isKindOfClass: NSClassFromString(@"NSSplitView")]) {
+                // A split view (or its controller) arranges its panes itself, so a pane keeps the frame it was given
+                // even when its subviews are laid out with constraints; left free it collapses to a zero size.
+                add(g.x == frame.origin.x); add(g.y == frame.origin.y);
+                add(g.width == frame.size.width); add(g.height == frame.size.height);
             } else if ([view translatesAutoresizingMaskIntoConstraints]) {
                 NSUInteger mask = [view autoresizingMask];
                 auto p_found = geometry.find([view superview]);
@@ -146,7 +151,8 @@ public:
             }
         }
         for (NSLayoutConstraint *constraint in constraints) {
-            if (![constraint isActive]) continue;
+            // The constraints come from the views' installed lists, which -nsli_removeConstraint: empties on
+            // deactivation, so each is active; -isActive itself reads NO for constraints decoded from a nib.
             double priority = [constraint priority];
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];
