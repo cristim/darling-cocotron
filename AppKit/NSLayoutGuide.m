@@ -72,6 +72,17 @@
     return _owningView;
 }
 
+// As for a view (NSView (NSViewLayoutState)): Cocotron's layout pass owns no native solver, and a guide may take part
+// in a constraint. Apple's constraint code sends both to the item of a constraint (seen as an unrecognized selector
+// when a guide was first constrained to a view's edges), not only to views.
+- (id) nsli_layoutEngine {
+    return nil;
+}
+
+- (BOOL) nsli_isLegalConstraintItem {
+    return YES;
+}
+
 - (NSString *) identifier {
     return _identifier;
 }

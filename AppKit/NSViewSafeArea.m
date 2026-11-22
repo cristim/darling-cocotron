@@ -32,10 +32,14 @@
 
 #import <AppKit/NSView.h>
 #import <AppKit/NSWindow.h>
+#import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSLayoutGuide.h>
+#import <Foundation/NSLayoutAnchor.h>
 #import <Foundation/NSValue.h>
 #import <objc/runtime.h>
 
 static const char kAdditionalSafeAreaInsetsKey;
+static const char kSafeAreaLayoutGuideKey;
 
 @implementation NSView (NSViewSafeArea)
 
@@ -76,6 +80,25 @@ static const char kAdditionalSafeAreaInsetsKey;
     return NSMakeRect(NSMinX(bounds) + insets.left, NSMinY(bounds) + minY,
                       NSWidth(bounds) - insets.left - insets.right,
                       NSHeight(bounds) - minY - maxY);
+}
+
+// GUESS (the documentation only says the guide covers the safe area): the guide is pinned to the view's edges with the
+// insets at the time of the first call, so it does not follow later changes of the insets.
+- (NSLayoutGuide *) safeAreaLayoutGuide {
+    NSLayoutGuide *guide = objc_getAssociatedObject(self, &kSafeAreaLayoutGuideKey);
+    if (guide == nil) {
+        guide = [[[NSLayoutGuide alloc] init] autorelease];
+        objc_setAssociatedObject(self, &kSafeAreaLayoutGuideKey, guide, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self addLayoutGuide: guide];
+        NSEdgeInsets insets = [self safeAreaInsets];
+        [NSLayoutConstraint activateConstraints: [NSArray arrayWithObjects:
+            [[guide leftAnchor] constraintEqualToAnchor: [self leftAnchor] constant: insets.left],
+            [[guide rightAnchor] constraintEqualToAnchor: [self rightAnchor] constant: -insets.right],
+            [[guide topAnchor] constraintEqualToAnchor: [self topAnchor] constant: insets.top],
+            [[guide bottomAnchor] constraintEqualToAnchor: [self bottomAnchor] constant: -insets.bottom],
+            nil]];
+    }
+    return guide;
 }
 
 @end

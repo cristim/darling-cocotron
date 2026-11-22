@@ -1,16 +1,27 @@
 #import "DarlingLayout.h"
 #import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSLayoutGuide.h>
 #import <Foundation/NSException.h>
 #include "third_party/kiwi/kiwi.h"
 #include <map>
 #include <cmath>
+#include <set>
+
+// The solver gives a guide its frame; clients only read it, so the setter is not in the public header.
+@interface NSLayoutGuide (DarlingLayoutFrame)
+- (void)setFrame:(NSRect)frame;
+@end
 
 namespace {
 struct Geometry { kiwi::Variable x, y, width, height; };
 class Layout {
     NSView *root;
     kiwi::Solver solver;
-    std::map<NSView *, Geometry> geometry;
+    // The views of the tree and the layout guides they own: an item of a constraint is either.
+    std::map<id, Geometry> geometry;
+    std::vector<NSLayoutGuide *> guides;
+    // Items a constraint positions along x and along y: a guide that is not positioned on both keeps the frame it has.
+    std::set<id> placedX, placedY;
     std::vector<NSView *> traversal;
     NSMutableArray *constraints;
     std::map<double, std::vector<kiwi::Constraint>, std::greater<double>> optional;
@@ -19,14 +30,35 @@ class Layout {
         geometry.emplace(view, Geometry());
         traversal.push_back(view);
         [constraints addObjectsFromArray:[view constraints]];
+        for (NSLayoutGuide *guide in [view layoutGuides]) {
+            geometry.emplace(guide, Geometry());
+            guides.push_back(guide);
+        }
         for (NSView *child in [view subviews]) collect(child);
     }
 
-    kiwi::Expression attribute(NSView *view, NSInteger attr) {
-        auto found = geometry.find(view);
+    void notePlaced(id item, NSInteger attr) {
+        switch (attr) {
+        case NSLayoutAttributeLeft: case NSLayoutAttributeRight: case NSLayoutAttributeLeading:
+        case NSLayoutAttributeTrailing: case NSLayoutAttributeCenterX:
+            placedX.insert(item); break;
+        case NSLayoutAttributeTop: case NSLayoutAttributeBottom: case NSLayoutAttributeCenterY:
+        case NSLayoutAttributeFirstBaseline: case NSLayoutAttributeLastBaseline:
+            placedY.insert(item); break;
+        default: break;
+        }
+    }
+
+    kiwi::Expression attribute(id item, NSInteger attr) {
+        auto found = geometry.find(item);
         if (found == geometry.end())
-            [NSException raise:NSInvalidArgumentException format:@"Layout item is outside the view tree: %@", view];
+            [NSException raise:NSInvalidArgumentException format:@"Layout item is outside the view tree: %@", item];
         Geometry &g = found->second;
+        bool isGuide = [item isKindOfClass:[NSLayoutGuide class]];
+        NSView *view = isGuide ? [(NSLayoutGuide *)item owningView] : (NSView *)item;
+        // A guide has no text: its baselines are its edges.
+        double firstOffset = isGuide ? 0 : [view firstBaselineOffsetFromTop];
+        double lastOffset = isGuide ? 0 : [view lastBaselineOffsetFromBottom];
         bool rtl = [view userInterfaceLayoutDirection] == NSUserInterfaceLayoutDirectionRightToLeft;
         switch (attr) {
         case NSLayoutAttributeLeading: attr = rtl ? NSLayoutAttributeRight : NSLayoutAttributeLeft; break;
@@ -43,6 +75,8 @@ class Layout {
         case NSLayoutAttributeBottom: return flipped ? g.y + g.height : top - g.y;
         case NSLayoutAttributeWidth: return kiwi::Term(g.width);
         case NSLayoutAttributeHeight: return kiwi::Term(g.height);
+        case NSLayoutAttributeFirstBaseline: return flipped ? g.y + firstOffset : top - (g.y + g.height) + firstOffset;
+        case NSLayoutAttributeLastBaseline: return flipped ? g.y + g.height - lastOffset : top - g.y - lastOffset;
         case NSLayoutAttributeCenterX: return g.x + g.width * 0.5;
         case NSLayoutAttributeCenterY: return flipped ? g.y + g.height * 0.5 : top - (g.y + g.height * 0.5);
         default:
@@ -105,8 +139,13 @@ public:
         collect(root);
         if ([constraints count] == 0) return;
         for (auto &entry : geometry) {
-            NSView *view = entry.first;
             Geometry &g = entry.second;
+            if ([entry.first isKindOfClass:[NSLayoutGuide class]]) {
+                // A guide has no frame of its own to start from: only its constraints place it.
+                add(g.width >= 0.0); add(g.height >= 0.0);
+                continue;
+            }
+            NSView *view = entry.first;
             NSRect frame = view == root ? [root bounds] : [view convertRect:[view bounds] toView:root];
             if (view == root) {
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
@@ -157,6 +196,8 @@ public:
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];
             double strength = priority == NSLayoutPriorityRequired ? kiwi::strength::required : priority;
+            notePlaced([constraint firstItem], [constraint firstAttribute]);
+            if ([constraint secondItem]) notePlaced([constraint secondItem], [constraint secondAttribute]);
             kiwi::Expression expression = attribute([constraint firstItem], [constraint firstAttribute]);
             if ([constraint secondItem])
                 expression = expression - attribute([constraint secondItem], [constraint secondAttribute]) * [constraint multiplier];
@@ -195,8 +236,22 @@ public:
             relative.origin.y += [parent bounds].origin.y;
             [views addObject:view]; [frames addObject:[NSValue valueWithRect:relative]];
         }
+        // A guide's frame is in the coordinates of the view that owns it.
+        std::vector<std::pair<NSLayoutGuide *, NSRect>> guideFrames;
+        for (NSLayoutGuide *guide : guides) {
+            if (!placedX.count(guide) || !placedY.count(guide)) continue;
+            NSView *owner = [guide owningView];
+            Geometry &g = geometry.at(guide), &p = geometry.at(owner);
+            NSRect relative = NSMakeRect(g.x.value() - p.x.value(), g.y.value() - p.y.value(), g.width.value(), g.height.value());
+            if ([owner isFlipped] != [root isFlipped])
+                relative.origin.y = p.height.value() - relative.origin.y - relative.size.height;
+            relative.origin.x += [owner bounds].origin.x;
+            relative.origin.y += [owner bounds].origin.y;
+            guideFrames.push_back({guide, relative});
+        }
         for (NSUInteger i = 0; i < [views count]; ++i)
             [[views objectAtIndex:i] setFrame:[[frames objectAtIndex:i] rectValue]];
+        for (auto &entry : guideFrames) [entry.first setFrame:entry.second];
     }
 };
 }
