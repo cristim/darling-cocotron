@@ -2354,6 +2354,17 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     NSUnimplementedMethod();
 }
 
+// GUESS: private, sent by an application (Notes' note list, inside an animation group) when the bound array of the table
+// changes, with the array before and after and the animation for the rows inserted and removed. There are no row
+// animations here, so the table reloads.
+- (void) applyPermutationsFromArray: (NSArray *) fromArray
+                            toArray: (NSArray *) toArray
+                  insertionAnimation: (NSTableViewAnimationOptions) insertionAnimation
+                   removalAnimation: (NSTableViewAnimationOptions) removalAnimation
+{
+    [self reloadData];
+}
+
 - (void) registerNib: (NSNib *) nib forIdentifier: (NSString *) identifier {
     if (nib && identifier) {
         if (_prototypeViews == nil)
