@@ -488,6 +488,7 @@ set(AppKit_sources
 	NSHaptics.m
 	NSSwitch.m
 	NSTextFinder.m
+	NSScrollViewFindBar.m
 	NSScrubber.m
 	NSScrubberItemView.m
 	NSScrubberLayoutAttributes.m
