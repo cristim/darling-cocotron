@@ -40,12 +40,15 @@ typedef NS_ENUM(NSInteger, NSCollectionViewScrollDirection) {
     NSEdgeInsets _sectionInset;
     CGFloat _minimumLineSpacing;
     CGFloat _minimumInteritemSpacing;
+    NSCollectionViewScrollDirection _scrollDirection;
 }
 
 @property NSSize itemSize;
 @property NSEdgeInsets sectionInset;
 @property CGFloat minimumLineSpacing;
 @property CGFloat minimumInteritemSpacing;
+// Stored only: the layout always flows vertically.
+@property NSCollectionViewScrollDirection scrollDirection;
 
 @end
 

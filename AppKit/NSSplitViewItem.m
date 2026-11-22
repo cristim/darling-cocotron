@@ -19,13 +19,43 @@
 
 #import <AppKit/NSSplitViewItem.h>
 #import <AppKit/NSViewController.h>
+#import <AppKit/NSSplitViewController.h>
+
+@interface NSSplitViewController (NSSplitViewItemLayout)
+- (void) _layoutSplitViewItems;
+@end
 
 @implementation NSSplitViewItem
+
+- (void) _didChangeLayoutProperty {
+    NSViewController *parent = [_viewController parentViewController];
+    if ([parent isKindOfClass: [NSSplitViewController class]])
+        [(NSSplitViewController *) parent _layoutSplitViewItems];
+}
+
+- (void) setCollapsed: (BOOL) collapsed {
+    _collapsed = collapsed;
+    [self _didChangeLayoutProperty];
+}
+
+- (void) setMinimumThickness: (CGFloat) thickness {
+    _minimumThickness = thickness;
+    [self _didChangeLayoutProperty];
+}
+
+- (void) setMaximumThickness: (CGFloat) thickness {
+    _maximumThickness = thickness;
+    [self _didChangeLayoutProperty];
+}
 
 @synthesize collapsed = _collapsed;
 @synthesize canCollapse = _canCollapse;
 @synthesize holdingPriority = _holdingPriority;
 @synthesize behavior = _behavior;
+@synthesize minimumThickness = _minimumThickness;
+@synthesize maximumThickness = _maximumThickness;
+@synthesize preferredThicknessFraction = _preferredThicknessFraction;
+@synthesize automaticallyAdjustsSafeAreaInsets = _automaticallyAdjustsSafeAreaInsets;
 
 + (instancetype) splitViewItemWithViewController: (NSViewController *) viewController {
     NSSplitViewItem *item = [[[self alloc] init] autorelease];
@@ -48,8 +78,12 @@
 }
 
 - (instancetype) init {
-    if ((self = [super init]))
+    if ((self = [super init])) {
         _holdingPriority = NSLayoutPriorityDefaultLow;
+        _minimumThickness = -1;
+        _maximumThickness = -1;
+        _preferredThicknessFraction = -1;
+    }
     return self;
 }
 
