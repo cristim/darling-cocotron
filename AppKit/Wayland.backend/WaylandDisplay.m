@@ -283,7 +283,7 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
     // EGL_PLATFORM process-wide or relying on Mesa's default platform (X11).
     // Older runtimes keep their CPU backend and report the missing capability.
     CGLError (*registerPlatform)(void *, unsigned int) =
-        dlsym(RTLD_DEFAULT, "CGLRegisterNativeDisplayForPlatform");
+        getenv("DARLING_APPKIT_WAYLAND_NO_EGL") ? NULL : dlsym(RTLD_DEFAULT, "CGLRegisterNativeDisplayForPlatform");
     _eglAvailable = WL.hasEGL && _subcompositor && registerPlatform &&
         registerPlatform(_wlDisplay, 0x31D8 /* EGL_PLATFORM_WAYLAND_KHR */) == kCGLNoError;
     if (!_eglAvailable)
