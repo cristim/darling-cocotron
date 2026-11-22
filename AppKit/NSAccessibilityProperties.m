@@ -24,10 +24,13 @@
 #import <objc/runtime.h>
 
 static char roleKey;
+static char roleDescriptionKey;
 
 @interface NSCell (NSAccessibilityProperties)
 - (NSString *) accessibilityRole;
 - (void) setAccessibilityRole: (NSString *) role;
+- (NSString *) accessibilityRoleDescription;
+- (void) setAccessibilityRoleDescription: (NSString *) description;
 @end
 
 @implementation NSCell (NSAccessibilityProperties)
@@ -40,11 +43,21 @@ static char roleKey;
     objc_setAssociatedObject(self, &roleKey, role, OBJC_ASSOCIATION_COPY);
 }
 
+- (NSString *) accessibilityRoleDescription {
+    return objc_getAssociatedObject(self, &roleDescriptionKey);
+}
+
+- (void) setAccessibilityRoleDescription: (NSString *) description {
+    objc_setAssociatedObject(self, &roleDescriptionKey, description, OBJC_ASSOCIATION_COPY);
+}
+
 @end
 
 @interface NSView (NSAccessibilityProperties)
 - (NSString *) accessibilityRole;
 - (void) setAccessibilityRole: (NSString *) role;
+- (NSString *) accessibilityRoleDescription;
+- (void) setAccessibilityRoleDescription: (NSString *) description;
 @end
 
 @implementation NSView (NSAccessibilityProperties)
@@ -55,6 +68,14 @@ static char roleKey;
 
 - (void) setAccessibilityRole: (NSString *) role {
     objc_setAssociatedObject(self, &roleKey, role, OBJC_ASSOCIATION_COPY);
+}
+
+- (NSString *) accessibilityRoleDescription {
+    return objc_getAssociatedObject(self, &roleDescriptionKey);
+}
+
+- (void) setAccessibilityRoleDescription: (NSString *) description {
+    objc_setAssociatedObject(self, &roleDescriptionKey, description, OBJC_ASSOCIATION_COPY);
 }
 
 @end
