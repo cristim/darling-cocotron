@@ -529,6 +529,12 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 @property(readonly, retain) NSLayoutYAxisAnchor *topAnchor;
 @property(readonly, retain) NSLayoutYAxisAnchor *bottomAnchor;
 @property(readonly, retain) NSLayoutYAxisAnchor *centerYAnchor;
+@property(readonly, retain) NSLayoutYAxisAnchor *firstBaselineAnchor;
+@property(readonly, retain) NSLayoutYAxisAnchor *lastBaselineAnchor;
+// Distances from the top and bottom edges to the first and last text baselines. Every view answers 0 here, so a baseline
+// anchor aligns to an edge; no view class reports a text baseline yet (GUESS: the documentation gives no default for a plain view).
+@property(readonly) CGFloat firstBaselineOffsetFromTop;
+@property(readonly) CGFloat lastBaselineOffsetFromBottom;
 
 // NSViewNoIntrinsicMetric in both dimensions; subclasses that know their own
 // size override it.
@@ -602,6 +608,8 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 @property(readonly) NSEdgeInsets safeAreaInsets;
 // The bounds minus safeAreaInsets.
 @property(readonly) NSRect safeAreaRect;
+// A layout guide that covers safeAreaRect; made on first use, pinned with the insets at that time.
+@property(readonly, retain) NSLayoutGuide *safeAreaLayoutGuide;
 
 @end
 

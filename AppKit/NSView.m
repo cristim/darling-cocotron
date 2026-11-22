@@ -3445,6 +3445,22 @@ static id anchorForView(NSView *view, NSString *className,
     return anchorForView(self, @"NSLayoutYAxisAnchor", NSLayoutAttributeCenterY);
 }
 
+- (NSLayoutYAxisAnchor *) firstBaselineAnchor {
+    return anchorForView(self, @"NSLayoutYAxisAnchor", NSLayoutAttributeFirstBaseline);
+}
+
+- (CGFloat) firstBaselineOffsetFromTop {
+    return 0;
+}
+
+- (CGFloat) lastBaselineOffsetFromBottom {
+    return 0;
+}
+
+- (NSLayoutYAxisAnchor *) lastBaselineAnchor {
+    return anchorForView(self, @"NSLayoutYAxisAnchor", NSLayoutAttributeLastBaseline);
+}
+
 - (NSSize) intrinsicContentSize {
     return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
@@ -3491,10 +3507,19 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
     }
 }
 
+// Also reached when addLayoutGuide: moves a guide to another view, which deactivates the constraints that name it.
 - (void) removeLayoutGuide: (NSLayoutGuide *) guide {
     if (guide == nil) return;
     NSMutableArray *guides = installedViewLayoutGuides(self, NO);
     if ([guides containsObject: guide]) {
+        // Constraints do not retain their items, so those that name the guide must not outlive it; they are installed on the
+        // owner or on a view above it.
+        for (NSView *view = self; view != nil; view = [view superview]) {
+            NSMutableArray *stale = [NSMutableArray array];
+            for (NSLayoutConstraint *constraint in [view constraints])
+                if ([constraint firstItem] == guide || [constraint secondItem] == guide) [stale addObject: constraint];
+            [NSLayoutConstraint deactivateConstraints: stale];
+        }
         [guides removeObject: guide];
         if ([guide owningView] == self)
             [guide setOwningView: nil];
