@@ -334,6 +334,9 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExitVersionBrowserNotification
 // Stored only: Cocotron doesn't restore windows.
 @property(assign) Class restorationClass;
 @property(getter=isRestorable) BOOL restorable;
+// Windows are not snapshotted for restoration here; both do nothing.
+- (void) enableSnapshotRestoration;
+- (void) disableSnapshotRestoration;
 
 + (NSWindowDepth) defaultDepthLimit;
 
