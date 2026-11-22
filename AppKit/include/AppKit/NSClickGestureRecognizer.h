@@ -22,4 +22,10 @@
 #import <Foundation/Foundation.h>
 
 @interface NSClickGestureRecognizer : NSGestureRecognizer <NSCoding>
+
+// Public configuration, kept and returned; no events are recognized yet.
+@property NSUInteger buttonMask;
+@property NSInteger numberOfClicksRequired;
+@property NSInteger numberOfTouchesRequired;
+
 @end

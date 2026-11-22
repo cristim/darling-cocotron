@@ -86,6 +86,10 @@ enum { NSAttachmentCharacter = 0xFFFC };
 
 + (nullable Class)textAttachmentViewProviderClassForFileType:(NSString *)fileType;
 + (void)registerTextAttachmentViewProviderClass:(Class)textAttachmentViewProviderClass forFileType:(NSString *)fileType;
+// The class of the attachments made for files of a type; kept and returned (GUESS from the names: an application
+// registers its NSTextAttachment subclass for a file type). Nothing here creates attachments from it yet.
++ (nullable Class)textAttachmentClassForFileType:(NSString *)fileType;
++ (void)registerTextAttachmentClass:(Class)textAttachmentClass forFileType:(NSString *)fileType;
 
 @property BOOL allowsTextAttachmentView;
 @property (readonly) BOOL usesTextAttachmentView;

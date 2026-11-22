@@ -318,6 +318,7 @@ set(AppKit_sources
 	NSColor.subproj/NSColor_assetCatalog.m
 	NSColor.subproj/NSColor_dynamic.m
 	NSAssetCatalog.m
+	NSTextViewWritingTools.m
 
 	NSTableCornerView.m
 	NSTabView.m
@@ -489,6 +490,7 @@ set(AppKit_sources
 	NSSwitch.m
 	NSTextFinder.m
 	NSScrollViewFindBar.m
+	NSImagePrivateSymbols.m
 	NSScrubber.m
 	NSScrubberItemView.m
 	NSScrubberLayoutAttributes.m

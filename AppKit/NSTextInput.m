@@ -23,6 +23,10 @@ NSString *const NSTextInputReplacementRangeAttributeName = @"NSTextInputReplacem
 + (void)setIsUIKeyCommandEvent:(BOOL)flag {
 }
 
++ (NSString *)localeForInputSource:(NSTextInputSourceIdentifier)inputSourceIdentifier {
+    return inputSourceIdentifier != nil ? [[NSLocale currentLocale] localeIdentifier] : nil;
+}
+
 + (NSTextInputContext *)currentInputContext {
     static NSTextInputContext *current = nil;
     static dispatch_once_t onceToken;
