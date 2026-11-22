@@ -2383,6 +2383,19 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         return view;
     }
 
+    // A nib registered for the identifier is instantiated for each new cell view, as on macOS.
+    id registered = [_prototypeViews objectForKey: identifier];
+    if ([registered isKindOfClass: [NSNib class]]) {
+        NSArray *topLevelObjects = nil;
+        if ([(NSNib *) registered instantiateWithOwner: owner topLevelObjects: &topLevelObjects]) {
+            for (id object in topLevelObjects) {
+                if ([object isKindOfClass: [NSView class]])
+                    return object;
+            }
+        }
+        return nil;
+    }
+
     // 2. Look for existing prototype decoded from nib
     NSView *prototype = [_prototypeViews objectForKey: identifier];
     if (prototype == nil) {
