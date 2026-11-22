@@ -26,6 +26,8 @@
 @interface NSSplitViewController : NSViewController {
     NSSplitView *_splitView;
     NSMutableArray *_splitViewItems;
+    BOOL _itemsLaidOut;
+    BOOL _layingOutItems;
 }
 
 // The controller's view; a new NSSplitView unless one was set before the view

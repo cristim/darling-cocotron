@@ -59,6 +59,17 @@ int main(void)
 	present("NSApplication", 0, "enabledRemoteNotificationTypes");
 	present("NSView", 0, "accessibilityRole");
 	present("NSArrayController", 0, "_addKeyPathsFromPredicate:toSet:");
+	present("NSView", 0, "setAccessibilityRoleDescription:");
+	present("NSCell", 0, "setAccessibilityRoleDescription:");
+	present("NSImageView", 0, "setContentTintColor:");
+	present("NSImageView", 0, "contentTintColor");
+	present("NSImageView", 0, "setSymbolConfiguration:");
+	present("NSImageView", 0, "setSymbolScale:");
+	present("NSImageView", 0, "setSymbolFont:");
+	present("NSSplitViewItem", 0, "setMinimumThickness:");
+	present("NSSplitViewItem", 0, "setMaximumThickness:");
+	present("NSSplitViewItem", 0, "setAutomaticallyAdjustsSafeAreaInsets:");
+	present("NSCollectionViewFlowLayout", 0, "setScrollDirection:");
 	present("NSCell", 0, "accessibilityRole");
 	present("NSView", 0, "backgroundColor");
 	printf("RESULT failures=%d\n", failures);

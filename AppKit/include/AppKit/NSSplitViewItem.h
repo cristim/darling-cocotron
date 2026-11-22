@@ -35,6 +35,10 @@ typedef NS_ENUM(NSInteger, NSSplitViewItemBehavior) {
     BOOL _collapsed;
     BOOL _canCollapse;
     NSLayoutPriority _holdingPriority;
+    CGFloat _minimumThickness;
+    CGFloat _maximumThickness;
+    CGFloat _preferredThicknessFraction;
+    BOOL _automaticallyAdjustsSafeAreaInsets;
 }
 
 + (instancetype) splitViewItemWithViewController: (NSViewController *) viewController;
@@ -49,6 +53,11 @@ typedef NS_ENUM(NSInteger, NSSplitViewItemBehavior) {
 @property(getter=isCollapsed) BOOL collapsed;
 @property BOOL canCollapse;
 @property NSLayoutPriority holdingPriority;
+// Stored only (-1 is "unspecified"): NSSplitView does not yet size panes from them.
+@property CGFloat minimumThickness;
+@property CGFloat maximumThickness;
+@property CGFloat preferredThicknessFraction;
+@property BOOL automaticallyAdjustsSafeAreaInsets;
 
 // Changes apply immediately; there are no animations.
 - (instancetype) animator;

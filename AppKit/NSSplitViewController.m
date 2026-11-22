@@ -42,8 +42,11 @@
 }
 
 - (NSSplitView *) splitView {
-    if (_splitView == nil)
+    if (_splitView == nil) {
         _splitView = [[NSSplitView alloc] initWithFrame: NSZeroRect];
+        // As on macOS: a split view controller lays its items out side by side unless told otherwise.
+        [_splitView setVertical: YES];
+    }
     return _splitView;
 }
 
@@ -71,6 +74,82 @@
     [self insertSplitViewItem: item atIndex: [_splitViewItems count]];
 }
 
+// Lays the items out along the split axis as macOS does: collapsed items are hidden and take no space, each other
+// item keeps its thickness within its minimum and maximum (its minimum the first time), and the item with the lowest
+// holding priority, the last of equals, takes the rest.
+- (void) _layoutSplitViewItems {
+    NSSplitView *splitView = _splitView;
+    if (splitView == nil || _layingOutItems || [_splitViewItems count] == 0)
+        return;
+
+    NSMutableArray *visible = [NSMutableArray array];
+    for (NSSplitViewItem *item in _splitViewItems) {
+        NSView *view = [[item viewController] view];
+        if (view == nil || [view superview] != splitView)
+            continue;
+        [view setHidden: [item isCollapsed]];
+        if (![item isCollapsed])
+            [visible addObject: item];
+    }
+    NSUInteger count = [visible count];
+    if (count == 0)
+        return;
+
+    BOOL vertical = [splitView isVertical];
+    NSSize size = [splitView bounds].size;
+    CGFloat length = vertical ? size.width : size.height;
+    CGFloat cross = vertical ? size.height : size.width;
+    CGFloat divider = [splitView dividerThickness];
+    CGFloat space = length - divider * (count - 1);
+    if (space < 1)
+        return;
+
+    NSSplitViewItem *flexible = nil;
+    for (NSSplitViewItem *item in visible)
+        if (flexible == nil || [item holdingPriority] <= [flexible holdingPriority])
+            flexible = item;
+
+    CGFloat thickness[count];
+    CGFloat taken = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        NSSplitViewItem *item = [visible objectAtIndex: i];
+        NSRect frame = [[[item viewController] view] frame];
+        CGFloat lo = [item minimumThickness] >= 0 ? [item minimumThickness] : 0;
+        CGFloat hi = [item maximumThickness] >= 0 ? [item maximumThickness] : CGFLOAT_MAX;
+        CGFloat current = vertical ? NSWidth(frame) : NSHeight(frame);
+        CGFloat wanted = (_itemsLaidOut && current > 0) ? current : lo;
+        thickness[i] = MIN(MAX(wanted, lo), hi);
+        if (item == flexible)
+            thickness[i] = 0;
+        else
+            taken += thickness[i];
+    }
+    for (NSUInteger i = 0; i < count; i++) {
+        NSSplitViewItem *item = [visible objectAtIndex: i];
+        if (item != flexible)
+            continue;
+        CGFloat lo = [item minimumThickness] >= 0 ? [item minimumThickness] : 0;
+        CGFloat hi = [item maximumThickness] >= 0 ? [item maximumThickness] : CGFLOAT_MAX;
+        thickness[i] = MIN(MAX(space - taken, lo), hi);
+    }
+
+    _layingOutItems = YES;
+    CGFloat position = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        NSView *view = [[[visible objectAtIndex: i] viewController] view];
+        [view setFrame: vertical ? NSMakeRect(position, 0, thickness[i], cross)
+                                 : NSMakeRect(0, position, cross, thickness[i])];
+        position += thickness[i] + divider;
+    }
+    _layingOutItems = NO;
+    _itemsLaidOut = YES;
+    [splitView setNeedsDisplay: YES];
+}
+
+- (void) splitView: (NSSplitView *) splitView resizeSubviewsWithOldSize: (NSSize) oldSize {
+    [self _layoutSplitViewItems];
+}
+
 - (void) _addViewOfItemAtIndex: (NSUInteger) index {
     NSSplitView *splitView = [self splitView];
     NSView *view = [[[_splitViewItems objectAtIndex: index] viewController] view];
@@ -84,6 +163,7 @@
                positioned: previous ? NSWindowAbove : NSWindowBelow
                relativeTo: previous];
     [splitView adjustSubviews];
+    [self _layoutSplitViewItems];
 }
 
 - (void) insertSplitViewItem: (NSSplitViewItem *) item
@@ -153,6 +233,9 @@
 
 - (void) loadView {
     [self setView: [self splitView]];
+    // As on macOS the controller is its split view's delegate unless the application chose another.
+    if ([[self splitView] delegate] == nil)
+        [[self splitView] setDelegate: (id) self];
     for (NSUInteger i = 0; i < [_splitViewItems count]; i++)
         [self _addViewOfItemAtIndex: i];
 }

@@ -40,6 +40,7 @@ NSString *const NSFlowLayoutRowVerticalAlignmentKey =
 @synthesize sectionInset = _sectionInset;
 @synthesize minimumLineSpacing = _minimumLineSpacing;
 @synthesize minimumInteritemSpacing = _minimumInteritemSpacing;
+@synthesize scrollDirection = _scrollDirection;
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
