@@ -138,3 +138,50 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 @end
+
+#import <objc/runtime.h>
+
+static char contentTintColorKey;
+static char symbolConfigurationKey;
+static char symbolScaleKey;
+static char symbolFontKey;
+
+@implementation NSImageView (NSImageViewTint)
+
+- (NSColor *) contentTintColor {
+    return objc_getAssociatedObject(self, &contentTintColorKey);
+}
+
+- (void) setContentTintColor: (NSColor *) color {
+    objc_setAssociatedObject(self, &contentTintColorKey, color, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSImageSymbolConfiguration *) symbolConfiguration {
+    return objc_getAssociatedObject(self, &symbolConfigurationKey);
+}
+
+- (void) setSymbolConfiguration: (NSImageSymbolConfiguration *) configuration {
+    objc_setAssociatedObject(self, &symbolConfigurationKey, configuration, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSInteger) symbolScale {
+    return [objc_getAssociatedObject(self, &symbolScaleKey) integerValue];
+}
+
+- (void) setSymbolScale: (NSInteger) scale {
+    objc_setAssociatedObject(self, &symbolScaleKey, [NSNumber numberWithInteger: scale], OBJC_ASSOCIATION_RETAIN);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSFont *) symbolFont {
+    return objc_getAssociatedObject(self, &symbolFontKey);
+}
+
+- (void) setSymbolFont: (NSFont *) font {
+    objc_setAssociatedObject(self, &symbolFontKey, font, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
+@end
