@@ -26,6 +26,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreData/NSEntityDescription.h>
 #import <CoreData/NSFetchRequest.h>
 #import <CoreData/NSManagedObjectContext.h>
+#import <CoreData/NSManagedObjectModel.h>
+#import <CoreData/NSPersistentStoreCoordinator.h>
+#import <Foundation/NSPredicate.h>
+#import <Foundation/NSComparisonPredicate.h>
+#import <Foundation/NSCompoundPredicate.h>
+#import <Foundation/NSExpression.h>
 
 @interface NSObjectController (forward)
 - (void) _selectionWillChange;
@@ -94,6 +100,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _editable = [coder decodeBoolForKey: @"NSEditable"];
         _automaticallyPreparesContent =
                 [coder decodeBoolForKey: @"NSAutomaticallyPreparesContent"];
+        // The entity name set in Interface Builder; key name as in GNUstep's NSObjectController (libs-gui, LGPL-2.1+).
+        if ([coder containsValueForKey: @"NSEntityName"])
+            _entityName = [[coder decodeObjectForKey: @"NSEntityName"] copy];
         _observedKeys = [[NSCountedSet alloc] init];
         _selection =
                 [[NSControllerSelectionProxy alloc] initWithController: self];
@@ -272,19 +281,96 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 // GUESS (the documentation does not say): no entity name, no context or an entity the context's model does not
 // have raises; the default request is not made up.
+// The entity the default fetch request fetches: the entity name, else (GUESS) the entity of the model that uses the
+// controller's object class when that is an NSManagedObject subclass; nil when there is none.
+static void collectPredicateKeyPaths(NSPredicate *predicate, NSMutableSet *keyPaths);
+
+static void collectExpressionKeyPaths(NSExpression *expression, NSMutableSet *keyPaths) {
+    switch ([expression expressionType]) {
+    case NSKeyPathExpressionType:
+        [keyPaths addObject: [expression keyPath]];
+        break;
+    case NSFunctionExpressionType:
+        collectExpressionKeyPaths([expression operand], keyPaths);
+        for (NSExpression *argument in [expression arguments])
+            collectExpressionKeyPaths(argument, keyPaths);
+        break;
+    default:
+        break;
+    }
+}
+
+static void collectPredicateKeyPaths(NSPredicate *predicate, NSMutableSet *keyPaths) {
+    if ([predicate isKindOfClass: [NSCompoundPredicate class]]) {
+        for (NSPredicate *subpredicate in [(NSCompoundPredicate *) predicate subpredicates])
+            collectPredicateKeyPaths(subpredicate, keyPaths);
+    } else if ([predicate isKindOfClass: [NSComparisonPredicate class]]) {
+        collectExpressionKeyPaths([(NSComparisonPredicate *) predicate leftExpression], keyPaths);
+        collectExpressionKeyPaths([(NSComparisonPredicate *) predicate rightExpression], keyPaths);
+    }
+}
+
+// GUESS (not documented): with neither an entity name nor an object class, the entity is the one concrete entity of the
+// model that has every property the fetch predicate starts a key path with; nil when none or several do.
+- (NSString *) _entityNameInferredFromFetchPredicate {
+    NSManagedObjectContext *context = [self managedObjectContext];
+    NSPredicate *predicate = [self fetchPredicate];
+    if (context == nil || predicate == nil)
+        return nil;
+    NSMutableSet *keyPaths = [NSMutableSet set];
+    collectPredicateKeyPaths(predicate, keyPaths);
+    NSMutableSet *heads = [NSMutableSet set];
+    for (NSString *keyPath in keyPaths)
+        [heads addObject: [[keyPath componentsSeparatedByString: @"."] objectAtIndex: 0]];
+    if ([heads count] == 0)
+        return nil;
+    NSString *found = nil;
+    for (NSEntityDescription *candidate in [[[context persistentStoreCoordinator] managedObjectModel] entities]) {
+        if ([candidate isAbstract])
+            continue;
+        BOOL hasAll = YES;
+        for (NSString *head in heads)
+            if ([[candidate propertiesByName] objectForKey: head] == nil)
+                hasAll = NO;
+        if (!hasAll)
+            continue;
+        if (found != nil)
+            return nil;
+        found = [candidate name];
+    }
+    return found;
+}
+
+- (NSString *) _defaultEntityName {
+    // Through the accessors: a subclass may answer them itself (an application whose list controller returns its
+    // entity name) rather than have them set.
+    NSString *name = [self entityName];
+    NSManagedObjectContext *context = [self managedObjectContext];
+    if (name != nil || context == nil)
+        return name;
+    NSManagedObjectModel *model = [[context persistentStoreCoordinator] managedObjectModel];
+    for (NSEntityDescription *candidate in [model entities]) {
+        if (_objectClassName != nil && [[candidate managedObjectClassName] isEqualToString: _objectClassName])
+            return [candidate name];
+    }
+    return [self _entityNameInferredFromFetchPredicate];
+}
+
 - (NSFetchRequest *) defaultFetchRequest {
-    if (_entityName == nil || _managedObjectContext == nil)
+    NSString *entityName = [self _defaultEntityName];
+    NSManagedObjectContext *context = [self managedObjectContext];
+    if (entityName == nil || context == nil)
         [NSException raise: NSInternalInconsistencyException
-                    format: @"%@: the default fetch request needs an entity name and a managed object context (entityName %@, managedObjectContext %@)",
-                            [self class], _entityName, _managedObjectContext];
-    NSEntityDescription *entity = [NSEntityDescription entityForName: _entityName
-                                              inManagedObjectContext: _managedObjectContext];
+                    format: @"%@: the default fetch request needs an entity name and a managed object context (entityName %@, object class %@, managedObjectContext %@)",
+                            [self class], [self entityName], _objectClassName, context];
+    NSEntityDescription *entity = [NSEntityDescription entityForName: entityName
+                                              inManagedObjectContext: context];
     if (entity == nil)
         [NSException raise: NSInternalInconsistencyException
-                    format: @"%@: the managed object context has no entity named %@", [self class], _entityName];
+                    format: @"%@: the managed object context has no entity named %@", [self class], entityName];
     NSFetchRequest *request = [[[NSFetchRequest alloc] init] autorelease];
     [request setEntity: entity];
-    [request setPredicate: _fetchPredicate];
+    [request setPredicate: [self fetchPredicate]];
     return request;
 }
 
@@ -335,12 +421,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                     merge: (BOOL) merge
                     error: (NSError **) error
 {
-    if (_managedObjectContext == nil)
+    if ([self managedObjectContext] == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"%@: fetchWithRequest:merge:error: needs a managed object context", [self class]];
-    if (request == nil)
+    if (request == nil) {
+        // GUESS: with no entity to derive the default request from there is nothing to fetch, as for an application that
+        // sets only the context and supplies its content another way (Notes' note lists): empty content, not a failure.
+        if ([self _defaultEntityName] == nil) {
+            [self _setFetchedObjects: [NSArray array] merge: merge];
+            return YES;
+        }
         request = [self defaultFetchRequest];
-    NSArray *objects = [_managedObjectContext executeFetchRequest: request error: error];
+    }
+    NSArray *objects = [[self managedObjectContext] executeFetchRequest: request error: error];
     if (objects == nil)
         return NO;
     [self _setFetchedObjects: objects merge: merge];
