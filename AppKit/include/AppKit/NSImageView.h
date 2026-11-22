@@ -21,6 +21,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSControl.h>
 #import <AppKit/NSImageCell.h>
 
+@class NSColor, NSFont, NSImageSymbolConfiguration;
+
 @interface NSImageView : NSControl {
     id _target;
     SEL _action;
@@ -42,5 +44,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) setImageAlignment: (NSImageAlignment) alignment;
 - (void) setImageFrameStyle: (NSImageFrameStyle) frameStyle;
 - (void) setImageScaling: (NSImageScaling) scaling;
+
+// Public since macOS 10.14 / 11. Kept and redrawn on change; the tint is not yet applied when drawing.
+@property (copy) NSColor *contentTintColor;
+@property (copy) NSImageSymbolConfiguration *symbolConfiguration;
+// GUESS: set by an application's nib; kept, not applied.
+@property NSInteger symbolScale;
+@property (copy) NSFont *symbolFont;
 
 @end
