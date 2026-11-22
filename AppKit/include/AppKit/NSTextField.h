@@ -22,12 +22,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @interface NSTextField : NSControl {
     id _delegate;
-    NS_EXTRA_IVARS_BEGIN(NSTextField)
-        SEL _errorAction;
-        CGFloat _preferredMaxLayoutWidth;
-        BOOL _automaticTextCompletionEnabled;
-        CGFloat _layoutWidth;
-    NS_EXTRA_IVARS_END(NSTextField)
+    SEL _errorAction;
+    CGFloat _preferredMaxLayoutWidth;
+    BOOL _automaticTextCompletionEnabled;
+    CGFloat _layoutWidth;
 }
 
 @property CGFloat preferredMaxLayoutWidth;

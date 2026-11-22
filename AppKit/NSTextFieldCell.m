@@ -305,19 +305,35 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 }
 
+// The space the cell adds around its text for the border style, as -cellSize has always done here.
+- (NSSize) _textInsetSize {
+    if ([self isBezeled])
+        return NSMakeSize(6, 6);
+    if ([self isBordered])
+        return NSMakeSize(4, 4);
+    return NSMakeSize(4, 0);
+}
+
 - (NSSize) cellSize {
     NSSize size = [[self attributedStringValue] size];
+    NSSize inset = [self _textInsetSize];
 
-    if ([self isBezeled]) {
-        size.width += 6;
-        size.height += 6;
-    } else if ([self isBordered]) {
-        size.width += 4;
-        size.height += 4;
-    } else {
-        size.width += 4;
-    }
-    return size;
+    return NSMakeSize(size.width + inset.width, size.height + inset.height);
+}
+
+// A cell that wraps its text needs more height as the width shrinks: the width is that of the widest line the
+// text breaks into (never more than offered) and the height that of all the lines, capped at the height offered.
+- (NSSize) cellSizeForBounds: (NSRect) rect {
+    if (![self wraps])
+        return [super cellSizeForBounds: rect];
+
+    NSSize inset = [self _textInsetSize];
+    NSSize room = NSMakeSize(MAX(rect.size.width - inset.width, 1), 1000000.);
+    NSSize text = [[NSStringDrawer sharedStringDrawer] sizeOfAttributedString: [self attributedStringValue]
+                                                                       inSize: room];
+
+    return NSMakeSize(MIN(rect.size.width, text.width + inset.width),
+                      MIN(rect.size.height, ceil(text.height) + inset.height));
 }
 
 - (void) editWithFrame: (NSRect) frame

@@ -10,6 +10,9 @@
 #include <vector>
 #include <cmath>
 
+// NSLayoutPriorityWindowSizeStayPut, the public value; this file does not see the constant through the AppKit header.
+static const NSLayoutPriority kWindowSizeStayPutPriority = 500;
+
 // Layout guides take part as rectangles without a view. The solved frame
 // is set on the guide, measured from its owning view's own origin.
 @interface NSLayoutGuide (DarlingLayout)
@@ -657,7 +660,7 @@ NSSize DarlingLayoutPreferredSize(NSView *root, NSSize currentSize) {
     Engine *engine = engineFor(root, Engine::FitMode, &temporary);
     NSSize result = currentSize;
     try {
-        if (!engine->fit(root, currentSize, NSLayoutPriorityWindowSizeStayPut, true, &result))
+        if (!engine->fit(root, currentSize, kWindowSizeStayPutPriority, true, &result))
             result = currentSize;
     } catch (const std::exception &error) {
         // The layout pass that follows reports the unsatisfiable constraints.

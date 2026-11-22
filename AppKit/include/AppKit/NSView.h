@@ -370,10 +370,6 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 @property NSViewLayerContentsRedrawPolicy layerContentsRedrawPolicy;
 - (CALayer *) makeBackingLayer;
 
-// A layer-backed view that answers YES is updated with -updateLayer instead
-// of being drawn with -drawRect:. The default -updateLayer does nothing.
-@property(readonly) BOOL wantsUpdateLayer;
-- (void) updateLayer;
 
 // NSEdgeInsetsZero here; subclasses whose content sits inside their frame
 // override it, and the two conversions below follow.
@@ -389,8 +385,6 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPre
 - (NSRect) frameForAlignmentRect: (NSRect) alignmentRect;
 // Stored; subviews are drawn into their own layers either way.
 @property BOOL canDrawSubviewsIntoLayer;
-// Stored; there are no touch devices to send touches.
-@property NSTouchTypeMask allowedTouchTypes;
 
 @property(nonatomic, copy) NSArray *backgroundFilters;
 @property(nonatomic, copy) NSArray *contentFilters;

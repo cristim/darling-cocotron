@@ -32,6 +32,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSViewLayoutInternal.h"
 #import <AppKit/NSLinkedOnOrAfter.h>
 
+extern const CGFloat NSStringDrawerLargeDimension;
+
+@interface NSTextFieldCell (NSTextFieldLayout)
+- (NSSize) _textInsetSize;
+@end
+
 @interface NSTextFieldCell (Private)
 
 - (CGFloat) _fontSize;
@@ -142,7 +148,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // With a preferred maximum width, the cell's text wraps at that width: the intrinsic height is
 // that of the wrapped lines and the width that of the widest of them.
 - (NSSize) intrinsicContentSize {
-    CGFloat maxWidth = NS_EXTRA(NSTextField, self)->_preferredMaxLayoutWidth;
+    CGFloat maxWidth = _preferredMaxLayoutWidth;
     NSCell *cell = [self cell];
 
     if (maxWidth > 0 && [cell wraps]) {
@@ -164,7 +170,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // (two lines) when it records 10.10 or earlier, with intrinsicContentSize {1602, 34} either way.
 // Test: tests/appkit-wrapping-label-automatic-width.m
 - (BOOL) _wrapsAtLayoutWidth {
-    return NS_EXTRA(NSTextField, self)->_preferredMaxLayoutWidth <= 0 && [[self cell] wraps] &&
+    return _preferredMaxLayoutWidth <= 0 && [[self cell] wraps] &&
            NSProgramLinkedOnOrAfterSDK(NS_SDK_VERSION_MACOSX_10_11);
 }
 
@@ -175,7 +181,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         return size;
 
     CGFloat width = [self frame].size.width;
-    NS_EXTRA(NSTextField, self)->_layoutWidth = width;
+    _layoutWidth = width;
     if (width <= 0)
         return size;
 
@@ -187,7 +193,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // The wrapped height depends on the width the solver produced, so a new width asks for another pass.
 - (void) layout {
     [super layout];
-    if ([self _wrapsAtLayoutWidth] && [self frame].size.width != NS_EXTRA(NSTextField, self)->_layoutWidth)
+    if ([self _wrapsAtLayoutWidth] && [self frame].size.width != _layoutWidth)
         [self invalidateIntrinsicContentSize];
 }
 

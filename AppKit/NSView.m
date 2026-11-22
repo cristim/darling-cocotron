@@ -3450,6 +3450,10 @@ static CGFloat backingScaleFactor(NSView *view) {
     return [self intrinsicContentSize];
 }
 
+// Sent by -invalidateIntrinsicContentSize to the superview; only a container that arranges its subviews itself acts.
+- (void) _subviewIntrinsicContentSizeDidChange: (NSView *) subview {
+}
+
 - (NSUserInterfaceLayoutDirection) userInterfaceLayoutDirection {
     return _hasUserInterfaceLayoutDirection
                    ? _userInterfaceLayoutDirection
