@@ -1341,6 +1341,8 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 // Gives a cell view the delegate returned the object of its row, at every request (the delegate may hand back a view it reused).
 - (NSView *) _cellViewFromDelegate: (NSView *) view column: (NSTableColumn *) column row: (NSInteger) row {
     if ([view isKindOfClass: [NSTableCellView class]]) {
+        // The style comes first: a cell view sizes its parts by it before it is given the object it shows.
+        [(NSTableCellView *) view setRowSizeStyle: [self effectiveRowSizeStyle]];
         id object = [self _objectValueForCellViewAtColumn: column row: row];
         if (object != nil)
             [(NSTableCellView *) view setObjectValue: object];
