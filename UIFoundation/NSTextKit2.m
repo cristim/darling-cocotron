@@ -31,6 +31,7 @@
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextView.h>
+#import <AppKit/NSTextViewportLayoutController.h>
 #import <objc/runtime.h>
 
 NSString *const NSTextContentStorageUnsupportedAttributeAddedNotification =
@@ -507,6 +508,88 @@ static void NSTextKit2SetWeakAssociation(id owner, const void *key, id object) {
 
 @end
 
+#pragma mark - NSTextViewportLayoutController
+
+@implementation NSTextViewportLayoutController
+
+- (instancetype) initWithTextLayoutManager: (NSTextLayoutManager *) textLayoutManager {
+    if ((self = [super init]))
+        objc_storeWeak(&_textLayoutManager, textLayoutManager);
+    return self;
+}
+
+- (void) dealloc {
+    objc_storeWeak(&_textLayoutManager, nil);
+    objc_storeWeak(&_delegate, nil);
+    [_viewportRange release];
+    [_renderingSurfaceUpdater release];
+    [super dealloc];
+}
+
+- (id) renderingSurfaceUpdater {
+    return _renderingSurfaceUpdater;
+}
+
+// GUESS: the type of this property is not documented. A block (which may live on the stack) is copied, any other object retained.
+- (void) setRenderingSurfaceUpdater: (id) updater {
+    id kept = [updater isKindOfClass: objc_getClass("NSBlock")] ? [updater copy] : [updater retain];
+    [_renderingSurfaceUpdater release];
+    _renderingSurfaceUpdater = kept;
+}
+
+- (NSTextLayoutManager *) textLayoutManager {
+    return objc_loadWeak(&_textLayoutManager);
+}
+
+- (id<NSTextViewportLayoutControllerDelegate>) delegate {
+    return objc_loadWeak(&_delegate);
+}
+
+- (void) setDelegate: (id<NSTextViewportLayoutControllerDelegate>) delegate {
+    objc_storeWeak(&_delegate, delegate);
+}
+
+- (NSRect) viewportBounds {
+    return _viewportBounds;
+}
+
+- (NSTextRange *) viewportRange {
+    return _viewportRange;
+}
+
+// GUESS (the documentation does not say what a layout without fragments reports): the viewport covers the document, and no fragment
+// is handed to the delegate because none is produced.
+- (void) layoutViewport {
+    id delegate = [self delegate];
+    if ([delegate respondsToSelector: @selector(textViewportLayoutControllerWillLayout:)])
+        [delegate textViewportLayoutControllerWillLayout: self];
+    if ([delegate respondsToSelector: @selector(viewportBoundsForTextViewportLayoutController:)])
+        _viewportBounds = [delegate viewportBoundsForTextViewportLayoutController: self];
+
+    NSTextLayoutManager *manager = [self textLayoutManager];
+    NSTextRange *range = [manager documentRange];
+    [manager ensureLayoutForRange: range];
+    [range retain];
+    [_viewportRange release];
+    _viewportRange = range;
+
+    if ([delegate respondsToSelector: @selector(textViewportLayoutControllerDidLayout:)])
+        [delegate textViewportLayoutControllerDidLayout: self];
+}
+
+// GUESS: lays out the viewport and reports that nothing needs to scroll (the offset of the located fragment is not tracked).
+- (CGFloat) relocateViewportToTextLocation: (id<NSTextLocation>) textLocation {
+    [self layoutViewport];
+    return 0;
+}
+
+// GUESS: the documentation says the fragments move; without fragments the stored bounds follow until the delegate is asked again.
+- (void) adjustViewportByVerticalOffset: (CGFloat) verticalOffset {
+    _viewportBounds.origin.y += verticalOffset;
+}
+
+@end
+
 #pragma mark - NSTextLayoutManager
 
 @implementation NSTextLayoutManager
@@ -673,6 +756,95 @@ static void NSTextKit2SetWeakAssociation(id owner, const void *key, id object) {
 
 - (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate {
     NSTextKit2SetWeakAssociation(self, &NSTextLayoutManagerDelegateKey, delegate);
+}
+
+// The viewport controller is kept in an associated reference rather than a new instance variable (applications subclass this class).
+static const char NSTextLayoutManagerViewportControllerKey;
+
+- (NSTextViewportLayoutController *) textViewportLayoutController {
+    NSTextViewportLayoutController *controller = objc_getAssociatedObject(
+            self, &NSTextLayoutManagerViewportControllerKey);
+    if (controller == nil) {
+        controller = [[[NSTextViewportLayoutController alloc]
+                initWithTextLayoutManager: self] autorelease];
+        objc_setAssociatedObject(self, &NSTextLayoutManagerViewportControllerKey,
+                                 controller, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return controller;
+}
+
+// The segments are the line fragment runs of the TextKit 1 layout (a line with several runs gives several), in the container's
+// coordinates. GUESS (the documentation is silent): an empty range gives one zero-width segment at the insertion point, the baseline
+// is the y of the glyph's layout location (TextKit 1 stores it in container coordinates), and the options other than RangeNotRequired
+// are not applied.
+- (void) enumerateTextSegmentsInRange: (NSTextRange *) textRange
+                                 type: (NSTextLayoutManagerSegmentType) type
+                              options: (NSTextLayoutManagerSegmentOptions) options
+                           usingBlock: (BOOL (^)(NSTextRange *textSegmentRange,
+                                                 NSRect textSegmentFrame,
+                                                 CGFloat baselinePosition,
+                                                 NSTextContainer *textContainer)) block
+{
+    NSTextContentManager *content = _textContentManager;
+    NSTextRange *document = [self documentRange];
+    NSTextRange *wanted = textRange ? [textRange textRangeByIntersectingWithTextRange: document] : document;
+    if (content == nil || _textContainer == nil || wanted == nil || document == nil)
+        return;
+    NSInteger first = [content offsetFromLocation: [document location] toLocation: [wanted location]];
+    NSInteger last = [content offsetFromLocation: [document location] toLocation: [wanted endLocation]];
+    if (first < 0 || last < first)
+        return;
+    [self ensureLayoutForRange: wanted];
+
+    BOOL wantsRanges = !(options & NSTextLayoutManagerSegmentOptionsRangeNotRequired);
+    NSTextRange * (^rangeOf)(NSRange) = ^NSTextRange *(NSRange characters) {
+        if (!wantsRanges)
+            return nil;
+        id<NSTextLocation> from = [content locationFromLocation: [document location] withOffset: characters.location];
+        id<NSTextLocation> to = [content locationFromLocation: [document location] withOffset: NSMaxRange(characters)];
+        return from && to ? [[[NSTextRange alloc] initWithLocation: from endLocation: to] autorelease] : nil;
+    };
+
+    if (last == first) {
+        NSUInteger length = [[_layoutManager textStorage] length];
+        NSRect lineRect = NSZeroRect;
+        CGFloat x = 0, baseline = 0;
+        if ((NSUInteger) first < length) {
+            NSUInteger glyph = [_layoutManager glyphRangeForCharacterRange: NSMakeRange(first, 1)
+                                                      actualCharacterRange: NULL].location;
+            lineRect = [_layoutManager lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL];
+            x = [_layoutManager boundingRectForGlyphRange: NSMakeRange(glyph, 1) inTextContainer: _textContainer].origin.x;
+            baseline = [_layoutManager locationForGlyphAtIndex: glyph].y;
+        } else {
+            lineRect = [_layoutManager extraLineFragmentRect];
+            if (NSIsEmptyRect(lineRect) && length > 0) {
+                NSUInteger glyph = [_layoutManager glyphRangeForCharacterRange: NSMakeRange(length - 1, 1)
+                                                          actualCharacterRange: NULL].location;
+                lineRect = [_layoutManager lineFragmentUsedRectForGlyphAtIndex: glyph effectiveRange: NULL];
+                x = NSMaxX(lineRect);
+                baseline = [_layoutManager locationForGlyphAtIndex: glyph].y;
+            } else {
+                x = lineRect.origin.x;
+                baseline = NSMaxY(lineRect);
+            }
+        }
+        block(rangeOf(NSMakeRange(first, 0)), NSMakeRect(x, lineRect.origin.y, 0, lineRect.size.height), baseline, _textContainer);
+    } else {
+        NSRange glyphs = [_layoutManager glyphRangeForCharacterRange: NSMakeRange(first, last - first)
+                                                actualCharacterRange: NULL];
+        [_layoutManager enumerateLineFragmentsForGlyphRange: glyphs
+                                                 usingBlock: ^(NSRect lineRect, NSRect usedRect, NSTextContainer *container,
+                                                               NSRange lineGlyphs, BOOL *stop) {
+            NSRange part = NSIntersectionRange(glyphs, lineGlyphs);
+            if (part.length == 0)
+                return;
+            NSRange characters = [_layoutManager characterRangeForGlyphRange: part actualGlyphRange: NULL];
+            NSRect frame = [_layoutManager boundingRectForGlyphRange: part inTextContainer: container];
+            CGFloat baseline = [_layoutManager locationForGlyphAtIndex: part.location].y;
+            if (!block(rangeOf(characters), frame, baseline, container))
+                *stop = YES;
+        }];
+    }
 }
 
 @end

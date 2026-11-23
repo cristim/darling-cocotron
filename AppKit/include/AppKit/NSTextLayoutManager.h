@@ -23,7 +23,7 @@
 #import <AppKit/NSTextContentManager.h>
 #import <AppKit/NSTextView.h>
 
-@class NSTextContainer, NSLayoutManager, NSTextLayoutManager, NSTextLayoutFragment, NSTextElement;
+@class NSTextContainer, NSLayoutManager, NSTextViewportLayoutController, NSTextLayoutManager, NSTextLayoutFragment, NSTextElement;
 
 @protocol NSTextLayoutManagerDelegate <NSObject>
 @optional
@@ -38,6 +38,21 @@
                         atLocation: (id<NSTextLocation>) location
                  defaultAttributes: (NSDictionary *) renderingAttributes;
 @end
+
+typedef NS_ENUM(NSInteger, NSTextLayoutManagerSegmentType) {
+    NSTextLayoutManagerSegmentTypeStandard = 0,
+    NSTextLayoutManagerSegmentTypeSelection = 1,
+    NSTextLayoutManagerSegmentTypeHighlight = 2,
+};
+
+typedef NS_OPTIONS(NSUInteger, NSTextLayoutManagerSegmentOptions) {
+    NSTextLayoutManagerSegmentOptionsNone = 0,
+    NSTextLayoutManagerSegmentOptionsRangeNotRequired = (1 << 0),
+    NSTextLayoutManagerSegmentOptionsMiddleFragmentsExcluded = (1 << 1),
+    NSTextLayoutManagerSegmentOptionsHeadSegmentExtended = (1 << 2),
+    NSTextLayoutManagerSegmentOptionsTailSegmentExtended = (1 << 3),
+    NSTextLayoutManagerSegmentOptionsUpstreamAffinity = (1 << 4),
+};
 
 @interface NSTextLayoutManager : NSObject {
     NSTextContentManager *_textContentManager; // not retained (it owns us)
@@ -72,6 +87,19 @@
 
 // Stored only: layout does not consult it. Weak: it reads nil once the delegate is gone.
 @property(assign) id<NSTextLayoutManagerDelegate> delegate;
+
+// Created on first use. Layout fragments are not produced, so laying out its viewport configures no rendering surfaces.
+@property(readonly, retain) NSTextViewportLayoutController *textViewportLayoutController;
+
+// Calls the block for each line segment of the range (frames in the text container's coordinates) until it answers NO. Segment ranges
+// are nil with NSTextLayoutManagerSegmentOptionsRangeNotRequired.
+- (void) enumerateTextSegmentsInRange: (NSTextRange *) textRange
+                                 type: (NSTextLayoutManagerSegmentType) type
+                              options: (NSTextLayoutManagerSegmentOptions) options
+                           usingBlock: (BOOL (^)(NSTextRange *textSegmentRange,
+                                                 NSRect textSegmentFrame,
+                                                 CGFloat baselinePosition,
+                                                 NSTextContainer *textContainer)) block;
 
 @end
 
