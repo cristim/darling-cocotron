@@ -205,6 +205,29 @@ static void vflAddSpacing(NSMutableArray *result, NSData *predicates, BOOL rever
     }
 }
 
+// Changing the constant or priority of an active constraint invalidates the layout of the view that owns it. Foundation's
+// setters only store the value, and the owner is Foundation-private state, so these replace them for AppKit clients. Their
+// bodies repeat Foundation's stores (src/NSLayoutConstraint.m); once those notify the owner, delete this category.
+@interface NSObject (NSLayoutConstraintOwnerChange)
+- (void) nsli_constraintDidChange: (NSLayoutConstraint *) constraint;
+@end
+
+@implementation NSLayoutConstraint (NSLayoutConstraintInvalidation)
+
+- (void) setConstant: (CGFloat) constant {
+    _constant = constant;
+    if (_active)
+        [_owner nsli_constraintDidChange: self];
+}
+
+- (void) setPriority: (NSLayoutPriority) priority {
+    _priority = priority;
+    if (_active)
+        [_owner nsli_constraintDidChange: self];
+}
+
+@end
+
 @implementation NSLayoutConstraint (NSVisualFormat)
 
 + (NSArray *) constraintsWithVisualFormat: (NSString *) format

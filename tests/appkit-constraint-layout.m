@@ -39,6 +39,17 @@ int main(void) {
     layoutAssert([[root constraints] count]==2 && [left isActive], "common ancestor registration");
     [left setConstant:25]; [root layoutSubtreeIfNeeded];
     layoutAssert(near([child frame].origin.x,25), "constant mutation");
+    // A second change and a priority change invalidate the owner again; a constraint that is not active has no owner to invalidate.
+    [left setConstant:40]; [root layoutSubtreeIfNeeded];
+    layoutAssert(near([child frame].origin.x,40), "repeated constant mutation");
+    NSLayoutConstraint *idle=[[child widthAnchor] constraintEqualToConstant:30];
+    [idle setConstant:35]; [idle setPriority:500]; [root layoutSubtreeIfNeeded];
+    layoutAssert(near([child frame].size.width,80) && ![idle isActive], "inactive constraint changes nothing");
+    [idle setActive:YES]; [root layoutSubtreeIfNeeded];
+    layoutAssert(near([child frame].size.width,80), "weak constraint yields to the intrinsic size");
+    [idle setPriority:1000]; [root layoutSubtreeIfNeeded];
+    layoutAssert(near([child frame].size.width,35), "priority mutation");
+    [idle setActive:NO];
     [root setFrameSize:NSMakeSize(500,400)]; [root layoutSubtreeIfNeeded];
     layoutAssert(near([child frame].origin.y,365), "parent resize");
     NSLayoutConstraint *width=[[child widthAnchor] constraintEqualToAnchor:[root widthAnchor] multiplier:.5];
@@ -180,15 +191,24 @@ int main(void) {
     [guided addSubview:owner];
     NSLayoutGuide *flippedGuide=[[[NSLayoutGuide alloc] init] autorelease];
     [owner addLayoutGuide:flippedGuide];
+    NSLayoutConstraint *guideWidth=[[flippedGuide widthAnchor] constraintEqualToConstant:50];
     [NSLayoutConstraint activateConstraints:@[
         [[flippedGuide leftAnchor] constraintEqualToAnchor:[owner leftAnchor] constant:10],
         [[flippedGuide topAnchor] constraintEqualToAnchor:[owner topAnchor] constant:20],
-        [[flippedGuide widthAnchor] constraintEqualToConstant:50],
+        guideWidth,
         [[flippedGuide heightAnchor] constraintEqualToConstant:30]]];
     [guided layoutSubtreeIfNeeded];
     NSRect fgf=[flippedGuide frame];
     layoutAssert(near(fgf.origin.x,10) && near(fgf.origin.y,20) && near(fgf.size.width,50) && near(fgf.size.height,30),
                  "guide frame under a flipped owner");
+    // A constraint on the guide alone is installed on the guide's owner, and changing it invalidates that owner's layout.
+    layoutAssert([[owner constraints] containsObject:guideWidth], "a single-item guide constraint is installed on the owning view");
+    [guideWidth setConstant:70]; [guided layoutSubtreeIfNeeded];
+    layoutAssert(near([flippedGuide frame].size.width,70), "constant mutation of a single-item guide constraint");
+    NSLayoutGuide *unowned=[[[NSLayoutGuide alloc] init] autorelease];
+    BOOL unownedCaught=NO;
+    @try { [[[unowned widthAnchor] constraintEqualToConstant:5] setActive:YES]; } @catch(NSException *e) { unownedCaught=YES; }
+    layoutAssert(unownedCaught, "a guide without an owning view rejects a constraint");
     // Removing a guide deactivates the constraints that name it, so a later layout pass is clean.
     [owner removeLayoutGuide:flippedGuide];
     BOOL afterRemoval=YES;

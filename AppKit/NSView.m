@@ -3596,6 +3596,11 @@ static NSMutableArray *installedViewConstraints(NSView *view, BOOL create) {
     }
 }
 
+// Called when the constant or priority of a constraint installed here changes: the next layout pass solves with the new value.
+- (void) nsli_constraintDidChange: (NSLayoutConstraint *) constraint {
+    [self _markNeedsLayout];
+}
+
 - (void) nsli_removeConstraint: (NSLayoutConstraint *) constraint {
     NSMutableArray *constraints = installedViewConstraints(self, NO);
     if (constraints != nil && [constraints indexOfObjectIdenticalTo: constraint] != NSNotFound) {

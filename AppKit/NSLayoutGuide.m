@@ -21,6 +21,12 @@
 #import <AppKit/NSView.h>
 #import <Foundation/NSLayoutConstraint.h>
 
+@interface NSView (NSLayoutGuideConstraintOwner)
+- (void) nsli_addConstraint: (NSLayoutConstraint *) constraint;
+- (void) nsli_removeConstraint: (NSLayoutConstraint *) constraint;
+- (void) nsli_constraintDidChange: (NSLayoutConstraint *) constraint;
+@end
+
 @implementation NSLayoutGuide
 
 - (instancetype) init {
@@ -70,6 +76,23 @@
 
 - (id) nsli_superitem {
     return _owningView;
+}
+
+// A constraint that names only a guide is installed on the guide's owning view, which lays out the guide; Foundation sends
+// the installation messages to the item itself in that case.
+- (void) nsli_addConstraint: (NSLayoutConstraint *) constraint {
+    if (_owningView == nil)
+        [NSException raise: NSInvalidArgumentException
+                    format: @"A layout guide must be added to a view before it is constrained: %@", self];
+    [_owningView nsli_addConstraint: constraint];
+}
+
+- (void) nsli_removeConstraint: (NSLayoutConstraint *) constraint {
+    [_owningView nsli_removeConstraint: constraint];
+}
+
+- (void) nsli_constraintDidChange: (NSLayoutConstraint *) constraint {
+    [_owningView nsli_constraintDidChange: constraint];
 }
 
 // As for a view (NSView (NSViewLayoutState)): Cocotron's layout pass owns no native solver, and a guide may take part
