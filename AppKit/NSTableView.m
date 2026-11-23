@@ -1330,8 +1330,26 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     return [_delegate respondsToSelector: @selector(tableView:viewForTableColumn:row:)];
 }
 
+// The object a cell view for the row shows. The documentation says the table view sets the object value of the cell views the
+// delegate makes, from the data source; that it is nil when the data source has none is GUESS (rung 6).
+- (id) _objectValueForCellViewAtColumn: (NSTableColumn *) column row: (NSInteger) row {
+    if ([_dataSource respondsToSelector: @selector(tableView:objectValueForTableColumn:row:)])
+        return [_dataSource tableView: self objectValueForTableColumn: column row: row];
+    return nil;
+}
+
+// Gives a cell view the delegate returned the object of its row, at every request (the delegate may hand back a view it reused).
+- (NSView *) _cellViewFromDelegate: (NSView *) view column: (NSTableColumn *) column row: (NSInteger) row {
+    if ([view isKindOfClass: [NSTableCellView class]]) {
+        id object = [self _objectValueForCellViewAtColumn: column row: row];
+        if (object != nil)
+            [(NSTableCellView *) view setObjectValue: object];
+    }
+    return view;
+}
+
 - (NSView *) _delegateViewForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
-    return [_delegate tableView: self viewForTableColumn: column row: row];
+    return [self _cellViewFromDelegate: [_delegate tableView: self viewForTableColumn: column row: row] column: column row: row];
 }
 
 // The cell views the delegate made, by "column,row". State is associated, not an ivar: subclasses from the system's image keep
