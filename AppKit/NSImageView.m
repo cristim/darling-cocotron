@@ -24,6 +24,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSRaise.h>
 
+@interface NSImageCell (NSImageViewImageValue)
+- (NSImage *) _imageValue;
+@end
+
 @implementation NSImageView
 
 + (Class) cellClass {
@@ -111,9 +115,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self setNeedsDisplay: YES];
 }
 
-// The size of its image; a view without one asks for no size (the cell's own answer, 10000 by 10000, is not a size to lay out by).
+// The size of the image it draws, which is the cell's image or else an image object value (what a value binding sets); a
+// view with neither asks for no size (the cell's own answer, 10000 by 10000, is not a size to lay out by).
 - (NSSize) intrinsicContentSize {
-    NSImage *image = [_cell image];
+    NSImage *image = [(NSImageCell *) _cell _imageValue];
     return image != nil ? [image size] : NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
 
