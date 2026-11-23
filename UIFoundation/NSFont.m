@@ -562,6 +562,9 @@ static NSLock *_cacheLock = nil;
 + (NSFont *) fontWithDescriptor: (NSFontDescriptor *) descriptor
                            size: (CGFloat) size
 {
+    // Size 0 means "the size of the descriptor", or the system size when it has none.
+    if (size == 0)
+        size = [descriptor pointSize] > 0 ? [descriptor pointSize] : [NSFont systemFontSize];
 
     NSDictionary *attributes = [descriptor fontAttributes];
     NSString *fontName = [attributes objectForKey: NSFontNameAttribute];
