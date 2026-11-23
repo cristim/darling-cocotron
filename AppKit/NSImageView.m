@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSImage.h>
 #import <AppKit/NSImageCell.h>
 #import <AppKit/NSImageView.h>
+#import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSRaise.h>
 
 @implementation NSImageView
@@ -106,7 +107,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setImage: (NSImage *) image {
     [_cell setImage: image];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
+}
+
+// The size of its image; a view without one asks for no size (the cell's own answer, 10000 by 10000, is not a size to lay out by).
+- (NSSize) intrinsicContentSize {
+    NSImage *image = [_cell image];
+    return image != nil ? [image size] : NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
 
 - (void) setValuePath: (NSString *) path {

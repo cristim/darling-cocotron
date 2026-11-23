@@ -330,11 +330,13 @@ static NSMutableDictionary *cellClassDictionary = nil;
 
 - (void) setFont: (NSFont *) font {
     [_cell setFont: font];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setImage: (NSImage *) image {
     [[self cell] setImage: image];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
@@ -401,42 +403,49 @@ static NSMutableDictionary *cellClassDictionary = nil;
 - (void) setObjectValue: (id<NSCopying>) object {
     [self abortEditing];
     [(NSCell *) [self selectedCell] setObjectValue: object];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setStringValue: (NSString *) value {
     [self abortEditing];
     [[self selectedCell] setStringValue: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setIntValue: (int) value {
     [self abortEditing];
     [[self selectedCell] setIntValue: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setFloatValue: (float) value {
     [self abortEditing];
     [[self selectedCell] setFloatValue: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setDoubleValue: (double) value {
     [self abortEditing];
     [[self selectedCell] setDoubleValue: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setIntegerValue: (NSInteger) value {
     [self abortEditing];
     [[self selectedCell] setIntegerValue: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setAttributedStringValue: (NSAttributedString *) value {
     [self abortEditing];
     [[self selectedCell] setAttributedStringValue: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
