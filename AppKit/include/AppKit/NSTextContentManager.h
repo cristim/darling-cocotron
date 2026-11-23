@@ -26,6 +26,17 @@
 
 APPKIT_EXPORT NSString *const NSTextContentStorageUnsupportedAttributeAddedNotification;
 
+@class NSTextContentManager, NSTextElement;
+
+@protocol NSTextContentManagerDelegate <NSObject>
+@optional
+- (NSTextElement *) textContentManager: (NSTextContentManager *) textContentManager
+                 textElementAtLocation: (id<NSTextLocation>) location;
+- (BOOL) textContentManager: (NSTextContentManager *) textContentManager
+        shouldEnumerateTextElement: (NSTextElement *) textElement
+                           options: (NSUInteger) options;
+@end
+
 @interface NSTextContentManager : NSObject {
     NSMutableArray *_textLayoutManagers;
     NSTextLayoutManager *_primaryTextLayoutManager; // one of _textLayoutManagers
@@ -34,6 +45,9 @@ APPKIT_EXPORT NSString *const NSTextContentStorageUnsupportedAttributeAddedNotif
     NSInteger _editingTransactionDepth;
     BOOL _includesTextListMarkers;
 }
+
+// Stored only: the content manager does not consult it. Weak: it reads nil once the delegate is gone.
+@property(assign) id<NSTextContentManagerDelegate> delegate;
 
 @property(readonly, copy) NSArray *textLayoutManagers;
 @property(assign) NSTextLayoutManager *primaryTextLayoutManager;

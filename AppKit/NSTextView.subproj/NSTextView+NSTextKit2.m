@@ -24,20 +24,31 @@
 #import <AppKit/NSTextContentManager.h>
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextView.h>
+#import <objc/runtime.h>
 
 @implementation NSTextView (NSTextKit2)
 
 + (instancetype) textViewUsingTextLayoutManager: (BOOL) usingTextLayoutManager {
-    // Only TextKit 1 text views exist here.
+    // The text view made here is a TextKit 1 view (no text layout manager).
     return [[[self alloc] initWithFrame: NSZeroRect] autorelease];
 }
 
 - (NSTextLayoutManager *) textLayoutManager {
-    return nil;
+    return [[self textContainer] textLayoutManager];
+}
+
+static const char NSTextViewTextLayoutManagerKey;
+
+- (void) _darlingKeepTextLayoutManager {
+    objc_setAssociatedObject(self, &NSTextViewTextLayoutManagerKey, [self textLayoutManager],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (NSTextContentStorage *) textContentStorage {
-    return nil;
+    NSTextContentManager *manager = [[self textLayoutManager] textContentManager];
+    return [manager isKindOfClass: [NSTextContentStorage class]]
+                   ? (NSTextContentStorage *) manager
+                   : nil;
 }
 
 @end
