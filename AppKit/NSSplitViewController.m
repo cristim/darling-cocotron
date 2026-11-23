@@ -20,6 +20,12 @@
 #import <AppKit/NSSplitView.h>
 #import <AppKit/NSSplitViewController.h>
 #import <AppKit/NSSplitViewItem.h>
+#import <objc/runtime.h>
+
+// The size an item's view had when it joined the split view, kept until the item is laid out as a non-flexible item. Associated, not
+// an ivar: an app subclasses this controller from the system's image, which fixes the instance layout (which is also why the
+// ivar _itemsLaidOut stays in the header, now unused).
+static char joinSizeKey;
 
 @implementation NSSplitViewController
 
@@ -75,8 +81,12 @@
 }
 
 // Lays the items out along the split axis as macOS does: collapsed items are hidden and take no space, each other
-// item keeps its thickness within its minimum and maximum (its minimum the first time), and the item with the lowest
-// holding priority, the last of equals, takes the rest.
+// item keeps its thickness within its minimum and maximum, and the item with the lowest holding priority, the last of
+// equals, takes the rest. An item's first thickness is its preferred fraction of the split view if it has one, else the
+// thickness its view had when it joined (a nib sizes it), else its minimum; it applies when the item is first laid out as
+// a non-flexible item, so an item that was the flexible one while the others were still joining keeps it for later. The
+// documentation names the preferred fraction and the minimum, not the view's own size; that the view's size counts is
+// GUESS (rung 6).
 - (void) _layoutSplitViewItems {
     NSSplitView *splitView = _splitView;
     if (splitView == nil || _layingOutItems || [_splitViewItems count] == 0)
@@ -117,12 +127,21 @@
         CGFloat lo = [item minimumThickness] >= 0 ? [item minimumThickness] : 0;
         CGFloat hi = [item maximumThickness] >= 0 ? [item maximumThickness] : CGFLOAT_MAX;
         CGFloat current = vertical ? NSWidth(frame) : NSHeight(frame);
-        CGFloat wanted = (_itemsLaidOut && current > 0) ? current : lo;
-        thickness[i] = MIN(MAX(wanted, lo), hi);
-        if (item == flexible)
+        CGFloat wanted = current > 0 ? current : lo;
+        NSValue *joinSize = objc_getAssociatedObject(item, &joinSizeKey);
+        if (item == flexible) {
             thickness[i] = 0;
-        else
-            taken += thickness[i];
+            continue;
+        }
+        if (joinSize != nil) {
+            NSSize joined = [joinSize sizeValue];
+            CGFloat joinThickness = vertical ? joined.width : joined.height;
+            wanted = [item preferredThicknessFraction] >= 0 ? [item preferredThicknessFraction] * space
+                   : (joinThickness > 0 ? joinThickness : lo);
+            objc_setAssociatedObject(item, &joinSizeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        thickness[i] = MIN(MAX(wanted, lo), hi);
+        taken += thickness[i];
     }
     for (NSUInteger i = 0; i < count; i++) {
         NSSplitViewItem *item = [visible objectAtIndex: i];
@@ -142,12 +161,39 @@
         position += thickness[i] + divider;
     }
     _layingOutItems = NO;
-    _itemsLaidOut = YES;
     [splitView setNeedsDisplay: YES];
+}
+
+// The widths the items' views had when they joined only matter until every item has joined; after that the current frames rule, so a
+// flexible item that later stops being flexible keeps the width it has instead of jumping back to its nib width.
+- (void) _dropJoinSizes {
+    for (NSSplitViewItem *item in _splitViewItems)
+        objc_setAssociatedObject(item, &joinSizeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (void) splitView: (NSSplitView *) splitView resizeSubviewsWithOldSize: (NSSize) oldSize {
     [self _layoutSplitViewItems];
+    [self _dropJoinSizes];
+}
+
+// NSSplitView's -adjustSubviews, which a view joining or leaving needs for the resize notifications it posts,
+// rescales every subview in proportion. That would change the thickness an item already has, so the items' frames are put back
+// and -_layoutSplitViewItems decides the thickness.
+- (void) _adjustSubviewsKeepingItemFrames {
+    NSSplitView *splitView = [self splitView];
+    NSMutableArray *views = [NSMutableArray array];
+    NSMutableArray *frames = [NSMutableArray array];
+
+    for (NSSplitViewItem *item in _splitViewItems) {
+        NSView *view = [[item viewController] view];
+        if (view != nil && [view superview] == splitView) {
+            [views addObject: view];
+            [frames addObject: [NSValue valueWithRect: [view frame]]];
+        }
+    }
+    [splitView adjustSubviews];
+    for (NSUInteger i = 0; i < [views count]; i++)
+        [[views objectAtIndex: i] setFrame: [[frames objectAtIndex: i] rectValue]];
 }
 
 - (void) _addViewOfItemAtIndex: (NSUInteger) index {
@@ -158,11 +204,13 @@
 
     if (view == nil)
         return;
+    objc_setAssociatedObject([_splitViewItems objectAtIndex: index], &joinSizeKey, [NSValue valueWithSize: [view frame].size],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [view removeFromSuperview];
     [splitView addSubview: view
                positioned: previous ? NSWindowAbove : NSWindowBelow
                relativeTo: previous];
-    [splitView adjustSubviews];
+    [self _adjustSubviewsKeepingItemFrames];
     [self _layoutSplitViewItems];
 }
 
@@ -205,7 +253,8 @@
     [item retain];
     if (_view != nil) {
         [[[item viewController] view] removeFromSuperview];
-        [[self splitView] adjustSubviews];
+        [self _adjustSubviewsKeepingItemFrames];
+        [self _layoutSplitViewItems];
     }
     [_splitViewItems removeObjectAtIndex: index];
     [super removeChildViewControllerAtIndex: index];
@@ -238,6 +287,10 @@
         [[self splitView] setDelegate: (id) self];
     for (NSUInteger i = 0; i < [_splitViewItems count]; i++)
         [self _addViewOfItemAtIndex: i];
+    // A split view that has no size yet has not laid anything out; the first real layout (a resize) uses the join sizes, then drops them.
+    NSSize size = [[self splitView] frame].size;
+    if (size.width > 0 && size.height > 0)
+        [self _dropJoinSizes];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
