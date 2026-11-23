@@ -166,6 +166,13 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
 
 + (NSApplication *) sharedApplication {
     if (NSApp == nil) {
+        // The file-coordination daemon Darling ships answers its own protocol, not the one the system Foundation's NSFileCoordinator
+        // speaks, so a claim is never granted and the calling thread waits for ever (Notes: a worker holds an @synchronized lock inside
+        // such a claim and quitting blocks on the same lock). With this default set the claim code does not use the daemon. The name
+        // is the one Notes' own log reports; the effect (the accessor runs without a daemon) is a GUESS checked by the Notes run.
+        [[NSUserDefaults standardUserDefaults]
+                registerDefaults: [NSDictionary dictionaryWithObject: [NSNumber numberWithBool: YES]
+                                                              forKey: @"NSFileCoordinatorDoesNothing"]];
         [[self alloc] init]; // NSApp must be nil inside init
     }
     return NSApp;
