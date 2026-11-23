@@ -1378,9 +1378,12 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
     NSView *cellView = [self _cellViewAtColumn: column row: row];
     if (cellView != nil) {
         [cellView setFrame: [self frameOfCellAtColumn: column row: row]];
+        [cellView setHidden: NO];
+        // The window's layout pass is over by the time the table draws, so the cell view's constraints are solved here, before the
+        // view joins the table: a view that still needs layout would mark the table and the window above it for a full pass.
+        [cellView layoutSubtreeIfNeeded];
         if ([cellView superview] != self)
             [self addSubview: cellView];
-        [cellView setHidden: NO];
         [cellView displayRectIgnoringOpacity: [cellView bounds]];
     }
 }

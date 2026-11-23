@@ -1241,7 +1241,7 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
         _bounds.size = CGSizeApplyAffineTransform(frame.size, transform);
     }
     _frame = frame;
-    _needsLayout = YES;
+    [self _markNeedsLayout];
 
     [_window invalidateCursorRectsForView: self]; // this also invalidates
                                                   // tracking areas
@@ -1369,6 +1369,9 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
     if (_layer != nil)
         [self _removeLayerFromSuperlayer];
     _superview = superview;
+    // A view whose constraints changed while it had no superview (a nib's view) brings that to the hierarchy it joins.
+    if (_superview != nil && (_needsLayout || _needsUpdateConstraints))
+        [self _markNeedsLayout];
     [self _updateLayerVisibility];
     if (_layer != nil && _superview != nil)
         [self _addLayerToSuperlayer];
@@ -3376,8 +3379,32 @@ static CGFloat backingScaleFactor(NSView *view) {
     return _needsLayout;
 }
 
+// Name observed as an unrecognized selector sent to a view by a guest application's text view during a layout pass (rung 4);
+// behaviour is GUESS (rung 6): the same as -setNeedsLayout: YES.
+- (void) _setNeedsLayout {
+    [self setNeedsLayout: YES];
+}
+
+// A layout pass starts at a view that needs layout (the window's root view), so the views above one that needs it must be marked.
+// Cocotron's frame and constraint paths mark through this method, not through -setNeedsLayout:, which a subclass may override. The walk does not
+// stop at a view that is already marked: a view's flag may outlive its parent's (a -layout that does not call super).
+// The frames the solver of a layout pass sets mark only the view they belong to; the pass owns the views above it. Main thread only,
+// as AppKit is.
+static NSInteger layoutPassDepth;
+
+- (void) _markNeedsLayout {
+    _needsLayout = YES;
+    if (layoutPassDepth > 0)
+        return;
+    for (NSView *ancestor = _superview; ancestor != nil; ancestor = ancestor->_superview)
+        ancestor->_needsLayout = YES;
+}
+
 - (void) setNeedsLayout: (BOOL) flag {
-    _needsLayout = flag;
+    if (flag)
+        [self _markNeedsLayout];
+    else
+        _needsLayout = NO;
 }
 
 - (BOOL) needsUpdateConstraints {
@@ -3387,7 +3414,7 @@ static CGFloat backingScaleFactor(NSView *view) {
 - (void) setNeedsUpdateConstraints: (BOOL) flag {
     _needsUpdateConstraints = flag;
     if (flag) {
-        _needsLayout = YES;
+        [self _markNeedsLayout];
         [[self window] setViewsNeedDisplay: YES];
     }
 }
@@ -3492,7 +3519,7 @@ static id anchorForView(NSView *view, NSString *className,
 }
 
 - (void) invalidateIntrinsicContentSize {
-    _needsLayout = YES;
+    [self _markNeedsLayout];
 }
 
 static char installedViewLayoutGuidesKey;
@@ -3627,8 +3654,11 @@ static NSMutableArray *installedViewConstraints(NSView *view, BOOL create) {
 }
 
 - (void) _layoutSubtreeAfterUpdatingConstraints {
-    if (_needsLayout)
+    // Cleared here, not left to -layout: an override that does not call super would keep the flag.
+    if (_needsLayout) {
+        _needsLayout = NO;
         [self layout];
+    }
     NSArray *children = [_subviews copy];
     @try {
         for (NSView *child in children) {
@@ -3646,9 +3676,14 @@ static NSMutableArray *installedViewConstraints(NSView *view, BOOL create) {
     }
     // Finish the update phase for the whole subtree before laying out any view.
     [self updateConstraintsForSubtreeIfNeeded];
-    DarlingLayoutSubtree(self);
+    layoutPassDepth++;
+    @try {
+        DarlingLayoutSubtree(self);
+    } @finally {
+        layoutPassDepth--;
+    }
+    // Each view clears its own flag before its -layout, so a relayout requested from a -layout stays marked for the next pass.
     [self _layoutSubtreeAfterUpdatingConstraints];
-    _needsLayout = NO;
 }
 
 @end
