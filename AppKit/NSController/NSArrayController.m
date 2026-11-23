@@ -69,27 +69,36 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #pragma mark -
 #pragma mark Initialization and Tear Down
 
-+ (void) initialize {
-    [self setKeys: [NSArray arrayWithObjects: @"content", nil]
-            triggerChangeNotificationsForDependentKey: @"contentArray"];
-    [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray",
-                                              @"selectionIndexes", nil]
-            triggerChangeNotificationsForDependentKey: @"selection"];
-    [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray",
-                                              @"selectionIndexes", @"selection",
-                                              nil]
-            triggerChangeNotificationsForDependentKey: @"selectionIndex"];
-    [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray",
-                                              @"selectionIndexes", @"selection",
-                                              nil]
-            triggerChangeNotificationsForDependentKey: @"selectedObjects"];
+// Class methods, not +setKeys:triggerChangeNotificationsForDependentKey:, because the guest's Foundation keeps that table per class: a
+// subclass with its own +initialize (as an application's may) was never registered.
++ (NSSet *) keyPathsForValuesAffectingContentArray {
+    return [NSSet setWithObject: @"content"];
+}
 
-    [self setKeys: [NSArray arrayWithObjects: @"selectionIndexes", nil]
-            triggerChangeNotificationsForDependentKey: @"canRemove"];
-    [self setKeys: [NSArray arrayWithObjects: @"selectionIndexes", nil]
-            triggerChangeNotificationsForDependentKey: @"canSelectNext"];
-    [self setKeys: [NSArray arrayWithObjects: @"selectionIndexes", nil]
-            triggerChangeNotificationsForDependentKey: @"canSelectPrevious"];
++ (NSSet *) keyPathsForValuesAffectingSelection {
+    return [NSSet setWithObjects: @"content", @"contentArray", @"selectionIndexes", nil];
+}
+
++ (NSSet *) keyPathsForValuesAffectingSelectionIndex {
+    return [NSSet setWithObjects: @"content", @"contentArray", @"selectionIndexes", @"selection", nil];
+}
+
++ (NSSet *) keyPathsForValuesAffectingSelectedObjects {
+    return [NSSet setWithObjects: @"content", @"contentArray", @"selectionIndexes", @"selection", nil];
+}
+
++ (NSSet *) keyPathsForValuesAffectingCanRemove {
+    NSMutableSet *keys = [[[super keyPathsForValuesAffectingCanRemove] mutableCopy] autorelease];
+    [keys addObject: @"selectionIndexes"];
+    return keys;
+}
+
++ (NSSet *) keyPathsForValuesAffectingCanSelectNext {
+    return [NSSet setWithObject: @"selectionIndexes"];
+}
+
++ (NSSet *) keyPathsForValuesAffectingCanSelectPrevious {
+    return [NSSet setWithObject: @"selectionIndexes"];
 }
 
 - (id) initWithCoder: (NSCoder *) coder {

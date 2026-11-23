@@ -55,15 +55,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @end
 
 @implementation NSObjectController
-+ (void) initialize {
-    [self setKeys: [NSArray arrayWithObjects: @"editable", nil]
-            triggerChangeNotificationsForDependentKey: @"canAdd"];
-    [self setKeys: [NSArray arrayWithObjects: @"editable", nil]
-            triggerChangeNotificationsForDependentKey: @"canInsert"];
-    [self setKeys: [NSArray arrayWithObjects: @"editable", @"selection", nil]
-            triggerChangeNotificationsForDependentKey: @"canRemove"];
-    [self setKeys: [NSArray arrayWithObjects: @"content", nil]
-            triggerChangeNotificationsForDependentKey: @"contentObject"];
+// Class methods, not +setKeys:triggerChangeNotificationsForDependentKey:, because the guest's Foundation keeps that table per class: a
+// subclass with its own +initialize (as an application's may) was never registered.
++ (NSSet *) keyPathsForValuesAffectingCanAdd {
+    return [NSSet setWithObject: @"editable"];
+}
+
++ (NSSet *) keyPathsForValuesAffectingCanInsert {
+    return [NSSet setWithObject: @"editable"];
+}
+
++ (NSSet *) keyPathsForValuesAffectingCanRemove {
+    return [NSSet setWithObjects: @"editable", @"selection", nil];
+}
+
++ (NSSet *) keyPathsForValuesAffectingContentObject {
+    return [NSSet setWithObject: @"content"];
 }
 
 - (id) init {

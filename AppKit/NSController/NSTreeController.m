@@ -79,17 +79,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSTreeController
 
-+ (void) initialize {
-    [self setKeys: [NSArray arrayWithObjects: @"content", nil]
-            triggerChangeNotificationsForDependentKey: @"contentArray"];
-    NSArray *selectionKeys = [NSArray
-            arrayWithObjects: @"content", @"selectionIndexPaths", nil];
-    [self setKeys: selectionKeys
-            triggerChangeNotificationsForDependentKey: @"selectionIndexPath"];
-    [self setKeys: selectionKeys
-            triggerChangeNotificationsForDependentKey: @"selectedObjects"];
-    [self setKeys: selectionKeys
-            triggerChangeNotificationsForDependentKey: @"selectedNodes"];
+// Class methods, not +setKeys:triggerChangeNotificationsForDependentKey:, because the guest's Foundation keeps that table per class: a
+// subclass with its own +initialize (as an application's may) was never registered.
++ (NSSet *) keyPathsForValuesAffectingContentArray {
+    return [NSSet setWithObject: @"content"];
+}
+
++ (NSSet *) keyPathsForValuesAffectingSelectionIndexPath {
+    return [NSSet setWithObjects: @"content", @"selectionIndexPaths", nil];
+}
+
++ (NSSet *) keyPathsForValuesAffectingSelectedObjects {
+    return [NSSet setWithObjects: @"content", @"selectionIndexPaths", nil];
+}
+
++ (NSSet *) keyPathsForValuesAffectingSelectedNodes {
+    return [NSSet setWithObjects: @"content", @"selectionIndexPaths", nil];
 }
 
 - (id) init {

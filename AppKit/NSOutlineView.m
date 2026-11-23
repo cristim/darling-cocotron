@@ -92,9 +92,10 @@ NSString *const NSOutlineViewDisclosureButtonKey =
 
 @implementation NSOutlineView
 
-+ (void) initialize {
-    [self setKeys: [NSArray arrayWithObject: @"selectedRowIndexes"]
-            triggerChangeNotificationsForDependentKey: @"selectedIndexPaths"];
+// A class method, not +setKeys:triggerChangeNotificationsForDependentKey:, because the guest's Foundation keeps that table per class: a
+// subclass with its own +initialize (as an application's may) was never registered.
++ (NSSet *) keyPathsForValuesAffectingSelectedIndexPaths {
+    return [NSSet setWithObject: @"selectedRowIndexes"];
 }
 
 // Items come from the data source when it provides content, else from the tree
