@@ -61,6 +61,7 @@ typedef struct {
 @end
 
 @interface NSTextContainer (NSTextContainer_layoutManagerDetach)
+- (NSLayoutManager *) _darlingLayoutManager;
 - (void) _darlingDetachFromLayoutManager: (NSLayoutManager *) layoutManager;
 @end
 
@@ -122,7 +123,7 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
                 addObjectsFromArray:
                         [keyed decodeObjectForKey: @"NSTextContainers"]];
         for (NSTextContainer *container in _textContainers) {
-            if ([container layoutManager] == nil) {
+            if ([container _darlingLayoutManager] == nil) {
                 [container setLayoutManager: self];
             }
         }

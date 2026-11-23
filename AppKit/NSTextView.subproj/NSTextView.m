@@ -68,6 +68,8 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
 @interface NSTextContainer (NSTextContainer_textViewTracking)
 - (void) _darlingResizeToTextView;
+// The stored layout manager: a TextKit 2 subclass overrides -layoutManager with an assertion, Cocotron's own code must not reach it.
+- (NSLayoutManager *) _darlingLayoutManager;
 @end
 
 @interface NSTextView (NSTextView_textCompletion)
@@ -284,7 +286,7 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) replaceTextStorage: (NSTextStorage *) textStorage {
-    NSLayoutManager *layoutManager = [self layoutManager];
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     if (layoutManager)
         [layoutManager replaceTextStorage: textStorage];
     else
@@ -313,7 +315,7 @@ static NSTextView *s_targetTextView = nil;
         [_textContainer setTextView: self];
         _textContainerInset = NSMakeSize(4, 4);
 
-        NSLayoutManager *lm = [_textContainer layoutManager];
+        NSLayoutManager *lm = [_textContainer _darlingLayoutManager];
         if (lm != nil) {
             _textStorage = [[lm textStorage] retain];
             if (_textStorage != nil) {
@@ -419,7 +421,7 @@ static NSTextView *s_targetTextView = nil;
     [_textContainer setTextView: self];
     _textContainerInset = NSMakeSize(0, 0);
 
-    NSTextStorage *storage = [[_textContainer layoutManager] textStorage];
+    NSTextStorage *storage = [[_textContainer _darlingLayoutManager] textStorage];
     if (storage != nil) {
         [self _setTextStorage: storage];
     }
@@ -452,7 +454,7 @@ static NSTextView *s_targetTextView = nil;
                                           NSBackgroundColorAttributeName, nil]
             retain];
 
-    [self _setTextStorage: [[container layoutManager] textStorage]];
+    [self _setTextStorage: [[container _darlingLayoutManager] textStorage]];
     [self _darlingKeepTextLayoutManager];
 
     [self setBoundsOrigin: NSMakePoint(-_textContainerInset.width,
@@ -594,8 +596,14 @@ static NSTextView *s_targetTextView = nil;
     return [_textContainer layoutManager];
 }
 
+// Cocotron's own code reads the layout manager here, not through -layoutManager, which a TextKit 2 subclass may override
+// (the application asserts that TextKit 1 access is restricted on its text view and container).
+- (NSLayoutManager *) _darlingLayoutManager {
+    return [_textContainer _darlingLayoutManager];
+}
+
 - (NSTextStorage *) textStorage {
-    NSTextStorage *storage = [[self layoutManager] textStorage];
+    NSTextStorage *storage = [[self _darlingLayoutManager] textStorage];
     if (storage != nil) {
         if (_textStorage != storage) {
             [self _setTextStorage: storage];
@@ -661,7 +669,7 @@ static NSTextView *s_targetTextView = nil;
             [_textStorage release];
             _ownsTextStorage = NO;
         }
-        _textStorage = [[_textContainer layoutManager] textStorage];
+        _textStorage = [[_textContainer _darlingLayoutManager] textStorage];
         [self _darlingKeepTextLayoutManager];
     }
 }
@@ -833,7 +841,7 @@ static NSTextView *s_targetTextView = nil;
     }
 
     if (!_isContinuousSpellCheckingEnabled)
-        [[self layoutManager]
+        [[self _darlingLayoutManager]
                 removeTemporaryAttribute: NSSpellingStateAttributeName
                        forCharacterRange: NSMakeRange(0,
                                                       [[self string] length])];
@@ -1031,7 +1039,7 @@ static NSTextView *s_targetTextView = nil;
     rect.origin.y = roundf(rect.origin.y);
     CGContextClipToRect(context, rect);
 
-    NSLayoutManager *layoutManager = [self layoutManager];
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     NSPoint origin = [self textContainerOrigin];
 
     NSRange glyphRange;
@@ -1044,7 +1052,7 @@ static NSTextView *s_targetTextView = nil;
     glyphRect.origin.y -= _textContainerInset.height;
 
     if (NSIntersectsRect(glyphRect,
-                         [[self layoutManager] extraLineFragmentRect])) {
+                         [[self _darlingLayoutManager] extraLineFragmentRect])) {
         glyphRange.location = [layoutManager numberOfGlyphs] - 1;
         glyphRange.length = 1;
     } else {
@@ -1067,22 +1075,22 @@ static NSTextView *s_targetTextView = nil;
 
     if (range.length == 0) {
         if (range.location >= [_textStorage length]) {
-            [[self layoutManager] ensureLayoutForTextContainer: _textContainer];
-            result = [[self layoutManager] extraLineFragmentUsedRect];
+            [[self _darlingLayoutManager] ensureLayoutForTextContainer: _textContainer];
+            result = [[self _darlingLayoutManager] extraLineFragmentUsedRect];
             if (NSIsEmptyRect(result) && [_textStorage length]) {
                 NSUInteger rectCount = 0;
                 // Get the last used fragment rect
                 range = NSMakeRange([_textStorage length] - 1, 1);
-                range = [[self layoutManager]
+                range = [[self _darlingLayoutManager]
                         glyphRangeForCharacterRange: range
                                actualCharacterRange: NULL];
-                result = [[self layoutManager]
+                result = [[self _darlingLayoutManager]
                         lineFragmentUsedRectForGlyphAtIndex: range.location
                                              effectiveRange: NULL];
 
                 // Check the direction for that location
                 uint8_t level;
-                [[self layoutManager] getGlyphsInRange: range
+                [[self _darlingLayoutManager] getGlyphsInRange: range
                                                 glyphs: NULL
                                       characterIndexes: NULL
                                      glyphInscriptions: NULL
@@ -1099,7 +1107,7 @@ static NSTextView *s_targetTextView = nil;
             result.size.width = 1;
         } else {
             NSUInteger rectCount = 0;
-            NSRect *rectArray = [[self layoutManager]
+            NSRect *rectArray = [[self _darlingLayoutManager]
                       rectArrayForCharacterRange: range
                     withinSelectedCharacterRange: range
                                  inTextContainer: [self textContainer]
@@ -1109,13 +1117,13 @@ static NSTextView *s_targetTextView = nil;
         result.size.width = 1;
     } else {
         if (range.location >= [_textStorage length]) {
-            result = [[self layoutManager] extraLineFragmentRect];
+            result = [[self _darlingLayoutManager] extraLineFragmentRect];
         } else {
             NSRange glyphRange =
-                    [[self layoutManager] glyphRangeForCharacterRange: range
+                    [[self _darlingLayoutManager] glyphRangeForCharacterRange: range
                                                  actualCharacterRange: NULL];
 
-            result = [[self layoutManager]
+            result = [[self _darlingLayoutManager]
                     boundingRectForGlyphRange: glyphRange
                               inTextContainer: [self textContainer]];
         }
@@ -1189,7 +1197,7 @@ static NSTextView *s_targetTextView = nil;
         }
 
         NSArray *markers =
-                [[self layoutManager] rulerMarkersForTextView: self
+                [[self _darlingLayoutManager] rulerMarkersForTextView: self
                                                paragraphStyle: style
                                                         ruler: ruler];
         [ruler setMarkers: markers];
@@ -1448,14 +1456,14 @@ static NSTextView *s_targetTextView = nil;
     range.location = NSMaxRange(range);
     range.length = 0;
     if (range.location < length) {
-        NSRange line = [[self layoutManager]
+        NSRange line = [[self _darlingLayoutManager]
                 _softLineRangeForCharacterAtIndex: range.location];
         NSUInteger max = NSMaxRange(line);
 
         if (max >= length)
             range.location = length;
         else {
-            NSRange nextLine = [[self layoutManager]
+            NSRange nextLine = [[self _darlingLayoutManager]
                     _softLineRangeForCharacterAtIndex: max + 1];
             NSUInteger offset = range.location - line.location;
 
@@ -1478,13 +1486,13 @@ static NSTextView *s_targetTextView = nil;
 
     if (delta < length) {
         NSRange line =
-                [[self layoutManager] _softLineRangeForCharacterAtIndex: delta];
+                [[self _darlingLayoutManager] _softLineRangeForCharacterAtIndex: delta];
         NSUInteger max = NSMaxRange(line);
 
         if (max >= length)
             delta = length;
         else {
-            NSRange nextLine = [[self layoutManager]
+            NSRange nextLine = [[self _darlingLayoutManager]
                     _softLineRangeForCharacterAtIndex: max + 1];
             NSUInteger offset = delta - line.location;
 
@@ -1530,11 +1538,11 @@ static NSTextView *s_targetTextView = nil;
     range.length = 0;
 
     if (range.location <= length) {
-        NSRange line = [[self layoutManager]
+        NSRange line = [[self _darlingLayoutManager]
                 _softLineRangeForCharacterAtIndex: range.location];
 
         if (line.location > 0) {
-            NSRange prevLine = [[self layoutManager]
+            NSRange prevLine = [[self _darlingLayoutManager]
                     _softLineRangeForCharacterAtIndex: line.location - 1];
             NSUInteger offset = range.location - line.location;
 
@@ -1561,10 +1569,10 @@ static NSTextView *s_targetTextView = nil;
 
     if (delta <= length) {
         NSRange line =
-                [[self layoutManager] _softLineRangeForCharacterAtIndex: delta];
+                [[self _darlingLayoutManager] _softLineRangeForCharacterAtIndex: delta];
 
         if (line.location > 0) {
-            NSRange prevLine = [[self layoutManager]
+            NSRange prevLine = [[self _darlingLayoutManager]
                     _softLineRangeForCharacterAtIndex: line.location - 1];
             NSUInteger offset = delta - line.location;
 
@@ -1611,7 +1619,7 @@ static NSTextView *s_targetTextView = nil;
                 [string paragraphRangeForRange: NSMakeRange(location, 1)];
         // Check the direction for that location
         uint8_t level;
-        [[self layoutManager]
+        [[self _darlingLayoutManager]
                  getGlyphsInRange: NSMakeRange(paragraphRange.location, 1)
                            glyphs: NULL
                  characterIndexes: NULL
@@ -1838,7 +1846,7 @@ static NSTextView *s_targetTextView = nil;
 
 - (void) deleteToBeginningOfLine: sender {
     NSRange range = [self selectedRange];
-    NSRange lineRange = [[self layoutManager]
+    NSRange lineRange = [[self _darlingLayoutManager]
             _softLineRangeForCharacterAtIndex: NSMaxRange(range)];
     NSUInteger delta = range.location - lineRange.location;
 
@@ -1858,7 +1866,7 @@ static NSTextView *s_targetTextView = nil;
 
 - (void) deleteToEndOfLine: sender {
     NSRange range = [self selectedRange];
-    NSRange lineRange = [[self layoutManager]
+    NSRange lineRange = [[self _darlingLayoutManager]
             _softLineRangeForCharacterAtIndex: NSMaxRange(range)];
     NSUInteger delta = NSMaxRange(lineRange) - NSMaxRange(range);
 
@@ -1974,7 +1982,7 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) moveToBeginningOfLine: sender {
-    NSLayoutManager *layoutManager = [self layoutManager];
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     NSRange range = [layoutManager
             _softLineRangeForCharacterAtIndex: [self selectedRange].location];
 
@@ -1993,7 +2001,7 @@ static NSTextView *s_targetTextView = nil;
     } else
         index = NSMaxRange(selectedRange);
 
-    lineRange = [[self layoutManager] _softLineRangeForCharacterAtIndex: index];
+    lineRange = [[self _darlingLayoutManager] _softLineRangeForCharacterAtIndex: index];
 
     if (upstream) {
         NSUInteger delta = selectedRange.location - lineRange.location;
@@ -2013,7 +2021,7 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) moveToEndOfLine: sender {
-    NSLayoutManager *layoutManager = [self layoutManager];
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     NSRange range = [layoutManager
             _softLineRangeForCharacterAtIndex: [self selectedRange].location];
 
@@ -2032,7 +2040,7 @@ static NSTextView *s_targetTextView = nil;
     } else
         index = selectedRange.location;
 
-    lineRange = [[self layoutManager] _softLineRangeForCharacterAtIndex: index];
+    lineRange = [[self _darlingLayoutManager] _softLineRangeForCharacterAtIndex: index];
 
     if (downstream) {
         NSUInteger delta = NSMaxRange(lineRange) - NSMaxRange(selectedRange);
@@ -2158,7 +2166,7 @@ static NSTextView *s_targetTextView = nil;
     point.x -= _textContainerInset.width;
     point.y -= _textContainerInset.height;
 
-    return [[self layoutManager] glyphIndexForPoint: point
+    return [[self _darlingLayoutManager] glyphIndexForPoint: point
                                     inTextContainer: _textContainer
                      fractionOfDistanceThroughGlyph: fraction];
 }
@@ -2630,7 +2638,7 @@ static NSTextView *s_targetTextView = nil;
 
         NSUndoSetAttributes *undoSetAttributes = [[[NSUndoSetAttributes alloc]
                 initWithAffectedRange: range
-                        layoutManager: self.layoutManager
+                        layoutManager: [self _darlingLayoutManager]
                           undoManager: self.undoManager] autorelease];
         [[self.undoManager prepareWithInvocationTarget: undoSetAttributes]
                 undoRedo: self.textStorage];
@@ -2654,7 +2662,7 @@ static NSTextView *s_targetTextView = nil;
 
         NSUndoSetAttributes *undoSetAttributes = [[[NSUndoSetAttributes alloc]
                 initWithAffectedRange: range
-                        layoutManager: self.layoutManager
+                        layoutManager: [self _darlingLayoutManager]
                           undoManager: self.undoManager] autorelease];
         [[self.undoManager prepareWithInvocationTarget: undoSetAttributes]
                 undoRedo: self.textStorage];
@@ -2710,7 +2718,7 @@ static NSTextView *s_targetTextView = nil;
             if (_undoTyping == nil) {
                 _undoTyping = [[NSUndoTyping alloc]
                         initWithAffectedRange: range
-                                layoutManager: self.layoutManager
+                                layoutManager: [self _darlingLayoutManager]
                                   undoManager: self.undoManager
                              replacementRange: NSMakeRange(range.location,
                                                            [string length])];
@@ -2722,7 +2730,7 @@ static NSTextView *s_targetTextView = nil;
 
             NSUndoReplaceCharacters *replace = [[[NSUndoReplaceCharacters alloc]
                     initWithAffectedRange: range
-                            layoutManager: self.layoutManager
+                            layoutManager: [self _darlingLayoutManager]
                               undoManager: self.undoManager
                          replacementRange: NSMakeRange(range.location,
                                                        [string length])]
@@ -3004,9 +3012,9 @@ static NSTextView *s_targetTextView = nil;
 
     [self _configureTextContainerSize];
 
-    usedRect = [[self layoutManager]
+    usedRect = [[self _darlingLayoutManager]
             usedRectForTextContainer: [self textContainer]];
-    extraRect = [[self layoutManager] extraLineFragmentUsedRect];
+    extraRect = [[self _darlingLayoutManager] extraLineFragmentUsedRect];
     if (!NSEqualRects(extraRect, NSZeroRect)) {
         extraRect.size.width = NSMaxX(usedRect) - NSMinX(extraRect);
         usedRect = NSUnionRect(usedRect, extraRect);
@@ -3382,7 +3390,7 @@ static NSTextView *s_targetTextView = nil;
 - (NSRect) firstRectForCharacterRange: (NSRange) range actualRange: (NSRangePointer) actualRange {
     if (actualRange != NULL)
         *actualRange = range;
-    NSLayoutManager *layoutManager = [self layoutManager];
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     if (layoutManager && [_textStorage length] > 0) {
         NSRange glyphRange = [layoutManager glyphRangeForCharacterRange: range actualCharacterRange: actualRange];
         if (glyphRange.location != NSNotFound) {
@@ -3469,7 +3477,7 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) drawRect: (NSRect) rect {
-    NSLayoutManager *layoutManager = [self layoutManager];
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     NSPoint origin = [self textContainerOrigin];
     NSRect glyphRect = rect;
     glyphRect.origin.x -= _textContainerInset.width;
@@ -3812,7 +3820,7 @@ static NSTextView *s_targetTextView = nil;
     point.x -= origin.x;
     point.y -= origin.y;
 
-    NSLayoutManager *manager = [self layoutManager];
+    NSLayoutManager *manager = [self _darlingLayoutManager];
     NSTextContainer *container = [self textContainer];
     CGFloat fraction = 0;
     NSUInteger glyph = [manager glyphIndexForPoint: point
@@ -3959,7 +3967,7 @@ static NSTextView *s_targetTextView = nil;
                      forRange: invalidatedRange];
     invalidatedRange = NSMakeRange(start, end - start);
     if (invalidatedRange.length > 0) {
-        [[self layoutManager]
+        [[self _darlingLayoutManager]
                 removeTemporaryAttribute: NSSpellingStateAttributeName
                        forCharacterRange: invalidatedRange];
     }
@@ -4212,7 +4220,7 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) setSpellingState: (NSInteger) value range: (NSRange) characterRange {
-    [[self layoutManager]
+    [[self _darlingLayoutManager]
             addTemporaryAttribute: NSSpellingStateAttributeName
                             value: [NSNumber numberWithLong: value]
                 forCharacterRange: characterRange];
@@ -4736,7 +4744,7 @@ static NSTextView *s_targetTextView = nil;
             [self breakUndoCoalescing];
             NSUndoSetAttributes *undoSetAttributes = [[[NSUndoSetAttributes alloc]
                     initWithAffectedRange: range
-                            layoutManager: self.layoutManager
+                            layoutManager: [self _darlingLayoutManager]
                               undoManager: self.undoManager] autorelease];
             [[self.undoManager prepareWithInvocationTarget: undoSetAttributes]
                     undoRedo: storage];
