@@ -617,3 +617,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 @end
+
+@implementation NSTextField (NonVibrantAppearance)
+
+// Name observed as an unrecognized selector sent by a guest application's text field subclass from its nib's -awakeFromNib
+// (rung 4 of the escalation ladder; the application's behaviour supplies only the name). GUESS: a flag asking for text drawn
+// without vibrancy. Cocotron draws no vibrancy, so there is nothing to switch and the flag is not kept.
+- (void) _setUsesNonVibrantAppearance: (BOOL) usesNonVibrantAppearance {
+}
+
+@end
