@@ -173,6 +173,7 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 
 - (NSSize) textContainerInset;
 - (NSPoint) textContainerOrigin;
+- (NSUInteger) characterIndexForInsertionAtPoint: (NSPoint) point;
 
 - (NSLayoutManager *) layoutManager;
 - (NSTextStorage *) textStorage;
