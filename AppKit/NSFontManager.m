@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "CocotronThreadShared.h"
+#import <objc/runtime.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSFont.h>
@@ -305,9 +306,17 @@ static Class _fontPanelFactory;
                         from: self];
 }
 
+// YES unless set otherwise. An associated object, not an instance variable: a subclass from a dyld cache image keeps its compiled ivar layout.
+static const char NSFontManagerEnabledKey;
+
 - (BOOL) isEnabled {
-    NSUnimplementedMethod();
-    return 0;
+    NSNumber *flag = objc_getAssociatedObject(self, &NSFontManagerEnabledKey);
+    return flag == nil ? YES : [flag boolValue];
+}
+
+- (void) setEnabled: (BOOL) flag {
+    objc_setAssociatedObject(self, &NSFontManagerEnabledKey, [NSNumber numberWithBool: flag],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (BOOL) isMultiple {
@@ -623,11 +632,12 @@ static Class _fontPanelFactory;
 #pragma mark Font Menu Support
 
 - (BOOL) validateMenuItem: (NSMenuItem *) item {
-    BOOL valid = YES;
+    // GUESS (the documentation says only that enabled controls the font panel and menu): a disabled font manager invalidates its menu items.
+    BOOL valid = [self isEnabled];
     SEL action = [item action];
     if (action == @selector(addFontTrait:)) {
         NSInteger tag = [item tag];
-        valid = [self _canConvertFont: [self selectedFont] toHaveTrait: tag];
+        valid = valid && [self _canConvertFont: [self selectedFont] toHaveTrait: tag];
     }
     return valid;
 }
