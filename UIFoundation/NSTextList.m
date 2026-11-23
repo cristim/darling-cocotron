@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSTextList.h>
+#import <objc/runtime.h>
 
 NSString *const NSTextListMarkerDecimal = @"{decimal}";
 NSString *const NSTextListMarkerDisc = @"{disc}";
@@ -46,6 +47,23 @@ NSString *const NSTextListMarkerDisc = @"{disc}";
 - (NSString *) markerForItemNumber: (int) index {
     NSUnimplementedMethod();
     return nil;
+}
+
+@end
+
+@implementation NSTextList (MarkerTextAttachment)
+
+// Name observed as an unrecognized selector sent to a list by a guest application while it built a note's list formatting (rung 4
+// of the escalation ladder). GUESS (rung 6): a text attachment drawn as the list's marker. Cocotron's list layout does not use it;
+// the list keeps it (associated object: subclasses from the system's image keep the instance layout they were built against).
+static char markerTextAttachmentKey;
+
+- (id) markerTextAttachment {
+    return objc_getAssociatedObject(self, &markerTextAttachmentKey);
+}
+
+- (void) setMarkerTextAttachment: (id) attachment {
+    objc_setAssociatedObject(self, &markerTextAttachmentKey, attachment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 @end
