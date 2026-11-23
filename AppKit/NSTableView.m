@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTableCellView.h>
 #import <AppKit/NSImageView.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <objc/runtime.h>
 
 NSString *const NSTableViewSelectionIsChangingNotification =
         @"NSTableViewSelectionIsChangingNotification";
@@ -695,11 +696,13 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (void) setDataSource: dataSource {
+    [self _discardCellViews];
     _dataSource = dataSource;
     [self tile]; // documented
 }
 
 - (void) setDelegate: delegate {
+    [self _discardCellViews];
     struct {
         NSString *name;
         SEL selector;
@@ -1331,10 +1334,48 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     return [_delegate tableView: self viewForTableColumn: column row: row];
 }
 
+// The cell views the delegate made, by "column,row". State is associated, not an ivar: subclasses from the system's image keep
+// the instance layout they were built against.
+static char cellViewCacheKey;
+static char cellViewCacheRowCountKey;
+
+static NSMutableDictionary *cellViewCache(NSTableView *table) {
+    NSMutableDictionary *cache = objc_getAssociatedObject(table, &cellViewCacheKey);
+    if (cache == nil) {
+        cache = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(table, &cellViewCacheKey, cache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return cache;
+}
+
+- (void) _discardCellViews {
+    NSMutableDictionary *cache = objc_getAssociatedObject(self, &cellViewCacheKey);
+    for (NSView *view in [cache allValues])
+        [view removeFromSuperview];
+    [cache removeAllObjects];
+}
+
+// The delegate is asked once per cell until the table reloads or its row count changes: asking at every draw would leave a new
+// cell view in the table each time.
+static NSString *cellViewKey(NSInteger column, NSInteger row) {
+    return [NSString stringWithFormat: @"%ld,%ld", (long) column, (long) row];
+}
+
+- (NSView *) _cellViewAtColumn: (NSInteger) column row: (NSInteger) row {
+    NSMutableDictionary *cache = cellViewCache(self);
+    NSString *key = cellViewKey(column, row);
+    NSView *view = [cache objectForKey: key];
+    if (view == nil) {
+        view = [self _delegateViewForTableColumn: [_tableColumns objectAtIndex: column] row: row];
+        if (view != nil)
+            [cache setObject: view forKey: key];
+    }
+    return view;
+}
+
 // Puts the delegate's cell view of a row into the table at the cell's frame and draws it.
 - (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row {
-    NSTableColumn *tableColumn = [_tableColumns objectAtIndex: column];
-    NSView *cellView = [self _delegateViewForTableColumn: tableColumn row: row];
+    NSView *cellView = [self _cellViewAtColumn: column row: row];
     if (cellView != nil) {
         [cellView setFrame: [self frameOfCellAtColumn: column row: row]];
         if ([cellView superview] != self)
@@ -1352,6 +1393,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     if (_updatesNestingCount > 0) {
         _updatesNestingCount--;
         if (_updatesNestingCount == 0) {
+            [self _discardCellViews];
             [self noteNumberOfRowsChanged];
             [self setNeedsDisplay: YES];
         }
@@ -1359,16 +1401,19 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (void) insertRowsAtIndexes: (NSIndexSet *) indexes withAnimation: (NSTableViewAnimationOptions) animationOptions {
+    [self _discardCellViews];
     [self noteNumberOfRowsChanged];
     [self setNeedsDisplay: YES];
 }
 
 - (void) removeRowsAtIndexes: (NSIndexSet *) indexes withAnimation: (NSTableViewAnimationOptions) animationOptions {
+    [self _discardCellViews];
     [self noteNumberOfRowsChanged];
     [self setNeedsDisplay: YES];
 }
 
 - (void) moveRowAtIndex: (NSInteger) oldIndex toIndex: (NSInteger) newIndex {
+    [self _discardCellViews];
     [self noteNumberOfRowsChanged];
     [self setNeedsDisplay: YES];
 }
@@ -1379,6 +1424,10 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 
     _numberOfRows = -1;
     NSInteger numberOfRows = [self numberOfRows];
+    NSNumber *cachedRows = objc_getAssociatedObject(self, &cellViewCacheRowCountKey);
+    if (cachedRows != nil && [cachedRows integerValue] != numberOfRows)
+        [self _discardCellViews];
+    objc_setAssociatedObject(self, &cellViewCacheRowCountKey, [NSNumber numberWithInteger: numberOfRows], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     // There isn't much point in trying to validate the heights of
     // visible rows only, as the often used -rectOfColumn: needs them all.
@@ -1429,6 +1478,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (void) reloadData {
+    [self _discardCellViews];
     for (NSView *view in _activeRowViews) {
         [view removeFromSuperview];
     }
@@ -1441,6 +1491,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 - (void) reloadDataForRowIndexes: (NSIndexSet *) rowIndexes
                    columnIndexes: (NSIndexSet *) columnIndexes
 {
+    [self _discardCellViews];
     [self setNeedsDisplay: YES];
 }
 
@@ -2386,8 +2437,11 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (NSView *) viewAtColumn: (NSInteger) column row: (NSInteger) row makeIfNecessary: (BOOL) makeIfNecessary {
-    if (column >= 0 && column < [_tableColumns count] && [self _delegateProvidesCellViews])
-        return [self _delegateViewForTableColumn: [_tableColumns objectAtIndex: column] row: row];
+    if (column >= 0 && column < [_tableColumns count] && [self _delegateProvidesCellViews]) {
+        if (!makeIfNecessary)
+            return [cellViewCache(self) objectForKey: cellViewKey(column, row)];
+        return [self _cellViewAtColumn: column row: row];
+    }
     return nil;
 }
 
