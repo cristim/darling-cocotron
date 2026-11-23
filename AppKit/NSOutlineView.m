@@ -60,6 +60,7 @@ NSString *const NSOutlineViewDisclosureButtonKey =
 // We probably don't want this public, but NSOutlineView needs it, and it would
 // prove invaluable to other subclasses of NSTableView.
 @interface NSTableView (NSTableView_notifications)
+- (NSView *) _cellViewFromDelegate: (NSView *) view column: (NSTableColumn *) column row: (NSInteger) row;
 
 - (BOOL) delegateShouldSelectTableColumn: (NSTableColumn *) tableColumn;
 - (BOOL) delegateShouldSelectRow: (NSInteger) row;
@@ -1105,8 +1106,19 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
     return [_delegate respondsToSelector: @selector(outlineView:viewForTableColumn:item:)];
 }
 
+// The data source's object for the item; for a tree node whose data source gives none, the node's represented object
+// (GUESS, rung 6: the documentation does not say what a cell view of a tree controller's outline shows).
+- (id) _objectValueForCellViewAtColumn: (NSTableColumn *) column row: (NSInteger) row {
+    id item = [self itemAtRow: row];
+    id object = [self _objectValueForTableColumn: column byItem: item];
+    if (object == nil && [item isKindOfClass: [NSTreeNode class]])
+        object = [item representedObject];
+    return object;
+}
+
 - (NSView *) _delegateViewForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
-    return [_delegate outlineView: self viewForTableColumn: column item: [self itemAtRow: row]];
+    NSView *view = [_delegate outlineView: self viewForTableColumn: column item: [self itemAtRow: row]];
+    return [self _cellViewFromDelegate: view column: column row: row];
 }
 
 - (CGFloat) _delegateHeightOfRow: (NSInteger) row {
