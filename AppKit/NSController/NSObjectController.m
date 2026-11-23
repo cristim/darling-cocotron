@@ -169,6 +169,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _selection;
 }
 
+- (Class) objectClass {
+    return NSClassFromString(_objectClassName);
+}
+
+// GUESS (inference, needs maintainer approval): the documentation gives only the initial default, NSMutableDictionary; nil restores it.
+- (void) setObjectClass: (Class) objectClass {
+    NSString *name = objectClass != Nil ? NSStringFromClass(objectClass) : @"NSMutableDictionary";
+    if (![name isEqualToString: _objectClassName]) {
+        [_objectClassName release];
+        _objectClassName = [name copy];
+    }
+}
+
 - (id) _defaultNewObject {
     return [[NSClassFromString(_objectClassName) alloc] init];
 }
