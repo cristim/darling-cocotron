@@ -82,6 +82,7 @@ NSString *const NSOutlineViewDisclosureButtonKey =
 
 - (BOOL) _delegateProvidesCellViews;
 - (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row;
+- (void) _discardCellViews;
 
 @end
 
@@ -601,6 +602,7 @@ static inline id childOfItemAtIndex(NSOutlineView *self, id item,
 }
 
 - (void) reloadItem: (id) item reloadChildren: (BOOL) reloadChildren {
+    [self _discardCellViews];
     [self invalidateRowCache];
     [self noteNumberOfRowsChanged];
     [self setNeedsDisplay: YES];
@@ -660,6 +662,7 @@ static inline id childOfItemAtIndex(NSOutlineView *self, id item,
 }
 
 - (void) setDelegate: delegate {
+    [self _discardCellViews];
     struct {
         NSString *name;
         SEL selector;
