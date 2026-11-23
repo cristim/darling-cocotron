@@ -3808,6 +3808,23 @@ static NSTextView *s_targetTextView = nil;
     NSUnimplementedMethod();
 }
 
+// The index at which text would be inserted by a click at the point (receiver coordinates): the character whose glyph is under it,
+// after that character when the point is in its second half, the length of the text for a point past the last glyph.
+- (NSUInteger) characterIndexForInsertionAtPoint: (NSPoint) point {
+    NSUInteger length = [[self string] length];
+    NSLayoutManager *manager = [self _darlingLayoutManager];
+    if (length == 0 || manager == nil)
+        return length;
+
+    CGFloat fraction = 0;
+    NSUInteger glyph = [self glyphIndexForPoint: point fractionOfDistanceThroughGlyph: &fraction];
+    if (glyph >= [manager numberOfGlyphs])
+        return length;
+    NSRange characters = [manager characterRangeForGlyphRange: NSMakeRange(glyph, 1) actualGlyphRange: NULL];
+    NSUInteger character = fraction >= 0.5 ? NSMaxRange(characters) : characters.location;
+    return character < length ? character : length;
+}
+
 - (NSUInteger) characterIndexForPoint: (NSPoint) point {
     NSWindow *window = [self window];
     NSUInteger length = [[self string] length];
