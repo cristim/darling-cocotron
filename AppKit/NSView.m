@@ -51,6 +51,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSHashTable.h>
 #import <objc/message.h>
 #import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSLayoutGuide.h>
 #import "NSGestureRecognizer-Private.h"
 #import <objc/runtime.h>
 #include <math.h>
@@ -344,7 +345,14 @@ typedef struct __VFlags {
                                      [keyed decodeObjectForKey: @"NSViewConstraints"],
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-        // TODO: NSViewLayoutGuides, ...
+        // The layout guides a nib archives under a view belong to it; the nib's constraints name them. GUESS: the key name is the
+        // one the TODO this replaces recorded, not checked against an archive.
+        if ([keyed containsValueForKey: @"NSViewLayoutGuides"]) {
+            for (NSLayoutGuide *guide in [keyed decodeObjectForKey: @"NSViewLayoutGuides"])
+                [self addLayoutGuide: guide];
+        }
+
+        // TODO: further archived view state
 
         _needsDisplay = YES;
         _invalidRectCount = 0;
