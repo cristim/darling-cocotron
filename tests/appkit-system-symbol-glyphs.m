@@ -52,7 +52,9 @@ int main(void) {
 
     NSString *names[] = {@"folder", @"folder.fill", @"folder.badge.plus", @"sidebar.left",
                          @"square.and.pencil", @"list.bullet", @"ellipsis", @"ellipsis.circle",
-                         @"ellipsis.circle.fill"};
+                         @"ellipsis.circle.fill", @"textformat.alt", @"checklist", @"tablecells",
+                         @"square.grid.2x2", @"photo", @"photo.on.rectangle", @"document",
+                         @"paperclip"};
     int count = sizeof names / sizeof names[0];
     NSMutableArray *drawn = [NSMutableArray array];
     for (int i = 0; i < count; i++) {
