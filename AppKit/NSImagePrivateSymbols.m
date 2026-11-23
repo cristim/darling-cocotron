@@ -188,6 +188,91 @@ static void drawEllipsis(Glyph g, BOOL circle, BOOL fill) {
     [path fill];
 }
 
+// "Aa": a capital A and a small a.
+static void drawTextFormat(Glyph g) {
+    CGFloat capital[6] = {0.0, 0.1, 0.27, 0.88, 0.54, 0.1};
+    strokeLines(g, NO, 3, capital);
+    strokeLine(g, 0.08, 0.38, 0.46, 0.38);
+    strokeOval(g, rect(g, 0.56, 0.1, 0.3, 0.36));
+    strokeLine(g, 0.86, 0.1, 0.86, 0.46);
+}
+
+static void drawCheckmark(Glyph g, CGFloat x, CGFloat y, CGFloat size) {
+    CGFloat xy[6] = {x, y + 0.5 * size, x + 0.35 * size, y, x + size, y + size};
+    strokeLines(g, NO, 3, xy);
+}
+
+static void drawChecklist(Glyph g) {
+    for (int i = 0; i < 2; i++) {
+        CGFloat y = 0.56 - 0.46 * i;
+        drawCheckmark(g, 0.0, y, 0.3);
+        strokeLine(g, 0.5, y + 0.16, 1.0, y + 0.16);
+    }
+}
+
+static void drawTable(Glyph g) {
+    strokeRounded(g, rect(g, 0, 0.08, 1, 0.84), 0.1);
+    strokeLine(g, 0.0, 0.64, 1.0, 0.64);
+    strokeLine(g, 0.0, 0.36, 1.0, 0.36);
+    strokeLine(g, 0.5, 0.08, 0.5, 0.92);
+}
+
+static void drawGrid(Glyph g) {
+    for (int row = 0; row < 2; row++)
+        for (int column = 0; column < 2; column++)
+            strokeRounded(g, rect(g, column * 0.56, row * 0.56, 0.44, 0.44), 0.08);
+}
+
+// A framed picture of a hill and a sun; the stacked variant has a second frame behind it.
+static void drawPhoto(Glyph g, BOOL stacked) {
+    CGFloat w = stacked ? 0.82 : 1.0, h = stacked ? 0.68 : 0.84;
+    if (stacked) {
+        CGFloat back[6] = {0.16, 0.8, 0.16, 0.94, 0.96, 0.94};
+        strokeLines(g, NO, 3, back);
+        strokeLine(g, 0.96, 0.94, 0.96, 0.3);
+    }
+    NSRect frame = rect(g, 0, stacked ? 0.0 : 0.08, w, h);
+    strokeRounded(g, frame, 0.08);
+    CGFloat hill[8] = {0.0, 0.18, 0.3, 0.5, 0.5, 0.3, 0.8, 0.6};
+    NSBezierPath *path = newPath(g);
+    for (int i = 0; i < 4; i++) {
+        NSPoint p = NSMakePoint(NSMinX(frame) + hill[2 * i] * NSWidth(frame),
+                                NSMinY(frame) + hill[2 * i + 1] * NSHeight(frame));
+        if (i == 0)
+            [path moveToPoint: p];
+        else
+            [path lineToPoint: p];
+    }
+    [path stroke];
+    fillDot(g, 0.72 * w, (stacked ? 0.0 : 0.08) + 0.75 * h, 0.07);
+}
+
+// A sheet with folded text lines.
+static void drawDocument(Glyph g) {
+    strokeRounded(g, rect(g, 0.12, 0.0, 0.76, 1.0), 0.1);
+    strokeLine(g, 0.3, 0.7, 0.7, 0.7);
+    strokeLine(g, 0.3, 0.48, 0.7, 0.48);
+    strokeLine(g, 0.3, 0.26, 0.55, 0.26);
+}
+
+// One wire bent three times: inner end, over the top, down, round the bottom, up the left, over the top again.
+static void drawPaperclip(Glyph g) {
+    NSBezierPath *path = newPath(g);
+    CGFloat width = NSWidth(g.box);
+    [path moveToPoint: pt(g, 0.46, 0.36)];
+    [path lineToPoint: pt(g, 0.46, 0.64)];
+    [path appendBezierPathWithArcWithCenter: pt(g, 0.54, 0.64) radius: 0.08 * width startAngle: 180 endAngle: 0
+                                  clockwise: YES];
+    [path lineToPoint: pt(g, 0.62, 0.24)];
+    [path appendBezierPathWithArcWithCenter: pt(g, 0.46, 0.24) radius: 0.16 * width startAngle: 0 endAngle: 180
+                                  clockwise: YES];
+    [path lineToPoint: pt(g, 0.3, 0.76)];
+    [path appendBezierPathWithArcWithCenter: pt(g, 0.5, 0.76) radius: 0.2 * width startAngle: 180 endAngle: 0
+                                  clockwise: YES];
+    [path lineToPoint: pt(g, 0.7, 0.5)];
+    [path stroke];
+}
+
 // Draws the glyph for name; NO for a name it has no glyph for.
 static BOOL drawNamedGlyph(NSString *name, Glyph g) {
     if ([name isEqualToString: @"folder"] || [name isEqualToString: @"folder.fill"])
@@ -204,6 +289,20 @@ static BOOL drawNamedGlyph(NSString *name, Glyph g) {
         drawEllipsis(g, NO, NO);
     else if ([name isEqualToString: @"ellipsis.circle"] || [name isEqualToString: @"ellipsis.circle.fill"])
         drawEllipsis(g, YES, [name hasSuffix: @".fill"]);
+    else if ([name isEqualToString: @"textformat"] || [name isEqualToString: @"textformat.alt"])
+        drawTextFormat(g);
+    else if ([name isEqualToString: @"checklist"])
+        drawChecklist(g);
+    else if ([name isEqualToString: @"tablecells"])
+        drawTable(g);
+    else if ([name isEqualToString: @"square.grid.2x2"])
+        drawGrid(g);
+    else if ([name isEqualToString: @"photo"] || [name isEqualToString: @"photo.on.rectangle"])
+        drawPhoto(g, [name hasSuffix: @".rectangle"]);
+    else if ([name isEqualToString: @"document"] || [name isEqualToString: @"doc.text"])
+        drawDocument(g);
+    else if ([name isEqualToString: @"paperclip"])
+        drawPaperclip(g);
     else
         return NO;
     return YES;
