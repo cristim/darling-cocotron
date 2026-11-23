@@ -60,7 +60,7 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 }
 
 - (NSArray *) layoutManagers {
-    return _layoutManagers;
+    return _layoutManagers ?: [NSArray array];
 }
 
 - (int) changeInLength {
@@ -80,7 +80,13 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 }
 
 - (void) addLayoutManager: (NSLayoutManager *) layoutManager {
-    if (layoutManager == nil || [_layoutManagers indexOfObjectIdenticalTo: layoutManager] != NSNotFound)
+    if (layoutManager == nil)
+        return;
+    // A subclass made with -init has no array yet (only -initWithString: and -initWithCoder: make it), and a message to a nil array
+    // answers 0, which is not NSNotFound: the layout manager was never registered and never told about edits.
+    if (_layoutManagers == nil)
+        _layoutManagers = [NSMutableArray new];
+    if ([_layoutManagers indexOfObjectIdenticalTo: layoutManager] != NSNotFound)
         return;
     [_layoutManagers addObject: layoutManager];
     [layoutManager setTextStorage: self];
