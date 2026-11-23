@@ -215,6 +215,7 @@ enum {
 #pragma mark Retrieving Font Attribute Information
 
 - (BOOL) containsAttachments;
+- (BOOL) containsAttachmentsInRange: (NSRange) range;
 - (NSDictionary *) fontAttributesInRange: (NSRange) range;
 - (NSDictionary *) rulerAttributesInRange: (NSRange) range;
 
