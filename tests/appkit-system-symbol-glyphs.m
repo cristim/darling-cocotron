@@ -54,7 +54,10 @@ int main(void) {
                          @"square.and.pencil", @"list.bullet", @"ellipsis", @"ellipsis.circle",
                          @"ellipsis.circle.fill", @"textformat.alt", @"checklist", @"tablecells",
                          @"square.grid.2x2", @"photo", @"photo.on.rectangle", @"document",
-                         @"paperclip"};
+                         @"paperclip", @"trash", @"square.and.arrow.up", @"info.circle",
+                         @"info.circle.fill", @"person.crop.circle.fill", @"plus.circle", @"arrow.up.arrow.down",
+                         @"waveform", @"lock", @"link.badge.plus", @"calendar",
+                         @"magnifyingglass", @"chevron.down", @"checkmark"};
     int count = sizeof names / sizeof names[0];
     NSMutableArray *drawn = [NSMutableArray array];
     for (int i = 0; i < count; i++) {

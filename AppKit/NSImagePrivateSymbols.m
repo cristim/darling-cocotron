@@ -273,6 +273,160 @@ static void drawPaperclip(Glyph g) {
     [path stroke];
 }
 
+static void drawTrash(Glyph g) {
+    strokeLine(g, 0.0, 0.82, 1.0, 0.82);
+    CGFloat lid[8] = {0.34, 0.82, 0.34, 0.96, 0.66, 0.96, 0.66, 0.82};
+    strokeLines(g, NO, 4, lid);
+    CGFloat bin[8] = {0.1, 0.82, 0.2, 0.04, 0.8, 0.04, 0.9, 0.82};
+    strokeLines(g, NO, 4, bin);
+    strokeLine(g, 0.4, 0.6, 0.4, 0.26);
+    strokeLine(g, 0.6, 0.6, 0.6, 0.26);
+}
+
+static void drawShare(Glyph g) {
+    CGFloat tray[8] = {0.3, 0.4, 0.04, 0.4, 0.04, 0.0, 0.96, 0.0};
+    strokeLines(g, NO, 4, tray);
+    strokeLines(g, NO, 3, (CGFloat[6]) {0.96, 0.0, 0.96, 0.4, 0.7, 0.4});
+    strokeLine(g, 0.5, 0.22, 0.5, 0.98);
+    strokeLines(g, NO, 3, (CGFloat[6]) {0.3, 0.76, 0.5, 0.98, 0.7, 0.76});
+}
+
+// A disc ring around a glyph: the badge circles of the info, plus and person symbols.
+static void drawRing(Glyph g, BOOL fill, NSBezierPath *cutOuts) {
+    NSRect disc = NSInsetRect(g.box, g.line / 2, g.line / 2);
+    if (!fill) {
+        strokeOval(g, disc);
+        return;
+    }
+    NSBezierPath *path = [NSBezierPath bezierPathWithOvalInRect: disc];
+    [path appendBezierPath: cutOuts];
+    [path setWindingRule: NSEvenOddWindingRule];
+    [path fill];
+}
+
+static NSBezierPath *dotPath(Glyph g, CGFloat x, CGFloat y, CGFloat radius) {
+    NSPoint c = pt(g, x, y);
+    CGFloat r = radius * NSWidth(g.box);
+    return [NSBezierPath bezierPathWithOvalInRect: NSMakeRect(c.x - r, c.y - r, 2 * r, 2 * r)];
+}
+
+// The lowercase i of the info symbols: a dot over a bar.
+static void drawInfo(Glyph g, BOOL fill) {
+    NSBezierPath *cuts = [NSBezierPath bezierPath];
+    [cuts appendBezierPath: dotPath(g, 0.5, 0.73, 0.06)];
+    [cuts appendBezierPath: [NSBezierPath bezierPathWithRoundedRect: rect(g, 0.44, 0.24, 0.12, 0.34)
+                                                            xRadius: 0.03 * NSWidth(g.box)
+                                                            yRadius: 0.03 * NSWidth(g.box)]];
+    drawRing(g, fill, cuts);
+    if (!fill) {
+        fillDot(g, 0.5, 0.73, 0.05);
+        strokeLine(g, 0.5, 0.28, 0.5, 0.54);
+    }
+}
+
+static void drawPersonCircle(Glyph g, BOOL fill) {
+    NSBezierPath *cuts = [NSBezierPath bezierPath];
+    [cuts appendBezierPath: dotPath(g, 0.5, 0.62, 0.12)];
+    NSBezierPath *shoulders = [NSBezierPath bezierPath];
+    [shoulders moveToPoint: pt(g, 0.2, 0.2)];
+    [shoulders appendBezierPathWithArcWithCenter: pt(g, 0.5, 0.2) radius: 0.3 * NSWidth(g.box) startAngle: 180
+                                        endAngle: 0 clockwise: YES];
+    [shoulders closePath];
+    [cuts appendBezierPath: shoulders];
+    drawRing(g, fill, cuts);
+    if (!fill) {
+        strokeOval(g, rect(g, 0.38, 0.5, 0.24, 0.24));
+        NSBezierPath *body = newPath(g);
+        [body moveToPoint: pt(g, 0.2, 0.2)];
+        [body appendBezierPathWithArcWithCenter: pt(g, 0.5, 0.2) radius: 0.3 * NSWidth(g.box) startAngle: 180
+                                       endAngle: 0 clockwise: YES];
+        [body stroke];
+    }
+}
+
+static void drawPlusCircle(Glyph g) {
+    strokeOval(g, NSInsetRect(g.box, g.line / 2, g.line / 2));
+    strokeLine(g, 0.5, 0.26, 0.5, 0.74);
+    strokeLine(g, 0.26, 0.5, 0.74, 0.5);
+}
+
+static void drawArrowHead(Glyph g, CGFloat x, CGFloat y, CGFloat dy) {
+    strokeLines(g, NO, 3, (CGFloat[6]) {x - 0.16, y - dy * 0.18, x, y, x + 0.16, y - dy * 0.18});
+}
+
+// An up arrow beside a down arrow.
+static void drawUpDown(Glyph g) {
+    strokeLine(g, 0.3, 0.08, 0.3, 0.96);
+    drawArrowHead(g, 0.3, 0.96, 1);
+    strokeLine(g, 0.74, 0.92, 0.74, 0.04);
+    drawArrowHead(g, 0.74, 0.04, -1);
+}
+
+static void drawWaveform(Glyph g) {
+    static const CGFloat heights[7] = {0.2, 0.5, 0.8, 0.45, 0.9, 0.5, 0.25};
+    for (int i = 0; i < 7; i++) {
+        CGFloat x = 0.04 + i * 0.153;
+        strokeLine(g, x, 0.5 - heights[i] / 2, x, 0.5 + heights[i] / 2);
+    }
+}
+
+static void drawLock(Glyph g) {
+    strokeRounded(g, rect(g, 0.1, 0.0, 0.8, 0.54), 0.1);
+    NSBezierPath *shackle = newPath(g);
+    [shackle moveToPoint: pt(g, 0.25, 0.54)];
+    [shackle lineToPoint: pt(g, 0.25, 0.7)];
+    [shackle appendBezierPathWithArcWithCenter: pt(g, 0.5, 0.7) radius: 0.25 * NSWidth(g.box) startAngle: 180
+                                      endAngle: 0 clockwise: YES];
+    [shackle lineToPoint: pt(g, 0.75, 0.54)];
+    [shackle stroke];
+    fillDot(g, 0.5, 0.28, 0.06);
+}
+
+// Two chain links, the second with a plus badge.
+static void drawLink(Glyph g, BOOL badge) {
+    NSBezierPath *left = [NSBezierPath bezierPathWithRoundedRect: rect(g, 0.0, 0.5, 0.52, 0.3) xRadius: 0.15 * NSWidth(g.box)
+                                                         yRadius: 0.15 * NSWidth(g.box)];
+    [left setLineWidth: g.line];
+    [left stroke];
+    NSBezierPath *right = [NSBezierPath bezierPathWithRoundedRect: rect(g, 0.38, 0.2, 0.52, 0.3) xRadius: 0.15 * NSWidth(g.box)
+                                                          yRadius: 0.15 * NSWidth(g.box)];
+    [right setLineWidth: g.line];
+    [right stroke];
+    if (badge) {
+        strokeLine(g, 0.82, 0.62, 0.82, 0.96);
+        strokeLine(g, 0.65, 0.79, 0.99, 0.79);
+    }
+}
+
+static void drawCalendar(Glyph g) {
+    strokeRounded(g, rect(g, 0.0, 0.0, 1.0, 0.86), 0.1);
+    strokeLine(g, 0.0, 0.62, 1.0, 0.62);
+    strokeLine(g, 0.28, 0.78, 0.28, 0.98);
+    strokeLine(g, 0.72, 0.78, 0.72, 0.98);
+    for (int i = 0; i < 3; i++)
+        fillDot(g, 0.25 + 0.25 * i, 0.38, 0.05);
+}
+
+static void drawMagnifier(Glyph g) {
+    strokeOval(g, rect(g, 0.0, 0.3, 0.68, 0.68));
+    strokeLine(g, 0.6, 0.36, 1.0, 0.0);
+}
+
+static void drawChevron(Glyph g, NSString *direction) {
+    CGFloat right[6] = {0.3, 0.04, 0.74, 0.5, 0.3, 0.96};
+    CGFloat left[6] = {0.7, 0.04, 0.26, 0.5, 0.7, 0.96};
+    CGFloat up[6] = {0.04, 0.3, 0.5, 0.74, 0.96, 0.3};
+    CGFloat down[6] = {0.04, 0.7, 0.5, 0.26, 0.96, 0.7};
+    const CGFloat *xy = right;
+    if ([direction isEqualToString: @"left"] || [direction isEqualToString: @"backward"])
+        xy = left;
+    else if ([direction isEqualToString: @"up"])
+        xy = up;
+    else if ([direction isEqualToString: @"down"])
+        xy = down;
+    strokeLines(g, NO, 3, xy);
+}
+
 // Draws the glyph for name; NO for a name it has no glyph for.
 static BOOL drawNamedGlyph(NSString *name, Glyph g) {
     if ([name isEqualToString: @"folder"] || [name isEqualToString: @"folder.fill"])
@@ -303,6 +457,32 @@ static BOOL drawNamedGlyph(NSString *name, Glyph g) {
         drawDocument(g);
     else if ([name isEqualToString: @"paperclip"])
         drawPaperclip(g);
+    else if ([name isEqualToString: @"trash"])
+        drawTrash(g);
+    else if ([name isEqualToString: @"square.and.arrow.up"])
+        drawShare(g);
+    else if ([name hasPrefix: @"info.circle"])
+        drawInfo(g, [name hasSuffix: @".fill"]);
+    else if ([name hasPrefix: @"person.crop.circle"])
+        drawPersonCircle(g, [name hasSuffix: @".fill"]);
+    else if ([name isEqualToString: @"plus.circle"])
+        drawPlusCircle(g);
+    else if ([name isEqualToString: @"arrow.up.arrow.down"])
+        drawUpDown(g);
+    else if ([name isEqualToString: @"waveform"])
+        drawWaveform(g);
+    else if ([name isEqualToString: @"lock"])
+        drawLock(g);
+    else if ([name isEqualToString: @"link"] || [name isEqualToString: @"link.badge.plus"])
+        drawLink(g, [name hasSuffix: @".plus"]);
+    else if ([name isEqualToString: @"calendar"])
+        drawCalendar(g);
+    else if ([name isEqualToString: @"magnifyingglass"])
+        drawMagnifier(g);
+    else if ([name hasPrefix: @"chevron."])
+        drawChevron(g, [name substringFromIndex: 8]);
+    else if ([name isEqualToString: @"checkmark"])
+        drawCheckmark(g, 0.05, 0.25, 0.9);
     else
         return NO;
     return YES;
