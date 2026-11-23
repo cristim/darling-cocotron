@@ -248,8 +248,12 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) _setTextStorage: (NSTextStorage *) storage {
-    if (storage == nil)
+    if (storage == nil) {
+        // A storage that went away: an unretained pointer to it must not stay.
+        if (!_ownsTextStorage)
+            _textStorage = nil;
         return;
+    }
     // A view that owns its text network keeps owning it when the storage changes.
     if (_ownsTextStorage) {
         [storage retain];
@@ -449,6 +453,7 @@ static NSTextView *s_targetTextView = nil;
             retain];
 
     [self _setTextStorage: [[container layoutManager] textStorage]];
+    [self _darlingKeepTextLayoutManager];
 
     [self setBoundsOrigin: NSMakePoint(-_textContainerInset.width,
                                        -_textContainerInset.height)];
@@ -657,6 +662,7 @@ static NSTextView *s_targetTextView = nil;
             _ownsTextStorage = NO;
         }
         _textStorage = [[_textContainer layoutManager] textStorage];
+        [self _darlingKeepTextLayoutManager];
     }
 }
 

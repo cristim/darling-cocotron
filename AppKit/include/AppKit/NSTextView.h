@@ -165,6 +165,8 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 - (void) setNeedsDisplayInRect: (NSRect) rect avoidAdditionalLayout: (BOOL) avoidLayout;
 
 - (void) _setTextStorage: (NSTextStorage *) storage;
+// A TextKit 2 text view keeps its text layout manager alive (the container refers to it weakly).
+- (void) _darlingKeepTextLayoutManager;
 - (void) replaceTextStorage: (NSTextStorage *) textStorage;
 
 - (NSTextContainer *) textContainer;

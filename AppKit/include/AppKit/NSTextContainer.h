@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/Foundation.h>
 
 @class NSTextView;
+@class NSTextLayoutManager;
 
 typedef enum {
     NSLineSweepUp,
@@ -58,6 +59,8 @@ typedef enum {
 - (BOOL) heightTracksTextView;
 
 - (NSLayoutManager *) layoutManager;
+// The TextKit 2 layout manager that uses this container (nil for a TextKit 1 container); set by NSTextLayoutManager.
+- (NSTextLayoutManager *) textLayoutManager;
 
 - (CGFloat) lineFragmentPadding;
 - (NSUInteger) maximumNumberOfLines;

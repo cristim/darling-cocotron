@@ -31,6 +31,7 @@
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextView.h>
+#import <objc/runtime.h>
 
 NSString *const NSTextContentStorageUnsupportedAttributeAddedNotification =
         @"NSTextContentStorageUnsupportedAttributeAddedNotification";
@@ -222,6 +223,13 @@ NSAttributedStringDocumentReadingOptionKey const
 - (void) _setTextContentManager: (NSTextContentManager *) manager;
 @end
 
+// Weak associations (defined below) and their keys.
+static id NSTextKit2WeakAssociation(id owner, const void *key);
+static void NSTextKit2SetWeakAssociation(id owner, const void *key, id object);
+static const char NSTextContainerTextLayoutManagerKey;
+static const char NSTextLayoutManagerDelegateKey;
+static const char NSTextContentManagerDelegateKey;
+
 #pragma mark - NSTextContentManager
 
 @implementation NSTextContentManager
@@ -241,6 +249,14 @@ NSAttributedStringDocumentReadingOptionKey const
         [manager _setTextContentManager: nil];
     [_textLayoutManagers release];
     [super dealloc];
+}
+
+- (id<NSTextContentManagerDelegate>) delegate {
+    return NSTextKit2WeakAssociation(self, &NSTextContentManagerDelegateKey);
+}
+
+- (void) setDelegate: (id<NSTextContentManagerDelegate>) delegate {
+    NSTextKit2SetWeakAssociation(self, &NSTextContentManagerDelegateKey, delegate);
 }
 
 - (NSArray *) textLayoutManagers {
@@ -434,6 +450,63 @@ NSAttributedStringDocumentReadingOptionKey const
 
 @end
 
+#pragma mark - Weak associations
+
+// Weak references kept in associated objects, so the classes need no new instance variable (applications subclass them): the text
+// container's textLayoutManager and the delegates of a layout manager and a content manager.
+@interface _NSTextKit2WeakReference : NSObject {
+    id _object; // weak (objc_storeWeak)
+}
+- (id) object;
+- (void) setObject: (id) object;
+@end
+
+@implementation _NSTextKit2WeakReference
+- (void) dealloc {
+    objc_storeWeak(&_object, nil);
+    [super dealloc];
+}
+- (id) object {
+    return objc_loadWeak(&_object);
+}
+- (void) setObject: (id) object {
+    objc_storeWeak(&_object, object);
+}
+@end
+
+static id NSTextKit2WeakAssociation(id owner, const void *key) {
+    return [(_NSTextKit2WeakReference *) objc_getAssociatedObject(owner, key) object];
+}
+
+static void NSTextKit2SetWeakAssociation(id owner, const void *key, id object) {
+    _NSTextKit2WeakReference *reference = objc_getAssociatedObject(owner, key);
+    if (reference == nil) {
+        if (object == nil)
+            return;
+        reference = [[[_NSTextKit2WeakReference alloc] init] autorelease];
+        objc_setAssociatedObject(owner, key, reference, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [reference setObject: object];
+}
+
+#pragma mark - NSTextContainer back link
+
+@interface NSTextContainer (NSTextContainer_textKit2)
+- (void) _darlingSetTextLayoutManager: (NSTextLayoutManager *) manager;
+@end
+
+@implementation NSTextContainer (NSTextContainer_textKit2)
+
+- (NSTextLayoutManager *) textLayoutManager {
+    return NSTextKit2WeakAssociation(self, &NSTextContainerTextLayoutManagerKey);
+}
+
+- (void) _darlingSetTextLayoutManager: (NSTextLayoutManager *) manager {
+    NSTextKit2SetWeakAssociation(self, &NSTextContainerTextLayoutManagerKey, manager);
+}
+
+@end
+
 #pragma mark - NSTextLayoutManager
 
 @implementation NSTextLayoutManager
@@ -471,6 +544,9 @@ NSAttributedStringDocumentReadingOptionKey const
         [oldStorage removeLayoutManager: _layoutManager];
         [newStorage addLayoutManager: _layoutManager];
         [_layoutManager release];
+        // The layout manager can now outlive the storage (a text view keeps it alive): it must not keep a dangling pointer.
+        if (newStorage == nil)
+            [_layoutManager setTextStorage: nil];
     }
     _textContentManager = manager;
 }
@@ -497,6 +573,7 @@ NSAttributedStringDocumentReadingOptionKey const
 - (void) setTextContainer: (NSTextContainer *) container {
     if (container == _textContainer)
         return;
+    [[self retain] autorelease]; // refreshing the old view's keep-alive below may drop its reference to this manager
 
     [container retain];
     if (_textContainer != nil &&
@@ -507,10 +584,17 @@ NSAttributedStringDocumentReadingOptionKey const
         if (index != NSNotFound)
             [_layoutManager removeTextContainerAtIndex: index];
     }
+    if ([_textContainer textLayoutManager] == self) {
+        [_textContainer _darlingSetTextLayoutManager: nil];
+        [[_textContainer textView] _darlingKeepTextLayoutManager];
+    }
     [_textContainer release];
     _textContainer = container;
-    if (container != nil)
+    if (container != nil) {
+        [container _darlingSetTextLayoutManager: self];
         [_layoutManager addTextContainer: container];
+        [[container textView] _darlingKeepTextLayoutManager];
+    }
 }
 
 - (NSRect) usageBoundsForTextContainer {
@@ -572,6 +656,23 @@ NSAttributedStringDocumentReadingOptionKey const
     [_layoutManager invalidateLayoutForCharacterRange: NSMakeRange(0, length)
                                                isSoft: NO
                                  actualCharacterRange: NULL];
+}
+
+
+- (id<NSTextLocation>) locationFromLocation: (id<NSTextLocation>) location withOffset: (NSInteger) offset {
+    return [_textContentManager locationFromLocation: location withOffset: offset];
+}
+
+- (NSInteger) offsetFromLocation: (id<NSTextLocation>) from toLocation: (id<NSTextLocation>) to {
+    return [_textContentManager offsetFromLocation: from toLocation: to];
+}
+
+- (id<NSTextLayoutManagerDelegate>) delegate {
+    return NSTextKit2WeakAssociation(self, &NSTextLayoutManagerDelegateKey);
+}
+
+- (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate {
+    NSTextKit2SetWeakAssociation(self, &NSTextLayoutManagerDelegateKey, delegate);
 }
 
 @end

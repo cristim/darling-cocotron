@@ -23,7 +23,21 @@
 #import <AppKit/NSTextContentManager.h>
 #import <AppKit/NSTextView.h>
 
-@class NSTextContainer, NSLayoutManager;
+@class NSTextContainer, NSLayoutManager, NSTextLayoutManager, NSTextLayoutFragment, NSTextElement;
+
+@protocol NSTextLayoutManagerDelegate <NSObject>
+@optional
+- (NSTextLayoutFragment *) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+                textLayoutFragmentForLocation: (id<NSTextLocation>) location
+                                inTextElement: (NSTextElement *) textElement;
+- (BOOL) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+        shouldBreakLineBeforeLocation: (id<NSTextLocation>) location
+                          hyphenating: (BOOL) hyphenating;
+- (NSDictionary *) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+        renderingAttributesForLink: (id) link
+                        atLocation: (id<NSTextLocation>) location
+                 defaultAttributes: (NSDictionary *) renderingAttributes;
+@end
 
 @interface NSTextLayoutManager : NSObject {
     NSTextContentManager *_textContentManager; // not retained (it owns us)
@@ -52,9 +66,16 @@
 // before layout places any); nil for other indexes.
 - (NSTextRange *) rangeForTextContainerAtIndex: (NSUInteger) index;
 
+// Location arithmetic, answered by the text content manager (nil, and 0 for the offset, without one).
+- (id<NSTextLocation>) locationFromLocation: (id<NSTextLocation>) location withOffset: (NSInteger) offset;
+- (NSInteger) offsetFromLocation: (id<NSTextLocation>) from toLocation: (id<NSTextLocation>) to;
+
+// Stored only: layout does not consult it. Weak: it reads nil once the delegate is gone.
+@property(assign) id<NSTextLayoutManagerDelegate> delegate;
+
 @end
 
-// Cocotron text views use TextKit 1, for which AppKit reports nil here.
+// A text view answers the text layout manager of its container (nil for a TextKit 1 view).
 @interface NSTextView (NSTextKit2)
 + (instancetype) textViewUsingTextLayoutManager: (BOOL) usingTextLayoutManager;
 @property(readonly) NSTextLayoutManager *textLayoutManager;
