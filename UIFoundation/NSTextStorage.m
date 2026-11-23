@@ -109,7 +109,8 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 
 - (void) endEditing {
     _beginEditing--;
-    if (_beginEditing == 0) {
+    // With nothing edited the edited range is still the "none" value, which a delegate must not see.
+    if (_beginEditing == 0 && _editedMask != 0) {
         // Prevent any change to trigger more notification
         _beginEditing++;
         [self processEditing];
@@ -124,6 +125,12 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 - (void) processEditing {
     int i, count;
 
+    if ([_delegate respondsToSelector: @selector
+                   (textStorage:willProcessEditing:range:changeInLength:)])
+        [_delegate textStorage: self
+                willProcessEditing: [self editedMask]
+                             range: [self editedRange]
+                    changeInLength: [self changeInLength]];
     if ([_delegate respondsToSelector: @selector
                    (textStorageWillProcessEditing:)]) {
         NSNotification *note = [NSNotification
@@ -140,6 +147,12 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 
     [self fixAttributesInRange: _editedRange];
 
+    if ([_delegate respondsToSelector: @selector
+                   (textStorage:didProcessEditing:range:changeInLength:)])
+        [_delegate textStorage: self
+                didProcessEditing: [self editedMask]
+                            range: [self editedRange]
+                   changeInLength: [self changeInLength]];
     if ([_delegate
                 respondsToSelector: @selector(textStorageDidProcessEditing:)]) {
         NSNotification *note = [NSNotification

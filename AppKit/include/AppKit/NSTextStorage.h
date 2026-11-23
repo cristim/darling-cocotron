@@ -71,6 +71,16 @@ APPKIT_EXPORT NSString *const NSTextStorageDidProcessEditingNotification;
 @end
 
 @protocol NSTextStorageDelegate <NSObject>
+@optional
+- (void) textStorage: (NSTextStorage *) textStorage
+        willProcessEditing: (NSUInteger) editedMask
+                     range: (NSRange) editedRange
+            changeInLength: (NSInteger) delta;
+- (void) textStorage: (NSTextStorage *) textStorage
+        didProcessEditing: (NSUInteger) editedMask
+                    range: (NSRange) editedRange
+           changeInLength: (NSInteger) delta;
+// Cocotron's older notification form, still called.
 - (void) textStorageWillProcessEditing: (NSNotification *) note;
 - (void) textStorageDidProcessEditing: (NSNotification *) note;
 @end
