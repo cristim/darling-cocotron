@@ -224,17 +224,12 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
 }
 
 - (NSComparisonResult) compareKeyViewPosition: (_NSKeyViewPosition *) other {
-
-    // Sort by larger Y (cartesian coordinates)
-    if (NSMaxY(_rect) < NSMaxY(other->_rect))
-        return NSOrderedDescending;
-    else {
-        // Then sort by smaller X
-        if (NSMinX(_rect) < NSMinX(other->_rect))
-            return NSOrderedAscending;
-        else
-            return NSOrderedDescending;
-    }
+    // Higher views first (cartesian coordinates), then the leftmost ones.
+    if (NSMaxY(_rect) != NSMaxY(other->_rect))
+        return NSMaxY(_rect) > NSMaxY(other->_rect) ? NSOrderedAscending : NSOrderedDescending;
+    if (NSMinX(_rect) != NSMinX(other->_rect))
+        return NSMinX(_rect) < NSMinX(other->_rect) ? NSOrderedAscending : NSOrderedDescending;
+    return NSOrderedSame;
 }
 
 @end
