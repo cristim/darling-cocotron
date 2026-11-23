@@ -85,11 +85,17 @@ class Layout {
         }
     }
 
-    void add(const kiwi::Constraint &constraint) {
-        if (constraint.strength() == kiwi::strength::required)
-            solver.addConstraint(constraint);
-        else
+    // A required constraint that contradicts those already added is dropped, as AppKit breaks a constraint it cannot
+    // satisfy: one bad constraint must not stop the rest of the window from being laid out.
+    void add(const kiwi::Constraint &constraint, id source = nil) {
+        if (constraint.strength() != kiwi::strength::required) {
             optional[constraint.strength()].push_back(constraint);
+            return;
+        }
+        try { solver.addConstraint(constraint); }
+        catch (const kiwi::UnsatisfiableConstraint &) {
+            if (source) NSLog(@"Unable to simultaneously satisfy constraints, breaking %@", source);
+        }
     }
 
     void solvePriorities() {
@@ -112,7 +118,7 @@ class Layout {
                     frozen.push_back(expression == residual);
             }
             for (const auto &constraint : soft) solver.removeConstraint(constraint);
-            for (const auto &constraint : frozen) solver.addConstraint(constraint);
+            for (const auto &constraint : frozen) add(constraint);
         }
         solver.updateVariables();
     }
@@ -191,7 +197,7 @@ public:
         }
         for (NSLayoutConstraint *constraint in constraints) {
             // The constraints come from the views' installed lists, which -nsli_removeConstraint: empties on
-            // deactivation, so each is active; -isActive itself reads NO for constraints decoded from a nib.
+            // deactivation, so each one takes part whatever -isActive answers.
             double priority = [constraint priority];
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];
@@ -203,9 +209,9 @@ public:
                 expression = expression - attribute([constraint secondItem], [constraint secondAttribute]) * [constraint multiplier];
             expression = expression - [constraint constant];
             switch ([constraint relation]) {
-            case NSLayoutRelationEqual: add((expression == 0.0) | strength); break;
-            case NSLayoutRelationLessThanOrEqual: add((expression <= 0.0) | strength); break;
-            case NSLayoutRelationGreaterThanOrEqual: add((expression >= 0.0) | strength); break;
+            case NSLayoutRelationEqual: add((expression == 0.0) | strength, constraint); break;
+            case NSLayoutRelationLessThanOrEqual: add((expression <= 0.0) | strength, constraint); break;
+            case NSLayoutRelationGreaterThanOrEqual: add((expression >= 0.0) | strength, constraint); break;
             default: [NSException raise:NSInvalidArgumentException format:@"Invalid constraint relation: %@", constraint];
             }
         }
