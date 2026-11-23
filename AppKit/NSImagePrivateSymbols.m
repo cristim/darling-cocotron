@@ -488,12 +488,29 @@ static BOOL drawNamedGlyph(NSString *name, Glyph g) {
     return YES;
 }
 
+// Observation tooling: the names of the symbols apps ask for that have no glyph here, once each.
+static void logMissingGlyph(NSString *name) {
+    static NSMutableSet *logged;
+    BOOL first;
+    @synchronized([_NSSymbolImageRep class]) {
+        if (logged == nil)
+            logged = [NSMutableSet new];
+        NSString *key = name ?: @"(nil)";
+        first = ![logged containsObject: key];
+        [logged addObject: key];
+    }
+    if (first)
+        NSLog(@"NSImage: no glyph for system symbol %@", name);
+}
+
 static void drawSymbol(NSString *name, NSSize size) {
     CGFloat line = MAX(1.0, size.width / 16.0);
     Glyph g = {NSInsetRect(NSMakeRect(0, 0, size.width, size.height), line * 0.75, line * 0.75), line};
     [[NSColor blackColor] set];
-    if (!drawNamedGlyph(name, g))
+    if (!drawNamedGlyph(name, g)) {
+        logMissingGlyph(name);
         [NSImageSymbolConfiguration _drawPlaceholderOfSize: size];
+    }
 }
 
 // The image rep of a system symbol. Its drawing handler is rasterized at the resolution it is drawn at, so the
