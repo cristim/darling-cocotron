@@ -3329,6 +3329,16 @@ static CGFloat backingScaleFactor(NSView *view) {
     return YES;
 }
 
+// Name observed as an unrecognized selector in a guest application's layout diagnostics (rung 4); the NSString return, the
+// format and the meaning of the pointer flag below are GUESS (rung 6).
+- (NSString *) nsli_description {
+    return [NSString stringWithFormat: @"<%@:%p>", [self className], self];
+}
+
+- (BOOL) nsli_descriptionIncludesPointer {
+    return YES;
+}
+
 
 
 
