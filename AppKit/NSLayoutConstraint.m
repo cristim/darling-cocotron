@@ -19,6 +19,8 @@
 
 #import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSView.h>
+#import <objc/runtime.h>
+#include <string.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
@@ -206,24 +208,40 @@ static void vflAddSpacing(NSMutableArray *result, NSData *predicates, BOOL rever
 }
 
 // Changing the constant or priority of an active constraint invalidates the layout of the view that owns it. Foundation's
-// setters only store the value, and the owner is Foundation-private state, so these replace them for AppKit clients. Their
-// bodies repeat Foundation's stores (src/NSLayoutConstraint.m); once those notify the owner, delete this category.
+// setters only store the value, and the owner is Foundation-private state, so these replace them for AppKit clients. They find
+// Foundation's instance variables through the runtime instead of by symbol, because the Foundation image an application loads
+// may not export them (a missing ivar symbol aborts the whole launch). Once Foundation's setters notify the owner, delete this
+// category.
 @interface NSObject (NSLayoutConstraintOwnerChange)
 - (void) nsli_constraintDidChange: (NSLayoutConstraint *) constraint;
 @end
 
+static void constraintStore(NSLayoutConstraint *self, const char *name, const void *value, size_t size) {
+    Ivar ivar = class_getInstanceVariable([NSLayoutConstraint class], name);
+    if (ivar != NULL)
+        memcpy((char *) self + ivar_getOffset(ivar), value, size);
+}
+
+static void constraintNotifyOwner(NSLayoutConstraint *self) {
+    Ivar active = class_getInstanceVariable([NSLayoutConstraint class], "_active");
+    Ivar owner = class_getInstanceVariable([NSLayoutConstraint class], "_owner");
+    if (active == NULL || owner == NULL || !*(BOOL *) ((char *) self + ivar_getOffset(active)))
+        return;
+    [object_getIvar(self, owner) nsli_constraintDidChange: self];
+}
+
 @implementation NSLayoutConstraint (NSLayoutConstraintInvalidation)
 
 - (void) setConstant: (CGFloat) constant {
-    _constant = constant;
-    if (_active)
-        [_owner nsli_constraintDidChange: self];
+    double value = constant;
+    constraintStore(self, "_constant", &value, sizeof(value));
+    constraintNotifyOwner(self);
 }
 
 - (void) setPriority: (NSLayoutPriority) priority {
-    _priority = priority;
-    if (_active)
-        [_owner nsli_constraintDidChange: self];
+    float value = priority;
+    constraintStore(self, "_priority", &value, sizeof(value));
+    constraintNotifyOwner(self);
 }
 
 @end
