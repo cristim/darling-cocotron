@@ -37,6 +37,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @interface NSImageSymbolConfiguration (Private)
 - (CGFloat) _placeholderSide;
++ (void) _drawPlaceholderOfSize: (NSSize) size;
+@end
+
+// The image rep of a system symbol, drawing the glyph of its name; defined in NSImagePrivateSymbols.m.
+@interface NSCustomImageRep (NSImageSymbolReps)
++ (NSCustomImageRep *) _symbolRepWithName: (NSString *) name size: (NSSize) size;
+- (NSString *) _symbolName;
 @end
 
 NSImageName const NSImageNameActionTemplate = @"NSActionTemplate";
@@ -1866,10 +1873,10 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
 // Apple returns nil for names it doesn't know; here only nil or empty names do,
 // because there is no symbol list to check against and apps usually expect an
 // image for the names they ship with.
-+ (NSImage *) _symbolPlaceholderWithDescription: (NSString *) description
-                                  configuration:
-                                          (NSImageSymbolConfiguration *)
-                                                  configuration
++ (NSImage *) _symbolPlaceholderForName: (NSString *) name
+                           description: (NSString *) description
+                         configuration:
+                                (NSImageSymbolConfiguration *) configuration
 {
     static BOOL logged = NO;
     if (!logged) {
@@ -1884,14 +1891,9 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
 
     CGFloat side = [configuration _placeholderSide];
     NSSize size = NSMakeSize(side, side);
-    NSCustomImageRep *rep = [[NSCustomImageRep alloc]
-            initWithDrawSelector: @selector(_drawSymbolPlaceholder:)
-                        delegate: [NSImageSymbolConfiguration class]];
-    [rep setSize: size];
-
     NSImage *image = [[[self alloc] initWithSize: size] autorelease];
-    [image addRepresentation: rep];
-    [rep release];
+    [image addRepresentation: [NSCustomImageRep _symbolRepWithName: name
+                                                              size: size]];
     [image setTemplate: YES];
     [image setAccessibilityDescription: description];
     image->_symbolConfiguration = [configuration retain];
@@ -1918,8 +1920,9 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
         return drawn;
     }
 
-    return [self _symbolPlaceholderWithDescription: description
-                                     configuration: nil];
+    return [self _symbolPlaceholderForName: name
+                               description: description
+                             configuration: nil];
 }
 
 + (instancetype) imageWithSystemSymbolName: (NSString *) name
@@ -1942,9 +1945,15 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
 
     NSImageSymbolConfiguration *merged = [_symbolConfiguration
             configurationByApplyingConfiguration: configuration];
-    return [[self class]
-            _symbolPlaceholderWithDescription: _accessibilityDescription
-                                configuration: merged];
+    // lockFocus and apps add representations of their own after the symbol's.
+    NSString *name = nil;
+    for (NSImageRep *rep in _representations)
+        if ([rep isKindOfClass: [NSCustomImageRep class]] &&
+            (name = [(NSCustomImageRep *) rep _symbolName]) != nil)
+            break;
+    return [[self class] _symbolPlaceholderForName: name
+                                       description: _accessibilityDescription
+                                     configuration: merged];
 }
 
 - (NSImageSymbolConfiguration *) symbolConfiguration {
@@ -2063,8 +2072,7 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
     return ceil(pointSize * factor + 3.0);
 }
 
-+ (void) _drawSymbolPlaceholder: (NSCustomImageRep *) rep {
-    NSSize size = [rep size];
++ (void) _drawPlaceholderOfSize: (NSSize) size {
     CGFloat line = MAX(1.0, floor(size.width / 12.0));
     NSRect box = NSInsetRect(NSMakeRect(0, 0, size.width, size.height),
                              line * 1.5, line * 1.5);
