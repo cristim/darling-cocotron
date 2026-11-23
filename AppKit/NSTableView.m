@@ -1391,7 +1391,11 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
     return view;
 }
 
-// Puts the delegate's cell view of a row into the table at the cell's frame and draws it.
+// Puts the delegate's cell view of a row into the table at the cell's frame. The table does not draw it here: the cell view is a
+// subview, drawn by the pass that draws the table's subviews, inside the rect being redrawn. Drawing it here as well drew it twice
+// and in full, even when only a small rect of the table was dirty: the cell's fields were painted over the old text, which the
+// background fill had not cleared, and their own dirty state was used up. Cell views now draw after -drawRect:, so the grid and
+// the drag indicator lie under them.
 - (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row {
     NSView *cellView = [self _cellViewAtColumn: column row: row];
     if (cellView != nil) {
@@ -1402,7 +1406,6 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
         [cellView layoutSubtreeIfNeeded];
         if ([cellView superview] != self)
             [self addSubview: cellView];
-        [cellView displayRectIgnoringOpacity: [cellView bounds]];
     }
 }
 
