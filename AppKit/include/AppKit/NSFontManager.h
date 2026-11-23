@@ -107,6 +107,7 @@ enum {
 - (BOOL) sendAction;
 
 - (BOOL) isEnabled;
+- (void) setEnabled: (BOOL) flag;
 - (BOOL) isMultiple;
 - (NSFont *) selectedFont;
 
