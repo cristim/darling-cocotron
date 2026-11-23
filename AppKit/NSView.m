@@ -248,6 +248,21 @@ typedef struct __VFlags {
     }
 }
 
+// A component that is not a priority (zero for a missing one, negative, above 1000) comes back as zero.
+- (NSSize) _layoutPriorityPairForKey: (NSString *) key decodedBy: (NSKeyedUnarchiver *) keyed {
+    if (![keyed containsValueForKey: key])
+        return NSZeroSize;
+    id value = [keyed decodeObjectForKey: key];
+    if (![value isKindOfClass: [NSString class]])
+        return NSZeroSize;
+    NSSize pair = NSSizeFromString(value);
+    if (!(pair.width > 0 && pair.width <= 1000))
+        pair.width = 0;
+    if (!(pair.height > 0 && pair.height <= 1000))
+        pair.height = 0;
+    return pair;
+}
+
 - initWithCoder: (NSCoder *) coder {
     [super initWithCoder: coder];
 
@@ -288,6 +303,19 @@ typedef struct __VFlags {
         _isHidden = (vFlags & 0x80000000) ? YES : NO;
         _wantsBestResolutionOpenGLSurface = [keyed
                 decodeBoolForKey: @"NSViewWantsBestResolutionOpenGLSurface"];
+        // Layout priorities of the nib archive: a string "{horizontal, vertical}" under each key. The key names were seen in the archive
+        // of an application's nib at run time (rung 4); that the first number is the horizontal one is GUESS (rung 6). A component
+        // outside (0, 1000] is ignored, and a view whose archive has no key keeps the defaults, which is GUESS too.
+        NSSize hugging = [self _layoutPriorityPairForKey: @"NSHuggingPriority" decodedBy: keyed];
+        if (hugging.width > 0)
+            _horizontalContentHuggingPriority = hugging.width;
+        if (hugging.height > 0)
+            _verticalContentHuggingPriority = hugging.height;
+        NSSize compression = [self _layoutPriorityPairForKey: @"NSAntiCompressionPriority" decodedBy: keyed];
+        if (compression.width > 0)
+            _horizontalContentCompressionResistancePriority = compression.width;
+        if (compression.height > 0)
+            _verticalContentCompressionResistancePriority = compression.height;
         _tag = 0; // IB assigns a default tag id of 0 - which is different from
                   // the default in the docs.
         if ([keyed containsValueForKey: @"NSTag"])
