@@ -17,6 +17,8 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSView.h>
 #import "NSCustomObject.h"
 #import "NSIBObjectData.h"
 #import "NSNibArchive.h"
@@ -34,6 +36,37 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 NSString *const NSNibOwner = @"NSOwner";
 NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
+
+@interface NSObject (NSNibConstraintOwner)
+- (id) nsli_superitem;
+@end
+
+// The view that owns a constraint: the closest view that is, or contains, both of its items.
+static id owningItem(NSLayoutConstraint *constraint) {
+    id owner = [constraint firstItem];
+    if ([constraint secondItem] == nil)
+        return owner;
+    for (; owner != nil; owner = [owner nsli_superitem]) {
+        id other = [constraint secondItem];
+        for (; other != nil && other != owner; other = [other nsli_superitem]) {}
+        if (other == owner)
+            return owner;
+    }
+    return nil;
+}
+
+// The views a nib's constraints place are archived by Interface Builder with their autoresizing mask not translated into
+// constraints; the key that says so is not read (GUESS, rung 6), so a view is taken to be one of them when a constraint names it
+// and is owned by a view above it. The owning view is not (a nib's root view is sized from outside), nor is a view that is in
+// no hierarchy yet. A view whose only constraint is on its own size therefore keeps translating its mask, and the solver drops
+// that size constraint as contradicting the frame (seen only for views that also have a sibling constraint, which flips them).
+static void releaseViewsPlacedBy(NSLayoutConstraint *constraint) {
+    id owner = owningItem(constraint);
+    for (id item in [NSArray arrayWithObjects: [constraint firstItem], [constraint secondItem], nil]) {
+        if ([item isKindOfClass: [NSView class]] && item != owner && [item superview] != nil)
+            [item setTranslatesAutoresizingMaskIntoConstraints: NO];
+    }
+}
 
 @implementation NSNib
 
@@ -202,9 +235,12 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
     NSIBObjectData *objectData;
     @autoreleasepool {
         NSCoder *unarchiver;
-        int i, count;
+        int i, count, first;
         NSMenu *menu;
         NSArray *topLevelObjects;
+
+        // _allObjects keeps what every earlier instantiation decoded; this one handles only its own.
+        first = (int) [_allObjects count];
 
         if (_flags._isKeyed) {
             NSKeyedUnarchiver *keyed;
@@ -275,14 +311,14 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         // they get put into the uid->object table already Do we send
         // awakeFromNib to objects in the nameTable *not* present in the nib ?
 
-        if ([_allObjects count] == 0 && objectData != nil) {
+        if ([_allObjects count] == first && objectData != nil) {
             NSArray *keys = NSAllMapTableKeys([objectData objectTable]);
             if (keys)
                 [_allObjects addObjectsFromArray: keys];
         }
 
         count = [_allObjects count];
-        for (i = 0; i < count; i++) {
+        for (i = first; i < count; i++) {
             id object = [_allObjects objectAtIndex: i];
             if ([object isKindOfClass: [NSCustomObject class]]) {
                 id repl = [object createCustomInstance];
@@ -294,7 +330,25 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
             }
         }
 
-        for (i = 0; i < count; i++) {
+        // A decoded constraint is installed on no view; Cocoa installs them before -awakeFromNib. They
+        // are taken from the nib's object list, not from the views' archived lists: Notes' nibs archive most of their constraints
+        // only in the object list (the lists held 0 of 11, 3 of 26 and 4 of 4 in three of them).
+        for (i = first; i < count; i++) {
+            id object = [_allObjects objectAtIndex: i];
+
+            if ([object isKindOfClass: [NSLayoutConstraint class]]) {
+                releaseViewsPlacedBy(object);
+                // A constraint between items that share no ancestor yet must not abort the whole nib load.
+                @try {
+                    [object setActive: NO];
+                    [object setActive: YES];
+                } @catch (NSException *exception) {
+                    NSLog(@"NSNib: constraint not installed: %@ (%@)", object, exception);
+                }
+            }
+        }
+
+        for (i = first; i < count; i++) {
             id object = [_allObjects objectAtIndex: i];
 
             if ([object respondsToSelector: @selector(awakeFromNib)]) {
@@ -307,7 +361,7 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
             }
         }
 
-        for (i = 0; i < count; i++) {
+        for (i = first; i < count; i++) {
             id object = [_allObjects objectAtIndex: i];
 
             if ([object respondsToSelector: @selector(postAwakeFromNib)])
