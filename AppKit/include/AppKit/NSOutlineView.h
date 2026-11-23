@@ -138,6 +138,10 @@ APPKIT_EXPORT NSString *const NSOutlineViewDisclosureButtonKey;
         willDisplayOutlineCell: cell
                 forTableColumn: (NSTableColumn *) tableColumn
                           item: item;
+- (NSView *) outlineView: (NSOutlineView *) outlineView
+        viewForTableColumn: (NSTableColumn *) tableColumn
+                      item: item;
+- (CGFloat) outlineView: (NSOutlineView *) outlineView heightOfRowByItem: item;
 @end
 
 @interface NSObject (NSOutlineView_notifications)

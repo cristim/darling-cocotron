@@ -80,6 +80,9 @@ NSString *const NSOutlineViewDisclosureButtonKey =
                                        row: (NSInteger) row
                                     inRect: (NSRect) rect;
 
+- (BOOL) _delegateProvidesCellViews;
+- (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row;
+
 @end
 
 @interface NSTableView (NSOutlineViewBindings)
@@ -819,7 +822,8 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
                 [self _objectValueForTableColumn: tableColumn
                                           byItem: [self itemAtRow: row]];
 
-        if (objectValue != nil)
+        // A view-based delegate supplies no object value, but its cells are indented all the same.
+        if (objectValue != nil || [self _delegateProvidesCellViews])
             return [self _adjustedFrameOfCellAtColumn: column
                                                   row: row
                                           objectValue: objectValue];
@@ -950,6 +954,8 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
                 [[NSColor keyboardFocusIndicatorColor] setStroke];
                 NSFrameRectWithWidth(_editingBorder, 2.0);
             }
+        } else if ([self _delegateProvidesCellViews]) {
+            [self _drawCellViewAtColumn: drawThisColumn row: row];
         } else {
             NSCell *dataCell = [self preparedCellAtColumn: drawThisColumn
                                                       row: row];
@@ -1088,6 +1094,21 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
 - (BOOL) dataSourceCanSetObjectValue {
     return [_dataSource respondsToSelector: @selector
                         (outlineView:setObjectValue:forTableColumn:byItem:)];
+}
+
+// The view-based delegate methods take an item instead of a row.
+- (BOOL) _delegateProvidesCellViews {
+    return [_delegate respondsToSelector: @selector(outlineView:viewForTableColumn:item:)];
+}
+
+- (NSView *) _delegateViewForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
+    return [_delegate outlineView: self viewForTableColumn: column item: [self itemAtRow: row]];
+}
+
+- (CGFloat) _delegateHeightOfRow: (NSInteger) row {
+    if ([_delegate respondsToSelector: @selector(outlineView:heightOfRowByItem:)])
+        return [_delegate outlineView: self heightOfRowByItem: [self itemAtRow: row]];
+    return -1;
 }
 
 - (void) dataSourceSetObjectValue: (id) object

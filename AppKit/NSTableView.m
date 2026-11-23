@@ -755,9 +755,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         // Cocoa doesn't even NSLog() here, instead the table isn't drawn.
         _standardRowHeight = 0.;
 
-    for (i = 0; i < _rowHeightsCount; i++)
-        _rowHeights[i] = [self _effectiveRowHeight];
-
+    // -tile refreshes every row's height, asking the delegate again.
     [self tile];
 }
 
@@ -883,7 +881,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 - (id) dataSourceObjectValueForTableColumn: (NSTableColumn *) tableColumn
                                        row: (NSInteger) row
 {
-    if ([_delegate respondsToSelector: @selector(tableView:viewForTableColumn:row:)])
+    if ([self _delegateProvidesCellViews])
         return nil;
 
     if (_dataSource != nil &&
@@ -1304,20 +1302,45 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
                     format: @"Index set %@ out of range (valid are 0 to %ld).",
                             indexSet, (long) numberOfRows];
 
+    NSInteger oldCount = _rowHeightsCount;
     _rowHeights = realloc(_rowHeights, sizeof(CGFloat) * numberOfRows);
+    _rowHeightsCount = numberOfRows;
+    for (row = oldCount; row < numberOfRows; row++)
+        _rowHeights[row] = [self _effectiveRowHeight];
 
-    row = [indexSet firstIndex];
-    if (_delegate != nil && [_delegate respondsToSelector: @selector
-                                       (tableView:heightOfRow:)] == YES) {
-        while (row != NSNotFound) {
-            _rowHeights[row] = [_delegate tableView: self heightOfRow: row];
-            row = [indexSet indexGreaterThanIndex: row];
-        }
-    } else {
-        while (row != NSNotFound) {
-            _rowHeights[row] = [self _effectiveRowHeight];
-            row = [indexSet indexGreaterThanIndex: row];
-        }
+    for (row = [indexSet firstIndex]; row != NSNotFound;
+         row = [indexSet indexGreaterThanIndex: row]) {
+        CGFloat height = [self _delegateHeightOfRow: row];
+        _rowHeights[row] = height >= 0 ? height : [self _effectiveRowHeight];
+    }
+}
+
+// The delegate's answers for a view-based table. A negative height means the delegate has no opinion. NSOutlineView answers from its own delegate
+// methods (they take an item instead of a row).
+- (CGFloat) _delegateHeightOfRow: (NSInteger) row {
+    if ([_delegate respondsToSelector: @selector(tableView:heightOfRow:)])
+        return [_delegate tableView: self heightOfRow: row];
+    return -1;
+}
+
+- (BOOL) _delegateProvidesCellViews {
+    return [_delegate respondsToSelector: @selector(tableView:viewForTableColumn:row:)];
+}
+
+- (NSView *) _delegateViewForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
+    return [_delegate tableView: self viewForTableColumn: column row: row];
+}
+
+// Puts the delegate's cell view of a row into the table at the cell's frame and draws it.
+- (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row {
+    NSTableColumn *tableColumn = [_tableColumns objectAtIndex: column];
+    NSView *cellView = [self _delegateViewForTableColumn: tableColumn row: row];
+    if (cellView != nil) {
+        [cellView setFrame: [self frameOfCellAtColumn: column row: row]];
+        if ([cellView superview] != self)
+            [self addSubview: cellView];
+        [cellView setHidden: NO];
+        [cellView displayRectIgnoringOpacity: [cellView bounds]];
     }
 }
 
@@ -1522,7 +1545,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (void) drawRow: (NSInteger) row clipRect: (NSRect) clipRect {
-    if ([_delegate respondsToSelector: @selector(tableView:viewForTableColumn:row:)]) {
+    if ([self _delegateProvidesCellViews]) {
         NSRange visibleColumns = [self columnsInRect: clipRect];
         NSInteger drawThisColumn = visibleColumns.location;
 
@@ -1531,19 +1554,8 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
             NSRectFill([self rectOfRow: row]);
         }
 
-        for (; drawThisColumn < NSMaxRange(visibleColumns); drawThisColumn++) {
-            NSTableColumn *column = [_tableColumns objectAtIndex: drawThisColumn];
-            NSRect cellRect = [self frameOfCellAtColumn: drawThisColumn row: row];
-            NSView *cellView = [_delegate tableView: self viewForTableColumn: column row: row];
-            if (cellView != nil) {
-                [cellView setFrame: cellRect];
-                if ([cellView superview] != self) {
-                    [self addSubview: cellView];
-                }
-                [cellView setHidden: NO];
-                [cellView displayRectIgnoringOpacity: [cellView bounds]];
-            }
-        }
+        for (; drawThisColumn < NSMaxRange(visibleColumns); drawThisColumn++)
+            [self _drawCellViewAtColumn: drawThisColumn row: row];
         return;
     }
 
@@ -2374,11 +2386,8 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (NSView *) viewAtColumn: (NSInteger) column row: (NSInteger) row makeIfNecessary: (BOOL) makeIfNecessary {
-    if (column >= 0 && column < [_tableColumns count] &&
-        [_delegate respondsToSelector: @selector(tableView:viewForTableColumn:row:)]) {
-        NSTableColumn *col = [_tableColumns objectAtIndex: column];
-        return [_delegate tableView: self viewForTableColumn: col row: row];
-    }
+    if (column >= 0 && column < [_tableColumns count] && [self _delegateProvidesCellViews])
+        return [self _delegateViewForTableColumn: [_tableColumns objectAtIndex: column] row: row];
     return nil;
 }
 
