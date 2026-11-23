@@ -204,6 +204,8 @@ typedef NS_ENUM(NSInteger, NSImageResizingMode) {
 - (NSImage *) _imageWithConfiguration: (NSDictionary<NSString *, id> *) hints;
 // Private: a new image of the receiver's size whose drawn pixels take the color, alpha kept.
 - (NSImage *) _imageByApplyingTintColor: (NSColor *) color;
+// Private: for a template image, a copy of the given size whose drawn pixels take the color; the receiver otherwise.
+- (NSImage *) _imageTintedWithColor: (NSColor *) color size: (NSSize) size;
 
 @end
 
