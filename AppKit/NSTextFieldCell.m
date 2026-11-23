@@ -254,16 +254,61 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return [self _valueRectForBounds: rect];
 }
 
+// On an emphasized background (the selected row of a table that has the focus) text in one of the label or text colours is drawn in
+// the colour for text on a selection, so it stays legible; any other colour the application chose (a link, a coloured count, a
+// system red) is kept. GUESS (rung 6): the label and text colours are the ones that follow the background.
+static BOOL followsBackgroundStyle(NSColor *color) {
+    if (color == nil)
+        return YES;
+    if (![[color colorSpaceName] isEqualToString: NSNamedColorSpace])
+        return NO;
+    static NSSet *names;
+    if (names == nil)
+        names = [[NSSet alloc] initWithObjects: @"labelColor", @"secondaryLabelColor", @"tertiaryLabelColor", @"quaternaryLabelColor",
+                                                @"textColor", @"controlTextColor", nil];
+    return [names containsObject: [color colorNameComponent]];
+}
+
+- (NSColor *) _textColorForBackgroundStyle {
+    if ([self interiorBackgroundStyle] == NSBackgroundStyleEmphasized && followsBackgroundStyle(_textColor))
+        return [NSColor alternateSelectedControlTextColor];
+    return _textColor;
+}
+
+// The colours of an attributed value are the application's per range: only the ranges without one, or in a colour that follows
+// the background, change.
+- (NSAttributedString *) _emphasizedAttributedString: (NSAttributedString *) string {
+    NSMutableAttributedString *result = [[string mutableCopy] autorelease];
+    NSColor *fill = [self _textColorForBackgroundStyle];
+
+    [string enumerateAttribute: NSForegroundColorAttributeName
+                       inRange: NSMakeRange(0, [string length])
+                       options: 0
+                    usingBlock: ^(id color, NSRange range, BOOL *stop) {
+                        if (color == nil && fill != nil)
+                            [result addAttribute: NSForegroundColorAttributeName value: fill range: range];
+                        else if (color != nil && followsBackgroundStyle(color))
+                            [result addAttribute: NSForegroundColorAttributeName
+                                           value: [NSColor alternateSelectedControlTextColor]
+                                           range: range];
+                    }];
+    return result;
+}
+
 - (NSAttributedString *) attributedStringValue {
+    NSColor *textColor = [self _textColorForBackgroundStyle];
+
     if ([_objectValue isKindOfClass: [NSAttributedString class]]) {
-        if (_textColor == nil)
+        if ([self interiorBackgroundStyle] == NSBackgroundStyleEmphasized)
+            return [self _emphasizedAttributedString: _objectValue];
+        if (textColor == nil)
             return _objectValue;
         else {
             NSMutableAttributedString *result =
                     [[_objectValue mutableCopy] autorelease];
 
             [result addAttribute: NSForegroundColorAttributeName
-                           value: _textColor
+                           value: textColor
                            range: NSMakeRange(0, [result length])];
 
             return result;
@@ -279,8 +324,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             [attributes setObject: font forKey: NSFontAttributeName];
 
         if ([self isEnabled]) {
-            if (_textColor != nil)
-                [attributes setObject: _textColor
+            if (textColor != nil)
+                [attributes setObject: textColor
                                forKey: NSForegroundColorAttributeName];
         } else {
             [attributes setObject: [NSColor disabledControlTextColor]

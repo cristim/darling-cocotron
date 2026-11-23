@@ -841,6 +841,12 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
                                        row: (NSInteger) row
                                     inRect: (NSRect) rect
 {
+    // Rows with cell views are selected over their whole width, with no dotted frame, as a source list does.
+    if ([self _delegateProvidesCellViews]) {
+        [super drawHighlightedSelectionForColumn: column row: row inRect: [self rectOfRow: row]];
+        return;
+    }
+
     if ([_tableColumns objectAtIndex: column] == _outlineTableColumn) {
         NSRect newRect = NSInsetRect(rect, 1, 0);
         // NSDottedFrameRect is kinda weird
