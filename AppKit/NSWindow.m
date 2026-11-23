@@ -2742,20 +2742,38 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     return 0.20;
 }
 
+// The candidates, in the documented order: the next (previous) valid key view
+// of the current first responder, the initial first responder when it accepts
+// first responder status, and otherwise the next (previous) valid key view of
+// the initial first responder. With none of them nothing changes.
 - (void) selectNextKeyView: sender {
-    if ([_firstResponder isKindOfClass: [NSView class]]) {
-        NSView *view = (NSView *) _firstResponder;
+    NSView *view = [_firstResponder isKindOfClass: [NSView class]] ? (NSView *) _firstResponder : nil;
 
+    if ([view nextValidKeyView] != nil) {
         [self selectKeyViewFollowingView: view];
+        return;
     }
+
+    NSView *initial = [self initialFirstResponder];
+    NSView *candidate = [initial acceptsFirstResponder] ? initial : [initial nextValidKeyView];
+
+    if (candidate != nil)
+        [self _makeFirstResponder: candidate selecting: NSSelectingNext];
 }
 
 - (void) selectPreviousKeyView: sender {
-    if ([_firstResponder isKindOfClass: [NSView class]]) {
-        NSView *view = (NSView *) _firstResponder;
+    NSView *view = [_firstResponder isKindOfClass: [NSView class]] ? (NSView *) _firstResponder : nil;
 
+    if ([view previousValidKeyView] != nil) {
         [self selectKeyViewPrecedingView: view];
+        return;
     }
+
+    NSView *initial = [self initialFirstResponder];
+    NSView *candidate = [initial acceptsFirstResponder] ? initial : [initial previousValidKeyView];
+
+    if (candidate != nil)
+        [self _makeFirstResponder: candidate selecting: NSSelectingPrevious];
 }
 
 // While the new key view is made first responder, -keyViewSelectionDirection
