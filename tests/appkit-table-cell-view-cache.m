@@ -7,6 +7,8 @@ a reload or when the row count changes.
 Deletion probe: make -_cellViewAtColumn:row: call the delegate every time and the "asked once per cell" and subview checks fail.
 */
 #import <AppKit/AppKit.h>
+#import <Foundation/NSLayoutAnchor.h>
+#include <math.h>
 #include <stdio.h>
 
 @interface NSTableView (CellViewProbe)
@@ -34,6 +36,23 @@ static void expect(BOOL pass, const char *name) {
     fprintf(stderr, "%s %s\n", pass ? "PASS" : "FAIL", name);
     if (!pass) failures++;
 }
+
+// A cell view whose subview is sized by constraints (a nib-based cell view): the table must solve them when it places the cell.
+@interface PinnedCellViews : OutlineViews @end
+@implementation PinnedCellViews
+- (NSView *)outlineView:(NSOutlineView *)v viewForTableColumn:(NSTableColumn *)c item:(id)item {
+    NSTextField *cell = [[[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 133)] autorelease];
+    NSView *inner = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 5, 5)] autorelease];
+    [inner setTranslatesAutoresizingMaskIntoConstraints:NO];
+    [cell addSubview:inner];
+    [NSLayoutConstraint activateConstraints:@[
+        [[inner leadingAnchor] constraintEqualToAnchor:[cell leadingAnchor]],
+        [[inner trailingAnchor] constraintEqualToAnchor:[cell trailingAnchor]],
+        [[inner topAnchor] constraintEqualToAnchor:[cell topAnchor]],
+        [[inner bottomAnchor] constraintEqualToAnchor:[cell bottomAnchor]]]];
+    return cell;
+}
+@end
 
 static NSUInteger fieldCount(NSView *v) {
     NSUInteger n = 0;
@@ -86,6 +105,23 @@ int main(void) {
     expect([outline numberOfRows] == 2 && fieldCount(outline) == 0, "a change of the row count discards the cell views");
     drawAll(outline);
     expect(fieldCount(outline) == 2, "and the rows are drawn with new ones");
+    PinnedCellViews *pinned = [[[PinnedCellViews alloc] init] autorelease];
+    [outline setDataSource:pinned];
+    [outline setDelegate:pinned];
+    [outline reloadData];
+    [outline _drawCellViewAtColumn:0 row:0];
+    NSView *placed = [outline viewAtColumn:0 row:0 makeIfNecessary:NO];
+    NSView *inner = [[placed subviews] objectAtIndex:0];
+    expect(fabs([inner frame].size.height - [placed frame].size.height) < .01 && [placed frame].size.height < 133,
+           "a cell view's constraints are solved for the frame the table gives it");
+    // Drawing a new cell view must not leave the views above the table marked for a window-wide layout pass.
+    NSView *host = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 300)] autorelease];
+    [host addSubview:outline];
+    [outline reloadData];
+    [host layoutSubtreeIfNeeded];
+    [outline _drawCellViewAtColumn:0 row:0];
+    expect([outline viewAtColumn:0 row:0 makeIfNecessary:NO] != nil && ![host needsLayout] && ![outline needsLayout],
+           "drawing a new cell view leaves the table and the views above it laid out");
     fprintf(stderr, "RESULT failures=%d\n", failures);
     [pool drain];
     return failures ? 1 : 0;
