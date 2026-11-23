@@ -191,10 +191,13 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
             CGContextConcatCTM(ctx, flip);
         }
 
-        [[self _imageValue] drawInRect: drawInRect
-                              fromRect: NSZeroRect
-                             operation: NSCompositeSourceOver
-                              fraction: 1.0];
+        NSColor *tint = [control respondsToSelector: @selector(contentTintColor)]
+                ? [(id) control contentTintColor] : nil;
+        [[[self _imageValue] _imageTintedWithColor: tint size: drawInRect.size]
+                drawInRect: drawInRect
+                  fromRect: NSZeroRect
+                 operation: NSCompositeSourceOver
+                  fraction: 1.0];
 
         CGContextRestoreGState(ctx);
     }

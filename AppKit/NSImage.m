@@ -1806,11 +1806,9 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
 // image's own alpha opaque for a translucent tint.) The drawing goes into a
 // bitmap, so it needs no window. With no color there is nothing to tint with:
 // the result is a copy.
-- (NSImage *) _imageByApplyingTintColor: (NSColor *) color {
-    if (color == nil)
-        return [[self copy] autorelease];
-
-    NSSize size = [self size];
+// An image of the given size whose pixels are the color where the source has alpha. With no bitmap to draw into the
+// result is nil.
+static NSImage *tintedImage(NSImage *source, NSColor *color, NSSize size) {
     NSRect rect = NSMakeRect(0, 0, size.width, size.height);
     NSImage *tinted = [[[NSImage alloc] initWithSize: size] autorelease];
     NSInteger pixelsWide = ceil(size.width), pixelsHigh = ceil(size.height);
@@ -1837,14 +1835,39 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
     @try {
         [color set];
         NSRectFillUsingOperation(rect, NSCompositeSourceOver);
-        [self drawInRect: rect
-                fromRect: NSZeroRect
-               operation: NSCompositeDestinationIn
-                fraction: 1.0];
+        [source drawInRect: rect
+                  fromRect: NSZeroRect
+                 operation: NSCompositeDestinationIn
+                  fraction: 1.0];
     } @finally {
         [tinted unlockFocus];
     }
     return tinted;
+}
+
+- (NSImage *) _imageByApplyingTintColor: (NSColor *) color {
+    if (color == nil)
+        return [[self copy] autorelease];
+
+    return tintedImage(self, color, [self size]);
+}
+
+// Controls tint template images with this: the mask is rendered at the size it is drawn at (in points, which is
+// the device size while the context is not scaled) and kept in the drawing cache, which any change to the
+// representations empties, so a redraw does not render it again.
+- (NSImage *) _imageTintedWithColor: (NSColor *) color size: (NSSize) size {
+    if (color == nil || ![self isTemplate])
+        return self;
+
+    NSArray *key = @[@"tint", color, [NSValue valueWithSize: size]];
+    NSImage *tinted = [[self _drawingHandlerCache] representationForKey: key];
+    if (tinted == nil) {
+        tinted = tintedImage(self, color, size);
+        [[self _drawingHandlerCache] setRepresentation: tinted
+                                                forKey: key
+                                              byteCost: (NSUInteger) ceil(size.width) * (NSUInteger) ceil(size.height) * 4];
+    }
+    return tinted != nil ? tinted : self;
 }
 
 - (NSString *) description {

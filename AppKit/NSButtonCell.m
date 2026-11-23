@@ -1205,8 +1205,10 @@ static void drawRoundedBezel(CGContextRef context, CGRect frame) {
         CGContextTranslateCTM(ctx, 0, rect.size.height);
         CGContextScaleCTM(ctx, 1, -1);
     }
+    NSColor *tint = [controlView respondsToSelector: @selector(contentTintColor)]
+            ? [(id) controlView contentTintColor] : nil;
     [[controlView graphicsStyle]
-            drawButtonImage: image
+            drawButtonImage: [image _imageTintedWithColor: tint size: rect.size]
                      inRect: NSMakeRect(0, 0, rect.size.width, rect.size.height)
                     enabled: enabled
                       mixed: mixed];
