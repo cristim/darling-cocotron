@@ -36,7 +36,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - initWithContent: (id) content;
 
-//-(Class)objectClass;
+- (Class) objectClass;
+- (void) setObjectClass: (Class) objectClass;
 - (NSString *) entityName;
 - (NSPredicate *) fetchPredicate;
 - (NSManagedObjectContext *) managedObjectContext;
