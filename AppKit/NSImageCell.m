@@ -193,6 +193,10 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
 
         NSColor *tint = [control respondsToSelector: @selector(contentTintColor)]
                 ? [(id) control contentTintColor] : nil;
+        // A template image on an emphasized background (a selected row) is drawn in the colour for content on a selection.
+        // GUESS (rung 6): only an image without a tint of its own follows the background.
+        if (tint == nil && [self interiorBackgroundStyle] == NSBackgroundStyleEmphasized)
+            tint = [NSColor alternateSelectedControlTextColor];
         [[[self _imageValue] _imageTintedWithColor: tint size: drawInRect.size]
                 drawInRect: drawInRect
                   fromRect: NSZeroRect

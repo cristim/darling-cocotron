@@ -105,6 +105,9 @@ typedef NS_ENUM(NSInteger, NSBackgroundStyle) {
     NSBackgroundStyleDark = 1,
     NSBackgroundStyleRaised = 2,
     NSBackgroundStyleLowered = 3,
+    // Public names of the first two styles (NSBackgroundStyle documentation).
+    NSBackgroundStyleNormal = 0,
+    NSBackgroundStyleEmphasized = 1,
 };
 
 enum {

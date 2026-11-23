@@ -279,6 +279,7 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
 }
 
 - (void) dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver: self];
     NSZoneFree(NULL, _rowHeights);
     [_headerView release];
     [_cornerView release];
@@ -1050,6 +1051,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         [_headerView setNeedsDisplay: YES];
     }
 
+    [self _updateCellViewBackgroundStyles];
     [self noteSelectionDidChange];
 }
 
@@ -1244,6 +1246,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
             [_selectedColumns addObject: tableColumn];
     }
 
+    [self _updateCellViewBackgroundStyles];
     [self noteSelectionDidChange];
     [self setNeedsDisplay: YES];
     [_headerView setNeedsDisplay: YES];
@@ -1347,6 +1350,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         if (object != nil)
             [(NSTableCellView *) view setObjectValue: object];
     }
+    [self _applyBackgroundStyleToCellView: view row: row];
     return view;
 }
 
@@ -1366,6 +1370,112 @@ static NSMutableDictionary *cellViewCache(NSTableView *table) {
         objc_setAssociatedObject(table, &cellViewCacheKey, cache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return cache;
+}
+
+// Selected rows of a view-based table follow the public NSBackgroundStyle and selection colour documentation: while the table, or a
+// view inside it, is the first responder of the key window the selection is emphasized (accent colour background, cell views get
+// NSBackgroundStyleEmphasized); in any other state it is shown in the unemphasized selection colour with the normal style. The
+// style a cell view was last given is associated with it, so an application's -setBackgroundStyle: (it retints its labels there) is
+// called once per change, also the first time, and not at every draw.
+static char cellViewStyleKey;
+static char resigningFocusKey;
+
+- (BOOL) _selectionIsEmphasized {
+    if (objc_getAssociatedObject(self, &resigningFocusKey) != nil)
+        return NO;
+    NSWindow *window = [self window];
+    if (window == nil || ![window isKeyWindow])
+        return NO;
+    id responder = [window firstResponder];
+    return responder == self || ([responder isKindOfClass: [NSView class]] && [(NSView *) responder isDescendantOf: self]);
+}
+
+// The cell-based table draws white text on its selection, so it is always given the emphasized colour.
+- (NSColor *) _selectionHighlightColor {
+    if ([self _delegateProvidesCellViews] && ![self _selectionIsEmphasized])
+        return [NSColor unemphasizedSelectedContentBackgroundColor];
+    return [NSColor selectedContentBackgroundColor];
+}
+
+- (NSBackgroundStyle) _backgroundStyleForRow: (NSInteger) row {
+    if ([self isRowSelected: row] && [self _selectionIsEmphasized])
+        return NSBackgroundStyleEmphasized;
+    return NSBackgroundStyleNormal;
+}
+
+// The cell views are the application's, and their classes retint what they know of; the controls inside them (an NSTableCellView's
+// labels and image, as on macOS, and those of a view an application built itself) follow the style as well, so text in a system
+// colour turns white on an emphasized row. GUESS (rung 6): the pass goes through every control below the cell view.
+static void passBackgroundStyle(NSBackgroundStyle style, NSView *view) {
+    for (NSView *subview in [view subviews]) {
+        if ([subview isKindOfClass: [NSControl class]])
+            [[(NSControl *) subview cell] setBackgroundStyle: style];
+        [subview setNeedsDisplay: YES];
+        passBackgroundStyle(style, subview);
+    }
+}
+
+- (void) _applyBackgroundStyleToCellView: (NSView *) view row: (NSInteger) row {
+    if (![view respondsToSelector: @selector(setBackgroundStyle:)])
+        return;
+    NSBackgroundStyle style = [self _backgroundStyleForRow: row];
+    NSNumber *sent = objc_getAssociatedObject(view, &cellViewStyleKey);
+    if (sent != nil && [sent integerValue] == style)
+        return;
+    objc_setAssociatedObject(view, &cellViewStyleKey, [NSNumber numberWithInteger: style], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [(id) view setBackgroundStyle: style];
+    passBackgroundStyle(style, view);
+}
+
+// The selection or the focus changed: the cell views already made get their row's style now and the table redraws.
+- (void) _updateCellViewBackgroundStyles {
+    NSMutableDictionary *cache = objc_getAssociatedObject(self, &cellViewCacheKey);
+    for (NSString *key in [cache allKeys]) {
+        long column, row;
+        if (sscanf([key UTF8String], "%ld,%ld", &column, &row) == 2)
+            [self _applyBackgroundStyleToCellView: [cache objectForKey: key] row: row];
+    }
+    [self setNeedsDisplay: YES];
+}
+
+- (void) _windowKeyStateChanged: (NSNotification *) note {
+    [self _updateCellViewBackgroundStyles];
+}
+
+- (void) viewWillMoveToWindow: (NSWindow *) window {
+    [[NSNotificationCenter defaultCenter] removeObserver: self name: NSWindowDidBecomeKeyNotification object: nil];
+    [[NSNotificationCenter defaultCenter] removeObserver: self name: NSWindowDidResignKeyNotification object: nil];
+    [super viewWillMoveToWindow: window];
+}
+
+- (void) viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    NSWindow *window = [self window];
+    if (window != nil) {
+        [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(_windowKeyStateChanged:) name: NSWindowDidBecomeKeyNotification object: window];
+        [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(_windowKeyStateChanged:) name: NSWindowDidResignKeyNotification object: window];
+    }
+}
+
+- (BOOL) becomeFirstResponder {
+    BOOL result = [super becomeFirstResponder];
+    if (result)
+        [self _updateCellViewBackgroundStyles];
+    return result;
+}
+
+// The window still lists the table as its first responder while it resigns, and the next one is not known yet: the styles go to
+// normal now and are worked out again once the window has settled, since the focus may only have moved to a view inside the table
+// (a field being edited in a cell), which keeps the selection emphasized.
+- (BOOL) resignFirstResponder {
+    BOOL result = [super resignFirstResponder];
+    if (result) {
+        objc_setAssociatedObject(self, &resigningFocusKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self _updateCellViewBackgroundStyles];
+        objc_setAssociatedObject(self, &resigningFocusKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self performSelector: @selector(_updateCellViewBackgroundStyles) withObject: nil afterDelay: 0];
+    }
+    return result;
 }
 
 - (void) _discardCellViews {
@@ -1401,6 +1511,7 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
 - (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row {
     NSView *cellView = [self _cellViewAtColumn: column row: row];
     if (cellView != nil) {
+        [self _applyBackgroundStyleToCellView: cellView row: row];
         [cellView setFrame: [self frameOfCellAtColumn: column row: row]];
         [cellView setHidden: NO];
         // The window's layout pass is over by the time the table draws, so the cell view's constraints are solved here, before the
@@ -1563,7 +1674,7 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
                                        row: (NSInteger) row
                                     inRect: (NSRect) rect
 {
-    [[NSColor selectedControlColor] setFill];
+    [[self _selectionHighlightColor] setFill];
     NSRectFill(rect);
 }
 
@@ -1627,7 +1738,7 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
         NSInteger drawThisColumn = visibleColumns.location;
 
         if ([self isRowSelected: row]) {
-            [[NSColor selectedControlColor] setFill];
+            [[self _selectionHighlightColor] setFill];
             NSRectFill([self rectOfRow: row]);
         }
 
