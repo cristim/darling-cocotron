@@ -8,6 +8,8 @@
 // the first responder stays. So a window that is its own first responder (as
 // after -makeFirstResponder:nil) starts from -initialFirstResponder, and a
 // view at the end of a chain that is not a loop is followed by the initial
+// first responder. While a text field is edited the first responder is its
+// field editor; the search then starts from the field, not from the initial
 // first responder.
 //
 // The program passes unchanged on macOS.
@@ -47,6 +49,15 @@ static KeyView *makeView(NSWindow *window, BOOL accepts)
     view->accepts = accepts;
     [[window contentView] addSubview: view];
     return view;
+}
+
+// The key view with the focus: the control that a field editor is editing, or the first responder.
+static id focusedView(NSWindow *window)
+{
+    id responder = [window firstResponder];
+    if ([responder isKindOfClass: [NSText class]] && [responder isFieldEditor])
+        return [responder delegate];
+    return responder;
 }
 
 static NSWindow *makeWindow(void)
@@ -132,6 +143,31 @@ int main(void)
     [window makeFirstResponder: nil];
     [window selectPreviousKeyView: nil];
     expect([window firstResponder] == b, "previous from the window: the previous valid key view of a refusing initial first responder");
+
+    // Fields f1 -> f2 -> f3 -> f1 with the initial first responder f3. While f2 is
+    // edited the next view is f3 and the previous one f1, neither of them found
+    // by starting from the initial first responder.
+    window = makeWindow();
+    NSTextField *f1 = [[[NSTextField alloc] initWithFrame: NSMakeRect(10, 150, 80, 22)] autorelease];
+    NSTextField *f2 = [[[NSTextField alloc] initWithFrame: NSMakeRect(10, 100, 80, 22)] autorelease];
+    NSTextField *f3 = [[[NSTextField alloc] initWithFrame: NSMakeRect(10, 50, 80, 22)] autorelease];
+    for (NSTextField *field in [NSArray arrayWithObjects: f1, f2, f3, nil])
+        [[window contentView] addSubview: field];
+    [f1 setNextKeyView: f2];
+    [f2 setNextKeyView: f3];
+    [f3 setNextKeyView: f1];
+    [window setInitialFirstResponder: f3];
+
+    [window makeFirstResponder: f1];
+    expect([[window firstResponder] isKindOfClass: [NSText class]], "editing f1: the first responder is the field editor");
+    [window selectNextKeyView: nil];
+    expect(focusedView(window) == f2, "next while f1 is edited: f2, not the initial first responder");
+    [window makeFirstResponder: f2];
+    [window selectPreviousKeyView: nil];
+    expect(focusedView(window) == f1, "previous while f2 is edited: f1, not the initial first responder");
+    [window makeFirstResponder: f2];
+    [window selectNextKeyView: nil];
+    expect(focusedView(window) == f3, "next while f2 is edited: f3");
 
     if (failures == 0)
         puts("ALL PASSED");

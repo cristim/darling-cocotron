@@ -3,8 +3,9 @@
 // The key view loop that -[NSWindow recalculateKeyViewLoop] builds is based on
 // the geometric order of the views in the window: from the top of the window to
 // the bottom, and from left to right within a row. The loop is closed, so the
-// last view is followed by the first. The loop is recalculated the next time
-// somebody asks for the next or previous key view.
+// last view is followed by the first. The loop is recalculated at once, when
+// -recalculateKeyViewLoop is called. A view flush with the top left corner of
+// the content view is first in the loop, not skipped.
 //
 // The program passes unchanged on macOS.
 // Prints PASS or FAIL lines, then ALL PASSED or FAILED n.
@@ -64,6 +65,16 @@ int main(void)
     expect([rightUpper nextValidKeyView] == leftLower, "grid: upper right is followed by lower left");
     expect([leftLower nextValidKeyView] == rightLower, "grid: lower left is followed by lower right");
     expect([rightLower nextValidKeyView] == leftUpper, "grid: lower right is followed by upper left");
+
+    // A field at the top left corner of the content view, above a lower one.
+    window = makeWindow();
+    NSTextField *lower = addField(window, 10, 100);
+    NSRect contentBounds = [[window contentView] bounds];
+    NSTextField *corner = addField(window, 0, NSMaxY(contentBounds) - 22);
+    [window recalculateKeyViewLoop];
+    expect([[window contentView] nextValidKeyView] == corner, "corner: the loop starts with the field at the content view's top left");
+    expect([corner nextValidKeyView] == lower, "corner: the corner field is followed by the lower one");
+    expect([lower nextValidKeyView] == corner, "corner: the lower field is followed by the corner field");
 
     if (failures == 0)
         puts("ALL PASSED");

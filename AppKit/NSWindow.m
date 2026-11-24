@@ -229,6 +229,14 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
         return NSMaxY(_rect) > NSMaxY(other->_rect) ? NSOrderedAscending : NSOrderedDescending;
     if (NSMinX(_rect) != NSMinX(other->_rect))
         return NSMinX(_rect) < NSMinX(other->_rect) ? NSOrderedAscending : NSOrderedDescending;
+    // The same corner (a child flush with the top left of its parent): the
+    // ancestor goes first, so the loop does not skip the child.
+    if (_view != other->_view) {
+        if ([other->_view isDescendantOf: _view])
+            return NSOrderedAscending;
+        if ([_view isDescendantOf: other->_view])
+            return NSOrderedDescending;
+    }
     return NSOrderedSame;
 }
 
@@ -2742,12 +2750,25 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     return 0.20;
 }
 
+// The key view that holds the focus: the first responder, or the control that
+// a field editor being the first responder is editing (the field editor itself
+// is not part of the key view loop).
+- (NSView *) _keyViewOfFirstResponder {
+    if ([_firstResponder isKindOfClass: [NSText class]] && [(NSText *) _firstResponder isFieldEditor]) {
+        id delegate = [(NSText *) _firstResponder delegate];
+
+        if ([delegate isKindOfClass: [NSView class]])
+            return delegate;
+    }
+    return [_firstResponder isKindOfClass: [NSView class]] ? (NSView *) _firstResponder : nil;
+}
+
 // The candidates, in the documented order: the next (previous) valid key view
 // of the current first responder, the initial first responder when it accepts
 // first responder status, and otherwise the next (previous) valid key view of
 // the initial first responder. With none of them nothing changes.
 - (void) selectNextKeyView: sender {
-    NSView *view = [_firstResponder isKindOfClass: [NSView class]] ? (NSView *) _firstResponder : nil;
+    NSView *view = [self _keyViewOfFirstResponder];
 
     if ([view nextValidKeyView] != nil) {
         [self selectKeyViewFollowingView: view];
@@ -2762,7 +2783,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) selectPreviousKeyView: sender {
-    NSView *view = [_firstResponder isKindOfClass: [NSView class]] ? (NSView *) _firstResponder : nil;
+    NSView *view = [self _keyViewOfFirstResponder];
 
     if ([view previousValidKeyView] != nil) {
         [self selectKeyViewPrecedingView: view];
@@ -2801,7 +2822,10 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 // YES when some view of the window can hand the key focus on to another one,
-// that is when somebody has set up a key view loop.
+// that is when somebody has set up a key view loop. A manual chain whose next
+// views are all hidden or refuse first responder status counts as no loop. The
+// check runs once, when the window first becomes key, so views added later
+// get no links from it.
 - (BOOL) _hasEstablishedKeyViewLoop {
     NSMutableArray *pending = [NSMutableArray array];
 
