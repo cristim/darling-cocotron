@@ -559,6 +559,28 @@ static NSLock *_cacheLock = nil;
     return [self fontWithName: name size: matrix[0]];
 }
 
+// The bold and italic a descriptor asks for through its traits (the symbolic bold trait, or a weight above NSFontWeightMedium)
+// when its name alone gives the regular face: Notes' headings are the system font with a bold descriptor ("San Francisco" plus
+// bold) and came out regular. That a weight above medium (0.23) means bold is a GUESS (rung 6).
++ (NSFont *) _fontByApplyingTraitsOf: (NSDictionary *) attributes toFont: (NSFont *) font {
+    NSDictionary *traits = [attributes objectForKey: NSFontTraitsAttribute];
+    if (font == nil || traits == nil)
+        return font;
+    NSFontSymbolicTraits symbolic = [[traits objectForKey: NSFontSymbolicTrait] unsignedIntValue];
+    // NSFontWeight runs from -1 to 1; a trait outside that range is NSFontManager's 0-to-15 weight, which Cocotron's own
+    // descriptors carry (5 for every normal font), not a request for bold.
+    double weight = [[traits objectForKey: NSFontWeightTrait] doubleValue];
+    BOOL bold = (symbolic & NSFontBoldTrait) || (weight > 0.23 && weight <= 1.0);
+    BOOL italic = symbolic & NSFontItalicTrait;
+    NSFontManager *manager = [UIFAppKitClass(NSFontManager) sharedFontManager];
+    NSFontTraitMask have = [manager traitsOfFont: font];
+    if (bold && !(have & NSBoldFontMask))
+        font = [manager convertFont: font toHaveTrait: NSBoldFontMask];
+    if (italic && !([manager traitsOfFont: font] & NSItalicFontMask))
+        font = [manager convertFont: font toHaveTrait: NSItalicFontMask];
+    return font;
+}
+
 + (NSFont *) fontWithDescriptor: (NSFontDescriptor *) descriptor
                            size: (CGFloat) size
 {
@@ -569,7 +591,7 @@ static NSLock *_cacheLock = nil;
     NSDictionary *attributes = [descriptor fontAttributes];
     NSString *fontName = [attributes objectForKey: NSFontNameAttribute];
     if (fontName) {
-        return [NSFont fontWithName: fontName size: size];
+        return [self _fontByApplyingTraitsOf: attributes toFont: [NSFont fontWithName: fontName size: size]];
     }
 
     NSString *fontFamily = [attributes objectForKey: NSFontFamilyAttribute];
