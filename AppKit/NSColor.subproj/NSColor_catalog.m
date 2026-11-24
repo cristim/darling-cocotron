@@ -91,7 +91,15 @@ NSColor *NSColorGetCatalogColor(NSColorListName catalogName,
                          colorName: (NSColorName) colorName
                              color: (NSColor *) color
 {
-    if (NSColorGetCatalogColor(catalogName, colorName) == nil)
+    NSColor *registered = NSColorGetCatalogColor(catalogName, colorName);
+
+    if ([catalogName isEqualToString: @"System"]) {
+        // A system colour is its name: the value a nib was saved with (the note list pane of Notes holds a mid grey for
+        // controlBackgroundColor) gives way to the one this display defines. A name the display does not define keeps the
+        // value of its own nib and is not registered, so one nib's value never becomes another nib's.
+        if (registered != nil)
+            color = registered;
+    } else if (registered == nil)
         NSColorSetCatalogColor(catalogName, colorName, color);
 
     return [[[self alloc] initWithCatalogName: catalogName
