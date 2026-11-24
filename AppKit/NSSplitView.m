@@ -414,7 +414,9 @@ static NSString *autosaveKey(NSString *name) {
 
 - (void) addSubview: (NSView *) view {
     [super addSubview: view];
-    [self adjustSubviews];
+    // A lone pane keeps the frame it was given: sharing space starts with the second pane (adjustSubviews on a lone pane still fills it).
+    if ([_subviews count] > 1)
+        [self adjustSubviews];
 }
 
 - (void) resizeSubviewsWithOldSize: (NSSize) oldSize {
