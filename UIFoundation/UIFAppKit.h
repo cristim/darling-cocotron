@@ -60,6 +60,14 @@ UIF_PRIVATE void *UIFRequireAppKitSymbol(const char *name);
 UIF_PRIVATE NSFont *UIFFontAttributeInDictionary(NSDictionary *attributes);
 // The distance the run's baseline is raised above the line's (negative: lowered): baseline offset plus superscript level.
 UIF_PRIVATE CGFloat UIFBaselineShiftInDictionary(NSDictionary *attributes);
+// Whether layout supplies a gutter and a marker for the list item at `location` (the start of a paragraph with `style`). Only
+// when the paragraph carries no indents of its own and its text does not hold the marker: apps that build lists the TextKit 1
+// way (RTF reading, NSTextView's list commands) put the marker into the string ("\t\u2022\t") and set the indents, and a
+// gutter and a drawn marker on top would double both.
+@class NSParagraphStyle;
+UIF_PRIVATE BOOL UIFParagraphUsesListGutter(NSString *string, NSUInteger location, NSParagraphStyle *style);
+// The width of the gutter of one list level. A GUESS (rung 6): the step Notes' own Indentation command uses.
+extern UIF_PRIVATE const CGFloat UIFTextListGutter;
 UIF_PRIVATE NSColor *UIFForegroundColorAttributeInDictionary(NSDictionary *attributes);
 
 // NSViewFrameDidChangeNotification of AppKit.
