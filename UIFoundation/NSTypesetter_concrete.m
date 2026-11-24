@@ -101,11 +101,18 @@ static BOOL isParagraphSeparator(unichar c) {
     if (style == nil || (_currentParagraphBidiLevel & 1))
         return;
     CGFloat firstLineHeadIndent = [style firstLineHeadIndent], headIndent = [style headIndent], tail = [style tailIndent];
-    if (firstLineHeadIndent == 0 && headIndent == 0 && tail == 0)
+    NSUInteger listCount = [[style textLists] count];
+    if (firstLineHeadIndent == 0 && headIndent == 0 && tail == 0 && listCount == 0)
         return;
     NSUInteger location = MIN(_nextGlyphLocation, [_string length]);
     BOOL firstLine = location == 0 || isParagraphSeparator([_string characterAtIndex: location - 1]);
     CGFloat head = firstLine ? firstLineHeadIndent : headIndent;
+    // A list item's text starts one gutter in from the left margin for each list it is in; the gutter holds the marker (drawn by
+    // NSLayoutManager). Apps that use NSTextList without markers in the text (Notes) leave the indents at zero and expect the layout
+    // to make the room; see UIFParagraphUsesListGutter for the paragraphs this skips. Only list paragraphs pay for the paragraph search.
+    if (listCount > 0 &&
+        UIFParagraphUsesListGutter(_string, [_string paragraphRangeForRange: NSMakeRange(location, 0)].location, style))
+        head += listCount * UIFTextListGutter;
     CGFloat left = _scanRect.origin.x;
     CGFloat right = NSMaxX(_scanRect);
     if (tail > 0)

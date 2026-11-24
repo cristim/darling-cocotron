@@ -21,6 +21,8 @@
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSFont.h>
+#import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSTextList.h>
 #include <dlfcn.h>
 
 Class UIFRequireAppKitClass(const char *name) {
@@ -72,6 +74,26 @@ CGFloat UIFBaselineShiftInDictionary(NSDictionary *attributes) {
         shift += level * [font pointSize] * UIFSuperscriptShiftPerSize;
     }
     return shift;
+}
+
+const CGFloat UIFTextListGutter = 22;
+
+BOOL UIFParagraphUsesListGutter(NSString *string, NSUInteger location, NSParagraphStyle *style) {
+    NSArray *lists = [style textLists];
+    if ([lists count] == 0 || [style headIndent] != 0 || [style firstLineHeadIndent] != 0)
+        return NO;
+    if (location >= [string length])
+        return YES;
+    unichar first = [string characterAtIndex: location];
+    if (first == '\t')
+        return NO;
+    // The marker of the first item as text at the start of the paragraph (a marker without a tab in front of it).
+    NSString *marker = [[lists lastObject] markerForItemNumber: 1];
+    if ([marker length] > 0 && first == [marker characterAtIndex: 0] && first != 0xFFFC &&
+        [string length] - location >= [marker length] &&
+        [[string substringWithRange: NSMakeRange(location, [marker length])] isEqualToString: marker])
+        return NO;
+    return YES;
 }
 
 NSColor *UIFForegroundColorAttributeInDictionary(NSDictionary *attributes) {
