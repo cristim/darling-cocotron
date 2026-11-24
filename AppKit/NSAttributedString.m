@@ -513,11 +513,51 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 #pragma mark -
 #pragma mark Calculating Ranges
 
+// Nested lists: a paragraph's textLists run from the outermost list to the innermost, so a list has a nesting position (an index
+// into textLists). The position of `list` in the paragraph at `index`: the list itself, else the innermost equal one.
+static NSUInteger textListPosition(NSAttributedString *self, NSUInteger index, NSTextList *list) {
+    NSArray *lists = [[self attribute: NSParagraphStyleAttributeName atIndex: index effectiveRange: NULL] textLists];
+    if ([lists count] == 0)
+        return NSNotFound;
+    NSUInteger position = [lists indexOfObjectIdenticalTo: list];
+    if (position != NSNotFound)
+        return position;
+    for (position = [lists count]; position > 0; position--)
+        if ([[lists objectAtIndex: position - 1] isEqual: list])
+            return position - 1;
+    return NSNotFound;
+}
+
+// The paragraph starting at `location` holds `list` at nesting position `position`: it is an item of the list, or of a list nested
+// inside it. An equal list at another position (a decimal list inside a decimal list) is not this list.
+static BOOL paragraphHasTextList(NSAttributedString *self, NSUInteger location, NSTextList *list, NSUInteger position, NSUInteger *depth) {
+    NSArray *lists = [[self attribute: NSParagraphStyleAttributeName atIndex: location effectiveRange: NULL] textLists];
+    if ([lists count] <= position || ![[lists objectAtIndex: position] isEqual: list])
+        return NO;
+    if (depth != NULL)
+        *depth = [lists count];
+    return YES;
+}
+
+// The item number counts the paragraphs that are items of the list itself (not of a list nested in it), from the start of the
+// contiguous run that holds `index`, from 1. The paragraph at `index` counts when it is such an item.
 - (NSInteger) itemNumberInTextList: (NSTextList *) list
                            atIndex: (NSUInteger) index
 {
-    NSUnimplementedMethod();
-    return 0;
+    NSRange run = [self rangeOfTextList: list atIndex: index];
+    if (run.location == NSNotFound)
+        return NSNotFound;
+    NSUInteger position = textListPosition(self, index, list);
+    NSInteger number = 0;
+    NSUInteger location = run.location;
+    NSString *string = [self string];
+    while (location < NSMaxRange(run) && location <= index) {
+        NSUInteger depth = 0;
+        if (paragraphHasTextList(self, location, list, position, &depth) && depth == position + 1)
+            number++;
+        location = NSMaxRange([string paragraphRangeForRange: NSMakeRange(location, 0)]);
+    }
+    return number;
 }
 
 - (NSRange) rangeOfTextBlock: (NSTextBlock *) block
@@ -528,8 +568,27 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 }
 
 - (NSRange) rangeOfTextList: (NSTextList *) list atIndex: (NSUInteger) index {
-    NSUnimplementedMethod();
-    return NSMakeRange(0, 0);
+    NSString *string = [self string];
+    if (index >= [string length])
+        return NSMakeRange(NSNotFound, 0);
+    NSUInteger position = textListPosition(self, index, list);
+    if (position == NSNotFound)
+        return NSMakeRange(NSNotFound, 0);
+    NSRange paragraph = [string paragraphRangeForRange: NSMakeRange(index, 0)];
+    NSUInteger start = paragraph.location, end = NSMaxRange(paragraph);
+    while (start > 0) {
+        NSRange before = [string paragraphRangeForRange: NSMakeRange(start - 1, 0)];
+        if (!paragraphHasTextList(self, before.location, list, position, NULL))
+            break;
+        start = before.location;
+    }
+    while (end < [string length]) {
+        NSRange after = [string paragraphRangeForRange: NSMakeRange(end, 0)];
+        if (!paragraphHasTextList(self, after.location, list, position, NULL))
+            break;
+        end = NSMaxRange(after);
+    }
+    return NSMakeRange(start, end - start);
 }
 
 - (NSRange) rangeOfTextTable: (NSTextTable *) table
