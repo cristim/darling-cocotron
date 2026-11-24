@@ -994,6 +994,11 @@ static BOOL isParagraphSeparator(unichar c) {
         _whitespaceAdvancement = [_font advancementForGlyph: spaceGlyph].width;
     }
 
+    // A raised or lowered run (superscript, subscript, baseline offset) needs room above or below the line's own height.
+    CGFloat baselineShift = UIFBaselineShiftInDictionary(_attributes);
+    _fontAscender = ceilf([_font ascender]) + MAX(baselineShift, 0);
+    _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]) + fabs(baselineShift);
+
     if ((_currentParagraphStyle = [_attributes
                  objectForKey: NSParagraphStyleAttributeName]) == nil)
 #if DEBUG_FETCHATTRIBUTES

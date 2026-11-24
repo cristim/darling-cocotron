@@ -58,6 +58,8 @@ UIF_PRIVATE void *UIFRequireAppKitSymbol(const char *name);
 // The font and foreground colour of an attribute dictionary, with the defaults
 // AppKit's attribute helpers use (Arial 12, black).
 UIF_PRIVATE NSFont *UIFFontAttributeInDictionary(NSDictionary *attributes);
+// The distance the run's baseline is raised above the line's (negative: lowered): baseline offset plus superscript level.
+UIF_PRIVATE CGFloat UIFBaselineShiftInDictionary(NSDictionary *attributes);
 UIF_PRIVATE NSColor *UIFForegroundColorAttributeInDictionary(NSDictionary *attributes);
 
 // NSViewFrameDidChangeNotification of AppKit.
