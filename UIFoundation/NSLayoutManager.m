@@ -84,6 +84,10 @@ static NSColor *UIFTextHighlightColor(NSDictionary *attributes) {
     return [UIFAppKitClass(NSColor) colorWithCalibratedRed: r green: g blue: b alpha: 0.35];
 }
 
+@interface NSTextView (UIFListMarkerViews)
+- (BOOL) _darlingListMarkerHasNoViewForAttachment: (id) attachment; // NSTextView, AppKit
+@end
+
 @implementation NSLayoutManager
 
 static inline NSGlyphFragment *fragmentForGlyphRange(NSLayoutManager *self,
@@ -2410,6 +2414,66 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     return tallest;
 }
 
+// The marker of a list item, drawn in the gutter left of the item's first line: `point` is where the item's text starts on its
+// baseline. The text of a marker is the list's marker format with {tokens} replaced (NSTextList markerForItemNumber:). A marker
+// that is the attachment character is drawn below.
+- (void) _drawListMarkerForCharacterRange: (NSRange) range
+                                  atPoint: (NSPoint) point
+                               attributes: (NSDictionary *) attributes
+{
+    NSParagraphStyle *style = [attributes objectForKey: NSParagraphStyleAttributeName];
+    NSArray *lists = [style textLists];
+    if ([lists count] == 0)
+        return;
+    NSString *string = [_textStorage string];
+    if ([string paragraphRangeForRange: NSMakeRange(range.location, 0)].location != range.location ||
+        !UIFParagraphUsesListGutter(string, range.location, style))
+        return;
+    NSTextList *list = [lists lastObject];
+    NSInteger item = [_textStorage itemNumberInTextList: list atIndex: range.location];
+    NSString *marker = [list markerForItemNumber: item == NSNotFound ? 1 : (int) item];
+    if ([marker isEqualToString: @"\uFFFC"]) {
+        // The marker is an attachment. One that draws itself with a view is hosted by the text view (NSTextView), unless the text
+        // view found no view for it; one with an image is not drawn here; any other has no way to draw, and a list item still
+        // needs a marker, so it gets a bullet (a GUESS, rung 6).
+        id attachment = [list respondsToSelector: @selector(markerTextAttachment)] ? [(id) list markerTextAttachment] : nil;
+        NSTextView *textView = [self textViewForBeginningOfSelection];
+        BOOL viewMissing = [attachment usesTextAttachmentView] &&
+                           [textView respondsToSelector: @selector(_darlingListMarkerHasNoViewForAttachment:)] &&
+                           [textView _darlingListMarkerHasNoViewForAttachment: attachment];
+        NSSize imageSize = [[attachment image] size]; // an image that is there but empty (an asset that did not load) draws nothing
+        BOOL hasImage = imageSize.width > 0 && imageSize.height > 0;
+        if (attachment != nil && (hasImage || ([attachment usesTextAttachmentView] && !viewMissing)))
+            return;
+        marker = @"\u2022";
+    }
+    if ([marker length] == 0)
+        return;
+
+    NSFont *font = UIFFontAttributeInDictionary(attributes);
+    NSUInteger count = [marker length];
+    unichar characters[count];
+    [marker getCharacters: characters range: NSMakeRange(0, count)];
+    NSGlyph glyphs[count];
+    [font getGlyphs: glyphs forCharacters: characters length: count];
+    NSSize advances[count];
+    [font getAdvancements: advances forGlyphs: glyphs count: count];
+    CGFloat width = 0;
+    for (NSUInteger i = 0; i < count; i++)
+        width += advances[i].width;
+
+    char packed[count * 2];
+    NSInteger packedLength = NSConvertGlyphsToPackedGlyphs(glyphs, count, NSNativeShortGlyphPacking, packed);
+    // Four points between the marker and the text, as a printed list leaves.
+    [self showPackedGlyphs: packed
+                    length: packedLength
+                glyphRange: NSMakeRange(0, count)
+                   atPoint: NSMakePoint(point.x - 4 - width, point.y)
+                      font: font
+                     color: UIFForegroundColorAttributeInDictionary(attributes)
+        printingAdjustment: NSZeroSize];
+}
+
 - (CGFloat) _drawGlyphsForSubGlyphRange: (NSRange) range
                             forFragment: (NSGlyphFragment *) fragment
                                 atPoint: (NSPoint) origin
@@ -2483,6 +2547,8 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     CGFloat baselineShift = UIFBaselineShiftInDictionary(attributes);
     if (baselineShift != 0 && attachment == nil)
         point.y += isFlipped ? -baselineShift : baselineShift;
+
+    [self _drawListMarkerForCharacterRange: characterRange atPoint: point attributes: attributes];
 
     if (attachment != nil) {
         // Draw the attachment at the calculated point
