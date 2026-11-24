@@ -741,7 +741,8 @@ static BOOL isParagraphSeparator(unichar c) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSJustifiedTextAlignment");
 #endif
-                if (!endOfString && !endOfLine) {
+                // The last line of a paragraph (it ends with the paragraph break) is not stretched.
+                if (!endOfString && !endOfLine && !_paragraphBreak) {
                     NSInteger blankCount = 0;
                     // Find the number of fragments ending with a ' '
                     for (i = 1; i < count; i++) {
