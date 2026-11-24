@@ -126,6 +126,8 @@ static NSPanel *s_findPanel = nil;
 static NSTextField *s_findField = nil;
 static NSTextView *s_targetTextView = nil;
 
+static const CGFloat _NSTextViewLargeNumberForText = 1.0e7;
+
 @implementation _NSFindPanelController
 
 + (void) showFindPanelForTextView: (NSTextView *) textView {
@@ -460,8 +462,10 @@ static NSTextView *s_targetTextView = nil;
 - initWithFrame: (NSRect) frame {
     NSTextStorage *storage = [[NSTextStorage new] autorelease];
     NSLayoutManager *layout = [[NSLayoutManager new] autorelease];
+    // The view resizes vertically, so its container must not stop at the
+    // initial height: layout would never go below it when the view grows.
     NSTextContainer *container = [[[NSTextContainer alloc]
-            initWithContainerSize: frame.size] autorelease];
+            initWithContainerSize: NSMakeSize(frame.size.width, _NSTextViewLargeNumberForText)] autorelease];
 
     [storage addLayoutManager: layout];
     [layout addTextContainer: container];

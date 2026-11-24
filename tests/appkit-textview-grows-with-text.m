@@ -9,7 +9,11 @@
  * isVerticallyResizable, NSTextContainer and NSScrollView. The window is
  * resized before the text arrives, as a document window is laid out when it
  * opens, so a container that wrongly follows the view's height is caught.
- * Needs a window server.
+ * Also covers Apple's documented recipe that never touches the container's
+ * tracking flags (a view made with -initWithFrame:, made vertically
+ * resizable, with a container size of (width, CGFLOAT_MAX) and width
+ * tracking), a view enlarged after it was made, and a view that does not
+ * resize. Needs a window server.
  */
 #import <AppKit/AppKit.h>
 #include <float.h>
@@ -180,6 +184,70 @@ static void testDefaultTextView(void)
     [window release];
 }
 
+// Apple's recipe for a text view in a scroll view: the tracking flags of the
+// container are never set to NO. A container made with
+// -initWithContainerSize: and a view made with -initWithFrame: do not follow
+// the view's height unless asked to.
+static void testRecipeWithoutHeightTracking(void)
+{
+    NSWindow *window;
+    NSScrollView *scrollView = makeScrollView(&window);
+    NSSize size = [scrollView contentSize];
+    NSTextView *textView = [[[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, size.width, size.height)] autorelease];
+    [textView setMinSize: NSMakeSize(0, size.height)];
+    [textView setMaxSize: NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX)];
+    [textView setVerticallyResizable: YES];
+    [textView setHorizontallyResizable: NO];
+    [textView setAutoresizingMask: NSViewWidthSizable];
+    [[textView textContainer] setContainerSize: NSMakeSize(size.width, CGFLOAT_MAX)];
+    [[textView textContainer] setWidthTracksTextView: YES];
+    [scrollView setDocumentView: textView];
+    [window orderFront: nil];
+    resizeWindow(window);
+
+    [textView insertText: lines(200)];
+    spin();
+    checkGrown(textView, scrollView, "recipe without height tracking");
+    [window orderOut: nil];
+    [window release];
+}
+
+// A view made small and enlarged later, with no container size set, lays out
+// all of its text: its container is not limited to the first frame height.
+static void testEnlargedAfterInit(void)
+{
+    NSTextView *view = [[[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 20, 10)] autorelease];
+    [view setFrame: NSMakeRect(0, 0, 300, 400)];
+    [view setString: lines(200)];
+    NSLayoutManager *layoutManager = [view layoutManager];
+    NSUInteger glyphs = [layoutManager numberOfGlyphs];
+    NSRange laidOut = [layoutManager glyphRangeForTextContainer: [view textContainer]];
+    char what[128];
+    snprintf(what, sizeof what, "enlarged after -initWithFrame:: all %lu glyphs are laid out (got %lu)",
+             (unsigned long) glyphs, (unsigned long) NSMaxRange(laidOut));
+    expect(NSMaxRange(laidOut) == glyphs, what);
+}
+
+// A view that does not resize keeps its container at its own size, including
+// when the view is resized, whatever the tracking flags are.
+static void testFixedSizeView(void)
+{
+    NSTextView *view = [[[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 300, 120)] autorelease];
+    [view setHorizontallyResizable: NO];
+    [view setVerticallyResizable: NO];
+    [view setFrameSize: NSMakeSize(300, 120)];
+    [view setString: lines(50)];
+    NSSize inset = [view textContainerInset];
+    NSSize expected = NSMakeSize(300 - 2 * inset.width, 120 - 2 * inset.height);
+    expect(NSEqualSizes([[view textContainer] containerSize], expected),
+           "a fixed size view keeps its container at the view's size");
+    [view setFrameSize: NSMakeSize(250, 200)];
+    [view sizeToFit];
+    expected = NSMakeSize(250 - 2 * inset.width, 200 - 2 * inset.height);
+    expect(NSEqualSizes([[view textContainer] containerSize], expected),
+           "and follows the view when it is resized");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -187,6 +255,9 @@ int main(void)
         testInsertText();
         testTextStorageEdit();
         testDefaultTextView();
+        testRecipeWithoutHeightTracking();
+        testEnlargedAfterInit();
+        testFixedSizeView();
     }
     if (failures)
         return 1;
