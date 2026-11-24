@@ -43,12 +43,35 @@ void *UIFRequireAppKitSymbol(const char *name) {
     return symbol;
 }
 
+static const CGFloat UIFSuperscriptFontScale = 0.7;
+static const CGFloat UIFSuperscriptShiftPerSize = 0.3;
+
 // Layout needs AppKit at run time anyway (UIFAppKitClass above), and AppKit's helper is the one owner of the rule
 // for what a font attribute is: it unwraps a UIFont (a wrapper that only forwards NSFont messages) to its NSFont,
 // which layout needs because it caches IMPs of NSFont methods and hands the font to CoreText, and it supplies the
 // default font.
+// A superscript or subscript run (NSSuperscriptAttributeName, an integer level) is set in a smaller font. The factor is a GUESS
+// (rung 6): the documentation says the text is raised or lowered, not by how much it shrinks.
 NSFont *UIFFontAttributeInDictionary(NSDictionary *attributes) {
-    return ((NSFont * (*)(NSDictionary *)) UIFAppKitSymbol(NSFontAttributeInDictionary))(attributes);
+    NSFont *font = ((NSFont * (*)(NSDictionary *)) UIFAppKitSymbol(NSFontAttributeInDictionary))(attributes);
+    if ([[attributes objectForKey: NSSuperscriptAttributeName] integerValue] != 0) {
+        NSFont *scaled = [UIFAppKitClass(NSFont) fontWithName: [font fontName] size: [font pointSize] * UIFSuperscriptFontScale];
+        if (scaled != nil)
+            font = scaled;
+    }
+    return font;
+}
+
+// How far the run's baseline sits above the line's baseline: NSBaselineOffsetAttributeName plus the superscript level times a
+// share of the run's font size (the shift is a GUESS, rung 6). Negative lowers.
+CGFloat UIFBaselineShiftInDictionary(NSDictionary *attributes) {
+    CGFloat shift = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    NSInteger level = [[attributes objectForKey: NSSuperscriptAttributeName] integerValue];
+    if (level != 0) {
+        NSFont *font = ((NSFont * (*)(NSDictionary *)) UIFAppKitSymbol(NSFontAttributeInDictionary))(attributes);
+        shift += level * [font pointSize] * UIFSuperscriptShiftPerSize;
+    }
+    return shift;
 }
 
 NSColor *UIFForegroundColorAttributeInDictionary(NSDictionary *attributes) {

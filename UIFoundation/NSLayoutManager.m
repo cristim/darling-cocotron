@@ -2389,6 +2389,27 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
              layoutManager: self];
 }
 
+// The height the text of the whole line holds (the line's fragments share one y): the tallest run's line height plus its
+// baseline shift. Attachments are not text and do not count. Called for every drawn run, so a line of k runs costs O(k^2); lines
+// have few runs, and the line's range could be cached per draw if that ever shows.
+- (CGFloat) _tallestTextHeightInLineOfGlyph: (NSUInteger) glyph {
+    NSRange line = [self _glyphRangeOfLineContainingGlyph: glyph];
+    NSRange characters = [self characterRangeForGlyphRange: line actualGlyphRange: NULL];
+    CGFloat tallest = 0;
+    NSUInteger location = characters.location;
+    while (location < NSMaxRange(characters)) {
+        NSRange run;
+        NSDictionary *attributes = [_textStorage attributesAtIndex: location effectiveRange: &run];
+        if ([attributes objectForKey: NSAttachmentAttributeName] == nil)
+            tallest = MAX(tallest, ceilf([UIFFontAttributeInDictionary(attributes) defaultLineHeightForFont]) +
+                                           fabs(UIFBaselineShiftInDictionary(attributes)));
+        if (NSMaxRange(run) <= location)
+            break;
+        location = NSMaxRange(run);
+    }
+    return tallest;
+}
+
 - (CGFloat) _drawGlyphsForSubGlyphRange: (NSRange) range
                             forFragment: (NSGlyphFragment *) fragment
                                 atPoint: (NSPoint) origin
@@ -2452,10 +2473,16 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     if (runFont != nil) {
         NSRect lineFragment =
             [self lineFragmentRectForGlyphAtIndex: range.location effectiveRange: NULL];
-        CGFloat extra = lineFragment.size.height - ceilf([runFont defaultLineHeightForFont]);
+        // The line's own text height is that of its tallest run: with the run's own height, a smaller font (Notes'
+        // Smaller, a superscript) in a line with bigger text sat below the baseline the other runs share.
+        CGFloat extra = lineFragment.size.height - [self _tallestTextHeightInLineOfGlyph: range.location];
         if (extra > 0)
             point.y += isFlipped ? extra : -extra;
     }
+
+    CGFloat baselineShift = UIFBaselineShiftInDictionary(attributes);
+    if (baselineShift != 0 && attachment == nil)
+        point.y += isFlipped ? -baselineShift : baselineShift;
 
     if (attachment != nil) {
         // Draw the attachment at the calculated point
