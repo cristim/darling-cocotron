@@ -57,6 +57,21 @@ APPKIT_EXPORT NSAttributedStringKey NSGlyphInfoAttributeName;
 APPKIT_EXPORT NSAttributedStringKey NSVerticalGlyphFormAttributeName;
 APPKIT_EXPORT NSAttributedStringKey NSTextAlternativesAttributeName;
 
+// macOS 15 text highlight: a style and a colour scheme. The strings of the two attribute names, NSTextHighlightStyleDefault and
+// NSTextHighlightColorSchemePurple were observed in a guest app's attributed string (rung 4); the strings of the other colour
+// schemes follow their pattern and are a GUESS (rung 6).
+typedef NSString *NSTextHighlightStyle;
+typedef NSString *NSTextHighlightColorScheme;
+APPKIT_EXPORT NSAttributedStringKey NSTextHighlightStyleAttributeName;
+APPKIT_EXPORT NSAttributedStringKey NSTextHighlightColorSchemeAttributeName;
+APPKIT_EXPORT NSTextHighlightStyle const NSTextHighlightStyleDefault;
+APPKIT_EXPORT NSTextHighlightColorScheme const NSTextHighlightColorSchemeDefault;
+APPKIT_EXPORT NSTextHighlightColorScheme const NSTextHighlightColorSchemePurple;
+APPKIT_EXPORT NSTextHighlightColorScheme const NSTextHighlightColorSchemePink;
+APPKIT_EXPORT NSTextHighlightColorScheme const NSTextHighlightColorSchemeOrange;
+APPKIT_EXPORT NSTextHighlightColorScheme const NSTextHighlightColorSchemeMint;
+APPKIT_EXPORT NSTextHighlightColorScheme const NSTextHighlightColorSchemeBlue;
+
 // The following constant is *not* declared as `const` in Apple's AppKit (they are located in __data)
 APPKIT_EXPORT NSAttributedStringKey NSSpellingStateAttributeName;
 // Not in the public documentation (Journal and TV bind them): defined from observed values, type GUESS.
