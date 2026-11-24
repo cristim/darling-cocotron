@@ -22,6 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSIndexPath.h>
 #import <Foundation/NSKeyValueObserving.h>
 #import <Foundation/NSSortDescriptor.h>
+#import <objc/runtime.h>
 
 @interface NSObjectController (private)
 - (void) _selectionWillChange;
@@ -360,6 +361,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return [[_selectionIndexPaths retain] autorelease];
 }
 
+static char selectionNotifyingKey;
+
 - (BOOL) setSelectionIndexPaths: (NSArray *) indexPaths {
     if (indexPaths == nil)
         indexPaths = [NSArray array];
@@ -367,16 +370,29 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         [[_arrangedRoot childNodes] count] > 0)
         indexPaths = [NSArray arrayWithObject: [NSIndexPath indexPathWithIndex: 0]];
 
-    if ([_selectionIndexPaths isEqualToArray: indexPaths])
-        return NO;
+    BOOL changed = ![_selectionIndexPaths isEqualToArray: indexPaths];
 
-    [self willChangeValueForKey: @"selectionIndexPaths"];
-    [self _selectionWillChange];
-    [_selectionIndexPaths release];
-    _selectionIndexPaths = [indexPaths copy];
-    [self _selectionDidChange];
-    [self didChangeValueForKey: @"selectionIndexPaths"];
-    return YES;
+    // Observers hear about every explicit set, also of the selection already held: an application registers its observers and then
+    // selects its default row, and the automatic selection of the first node can have made that row the selection earlier. Whether
+    // Cocoa does this is a GUESS (rung 6; the documentation only says the result tells whether the selection changed). An observer
+    // that sets the held selection again from its own notification is not notified again: that would never end.
+    id outer = objc_getAssociatedObject(self, &selectionNotifyingKey);
+    if (!changed && outer != nil)
+        return NO;
+    objc_setAssociatedObject(self, &selectionNotifyingKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
+        [self willChangeValueForKey: @"selectionIndexPaths"];
+        [self _selectionWillChange];
+        if (changed) {
+            [_selectionIndexPaths release];
+            _selectionIndexPaths = [indexPaths copy];
+        }
+        [self _selectionDidChange];
+        [self didChangeValueForKey: @"selectionIndexPaths"];
+    } @finally {
+        objc_setAssociatedObject(self, &selectionNotifyingKey, outer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return changed;
 }
 
 - (NSIndexPath *) selectionIndexPath {
