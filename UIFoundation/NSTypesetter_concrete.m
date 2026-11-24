@@ -85,6 +85,42 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
 #define DEBUG_TYPESETTER 0
 
+static BOOL isParagraphSeparator(unichar c) {
+    return c == '\n' || c == '\r' || c == 0x2029;
+}
+
+// NSParagraphStyle indents: the first line of a paragraph starts at firstLineHeadIndent, the others at headIndent, both from
+// the left margin; a positive tailIndent is the line's right edge measured from the left margin, zero or negative is the
+// distance from the right margin (documented NSParagraphStyle behaviour). Left-to-right paragraphs only (the right-to-left
+// mirror is not implemented). Runs for every line of every text view, so the usual style (no indents) returns after three
+// property reads, and a first line is found by looking at the one character before it.
+// Like the rest of this typesetter (see the FIX in -fetchAttributes) it treats the glyph index _nextGlyphLocation as the
+// character index of the line's first character, which holds while every character has exactly one glyph.
+- (void) _applyParagraphIndentsToScanRect {
+    NSParagraphStyle *style = _currentParagraphStyle;
+    if (style == nil || (_currentParagraphBidiLevel & 1))
+        return;
+    CGFloat firstLineHeadIndent = [style firstLineHeadIndent], headIndent = [style headIndent], tail = [style tailIndent];
+    if (firstLineHeadIndent == 0 && headIndent == 0 && tail == 0)
+        return;
+    NSUInteger location = MIN(_nextGlyphLocation, [_string length]);
+    BOOL firstLine = location == 0 || isParagraphSeparator([_string characterAtIndex: location - 1]);
+    CGFloat head = firstLine ? firstLineHeadIndent : headIndent;
+    CGFloat left = _scanRect.origin.x;
+    CGFloat right = NSMaxX(_scanRect);
+    if (tail > 0)
+        right = MIN(right, _container.lineFragmentPadding + tail);
+    else if (tail < 0)
+        right += tail;
+    left += head;
+    if (right <= left) {
+        _scanRect.size.width = 0;
+        return;
+    }
+    _scanRect.origin.x = left;
+    _scanRect.size.width = right - left;
+}
+
 /**
  * Calculates line fragment rectangle, line fragment used rectangle, and
  * remaining rectangle for a line fragment.
@@ -147,6 +183,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         if ([_glyphRangesInLine count] == 0) {
             _scanRect.origin.x += _container.lineFragmentPadding;
             _scanRect.size.width -= 2 * _container.lineFragmentPadding;
+            [self _applyParagraphIndentsToScanRect];
             _fullLineRect = _scanRect;
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_fullLineRect.size.width: %f", _fullLineRect.size.width);
