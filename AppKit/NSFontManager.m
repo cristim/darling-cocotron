@@ -488,6 +488,56 @@ static const char NSFontManagerEnabledKey;
     return newface != nil;
 }
 
+// A font no family lists has no typeface to look a bold or italic up in. The system font "San Francisco" is one: its name is
+// resolved through fontconfig, so the variant is asked for in the name's pattern. Only the system font is converted this way:
+// fontconfig matches a name it does not know with some unrelated family, which would silently change the font's look, so
+// any other font without a typeface is left as it is (the caller logs the failure). A pattern name such as
+// "X:style=Italic" keeps the bits that are not asked about: only its Bold/Regular words change for a weight, only Italic/Oblique
+// for a slant. Properties weight= and slant= are replaced the same way; a missing one is appended.
+static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTraitMask remove) {
+    NSMutableArray *parts = [NSMutableArray arrayWithArray: [[font fontName] componentsSeparatedByString: @":"]];
+    NSFont *systemFont = [NSFont systemFontOfSize: 12];
+    NSString *systemFamily = [[[systemFont fontName] componentsSeparatedByString: @":"] objectAtIndex: 0];
+    if (![[parts objectAtIndex: 0] isEqualToString: systemFamily])
+        return nil;
+    BOOL bold = add & NSBoldFontMask, unbold = (add & NSUnboldFontMask) || (remove & NSBoldFontMask);
+    BOOL italic = add & NSItalicFontMask, unitalic = (add & NSUnitalicFontMask) || (remove & NSItalicFontMask);
+    BOOL weightDone = !(bold || unbold), slantDone = !(italic || unitalic);
+    for (NSUInteger i = 1; i < [parts count]; i++) {
+        NSString *part = [parts objectAtIndex: i];
+        if ([part hasPrefix: @"style="]) {
+            NSMutableArray *words = [NSMutableArray arrayWithArray: [[part substringFromIndex: 6] componentsSeparatedByString: @" "]];
+            if (bold || unbold) {
+                [words removeObject: @"Bold"];
+                [words removeObject: @"Regular"];
+                weightDone = YES;
+            }
+            if (italic || unitalic) {
+                [words removeObject: @"Italic"];
+                [words removeObject: @"Oblique"];
+                slantDone = YES;
+            }
+            if (bold)
+                [words insertObject: @"Bold" atIndex: 0];
+            if (italic)
+                [words addObject: @"Italic"];
+            [words removeObject: @""];
+            [parts replaceObjectAtIndex: i withObject: [@"style=" stringByAppendingString: [words count] > 0 ? [words componentsJoinedByString: @" "] : @"Regular"]];
+        } else if ([part hasPrefix: @"weight="] && (bold || unbold)) {
+            [parts replaceObjectAtIndex: i withObject: bold ? @"weight=bold" : @"weight=regular"];
+            weightDone = YES;
+        } else if ([part hasPrefix: @"slant="] && (italic || unitalic)) {
+            [parts replaceObjectAtIndex: i withObject: italic ? @"slant=italic" : @"slant=roman"];
+            slantDone = YES;
+        }
+    }
+    if (!weightDone)
+        [parts addObject: bold ? @"weight=bold" : @"weight=regular"];
+    if (!slantDone)
+        [parts addObject: italic ? @"slant=italic" : @"slant=roman"];
+    return [NSFont fontWithName: [parts componentsJoinedByString: @":"] size: [font pointSize]];
+}
+
 - (NSFont *) convertFont: (NSFont *) font
              toHaveTrait: (NSFontTraitMask) addTraits
 {
@@ -515,6 +565,11 @@ static const char NSFontManagerEnabledKey;
     if (newface != nil) {
         return [NSFont fontWithName: [newface name] size: [font pointSize]];
     }
+    if (typeface == nil) {
+        NSFont *converted = convertPatternFont(font, addTraits, 0);
+        if (converted != nil)
+            return converted;
+    }
     NSLog(@"%s failed, %@ %d", sel_getName(_cmd), [font fontName], addTraits);
     return font;
 }
@@ -536,6 +591,11 @@ static const char NSFontManagerEnabledKey;
 
     if (newface != nil) {
         return [NSFont fontWithName: [newface name] size: [font pointSize]];
+    }
+    if (typeface == nil) {
+        NSFont *converted = convertPatternFont(font, 0, trait);
+        if (converted != nil)
+            return converted;
     }
     NSLog(@"%s failed, %@ %d", sel_getName(_cmd), [font fontName], trait);
     return font;
