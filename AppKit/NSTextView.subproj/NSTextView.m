@@ -46,12 +46,16 @@
 #import <AppKit/NSScrollView.h>
 #import <AppKit/NSSpellChecker.h>
 #import <AppKit/NSStringDrawing.h>
+#import <AppKit/NSTextAttachment.h>
 #import <AppKit/NSTextContainer.h>
+#import <AppKit/NSTextList.h>
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTextView.h>
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 #import "NSRulerMarker+NSTextExtensions.h"
 #import "NSUndoTextOperation.h"
@@ -3511,6 +3515,187 @@ static NSTextView *s_targetTextView = nil;
     [super doCommandBySelector: selector];
 }
 
+// ---- Views for list markers -------------------------------------------------------------------------------------------------
+// The marker of a list item can be an attachment that draws itself with a view (Notes' checkboxes: the list's marker attachment
+// has a view provider registered for its file type). The text drawing cannot draw a view, so the text view hosts it: one provider
+// view per marker attachment that is in the visible part of the text, placed in the gutter left of its paragraph's first line.
+// Views are keyed by the attachment object (and, for an attachment that several paragraphs share, by which use of it in the
+// visible text this is), so editing above a list moves the views and does not remake them.
+// Drawing only checks (reading, a few attribute lookups per visible paragraph) and schedules the real update, which adds and
+// removes subviews, for the next run loop turn: doing that during the display pass changed the subview array under it (a crash in
+// a driven Notes run).
+
+static const char NSTextViewListMarkerViewsKey;     // NSMutableDictionary: "attachment pointer/use" -> @[attachment, view, provider, NSValue(size)]
+static const char NSTextViewListMarkerNoViewKey;    // NSMutableSet: NSValue(attachment) of markers whose provider made no view
+static const char NSTextViewListMarkerUpdatePendingKey;
+
+// The marker attachments with a view provider in the paragraphs of the visible part: @[@[attachment, @(paragraph start), key], ...].
+- (NSArray *) _darlingVisibleListMarkers {
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
+    NSString *string = [_textStorage string];
+    NSUInteger length = [string length];
+    NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible))
+        visible = [self bounds];
+    visible.origin.x -= _textContainerInset.width;
+    visible.origin.y -= _textContainerInset.height;
+    NSRange glyphs = [layoutManager glyphRangeForBoundingRect: visible inTextContainer: [self textContainer]];
+    if (glyphs.location == NSNotFound || glyphs.length == 0)
+        glyphs = [layoutManager glyphRangeForTextContainer: [self textContainer]];
+    if (glyphs.location == NSNotFound || length == 0)
+        return nil;
+    NSRange characters = [layoutManager characterRangeForGlyphRange: glyphs actualGlyphRange: NULL];
+    NSMutableArray *markers = nil;
+    NSMutableDictionary *uses = [NSMutableDictionary dictionary];
+    NSUInteger location = [string paragraphRangeForRange: NSMakeRange(MIN(characters.location, length - 1), 0)].location;
+    while (location < NSMaxRange(characters) && location < length) {
+        NSRange paragraph = [string paragraphRangeForRange: NSMakeRange(location, 0)];
+        NSParagraphStyle *style = [_textStorage attribute: NSParagraphStyleAttributeName atIndex: location effectiveRange: NULL];
+        NSTextList *list = [[style textLists] lastObject];
+        if (list != nil && [list respondsToSelector: @selector(markerTextAttachment)]) {
+            NSTextAttachment *attachment = [(id) list markerTextAttachment];
+            if ([attachment usesTextAttachmentView]) {
+                if (markers == nil)
+                    markers = [NSMutableArray array];
+                NSValue *identity = [NSValue valueWithPointer: attachment];
+                NSUInteger use = [[uses objectForKey: identity] unsignedIntegerValue];
+                [uses setObject: [NSNumber numberWithUnsignedInteger: use + 1] forKey: identity];
+                [markers addObject: [NSArray arrayWithObjects: attachment, [NSNumber numberWithUnsignedInteger: paragraph.location],
+                                                               [NSString stringWithFormat: @"%p/%lu", attachment, (unsigned long) use], nil]];
+            }
+        }
+        if (NSMaxRange(paragraph) <= location)
+            break;
+        location = NSMaxRange(paragraph);
+    }
+    return markers;
+}
+
+// Where the marker view of the paragraph goes: right-aligned in the gutter, 4 points before the text, centred on the first line.
+- (NSRect) _darlingListMarkerFrameForParagraphAt: (NSUInteger) location size: (NSSize) size {
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
+    NSPoint origin = [self textContainerOrigin];
+    NSUInteger glyph = [layoutManager glyphIndexForCharacterAtIndex: location];
+    NSRect lineRect = [layoutManager lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL];
+    NSRect used = [layoutManager lineFragmentUsedRectForGlyphAtIndex: glyph effectiveRange: NULL];
+    return NSMakeRect(origin.x + used.origin.x - 4 - size.width,
+                      origin.y + lineRect.origin.y + (lineRect.size.height - size.height) / 2, size.width, size.height);
+}
+
+- (BOOL) _darlingListMarkerHasNoViewForAttachment: (id) attachment {
+    return [(NSSet *) objc_getAssociatedObject(self, &NSTextViewListMarkerNoViewKey) containsObject: [NSValue valueWithPointer: attachment]];
+}
+
+// Called after every draw: schedules the update only when the hosted views are not what the visible markers need.
+- (void) _darlingCheckListMarkerViews {
+    NSMutableDictionary *hosted = objc_getAssociatedObject(self, &NSTextViewListMarkerViewsKey);
+    NSArray *wanted = [self _darlingVisibleListMarkers];
+    if ([wanted count] == 0 && [hosted count] == 0)
+        return;
+    NSUInteger needed = 0;
+    BOOL differs = NO;
+    for (NSArray *marker in wanted) {
+        id attachment = [marker objectAtIndex: 0];
+        NSString *key = [marker objectAtIndex: 2];
+        if ([self _darlingListMarkerHasNoViewForAttachment: attachment])
+            continue;
+        needed++;
+        NSArray *entry = [hosted objectForKey: key];
+        if (entry == nil) {
+            differs = YES;
+            break;
+        }
+        NSRect frame = [self _darlingListMarkerFrameForParagraphAt: [[marker objectAtIndex: 1] unsignedIntegerValue]
+                                                              size: [[entry objectAtIndex: 3] sizeValue]];
+        if (!NSEqualRects(frame, [[entry objectAtIndex: 1] frame])) {
+            differs = YES;
+            break;
+        }
+    }
+    if (!differs && [hosted count] != needed)
+        differs = YES;
+    if (!differs || objc_getAssociatedObject(self, &NSTextViewListMarkerUpdatePendingKey) != nil)
+        return;
+    objc_setAssociatedObject(self, &NSTextViewListMarkerUpdatePendingKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self performSelector: @selector(_darlingUpdateListMarkerViews) withObject: nil afterDelay: 0];
+}
+
+- (void) _darlingUpdateListMarkerViews {
+    objc_setAssociatedObject(self, &NSTextViewListMarkerUpdatePendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSMutableDictionary *hosted = objc_getAssociatedObject(self, &NSTextViewListMarkerViewsKey);
+    NSMutableSet *noView = objc_getAssociatedObject(self, &NSTextViewListMarkerNoViewKey);
+    NSMutableSet *live = [NSMutableSet set];
+    NSMutableSet *liveAttachments = [NSMutableSet set];
+    BOOL newNoView = NO;
+
+    for (NSArray *marker in [self _darlingVisibleListMarkers]) {
+        NSTextAttachment *attachment = [marker objectAtIndex: 0];
+        NSUInteger location = [[marker objectAtIndex: 1] unsignedIntegerValue];
+        NSString *key = [marker objectAtIndex: 2];
+        NSValue *attachmentKey = [NSValue valueWithPointer: attachment];
+        [live addObject: key];
+        [liveAttachments addObject: attachmentKey];
+        if ([noView containsObject: attachmentKey])
+            continue;
+        NSArray *entry = [hosted objectForKey: key];
+        if (entry == nil) {
+            Class offsetClass = NSClassFromString(@"_NSTextOffsetLocation");
+            id<NSTextLocation> textLocation = [offsetClass respondsToSelector: @selector(locationWithOffset:)]
+                    ? ((id (*)(Class, SEL, NSUInteger)) objc_msgSend)(offsetClass, @selector(locationWithOffset:), location)
+                    : nil;
+            NSTextAttachmentViewProvider *provider = [attachment viewProviderForParentView: self
+                                                                                  location: textLocation
+                                                                             textContainer: [self textContainer]];
+            NSView *view = [provider view];
+            if (view == nil) {
+                // No view for this marker (its file type has no provider): the layout draws a bullet instead, once it knows.
+                if (noView == nil) {
+                    noView = [NSMutableSet set];
+                    objc_setAssociatedObject(self, &NSTextViewListMarkerNoViewKey, noView, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                [noView addObject: attachmentKey];
+                newNoView = YES;
+                continue;
+            }
+            // The size: what the provider says its attachment measures, else the view's own, else its intrinsic size.
+            NSUInteger glyph = [[self _darlingLayoutManager] glyphIndexForCharacterAtIndex: location];
+            CGRect bounds = [provider attachmentBoundsForAttributes: [_textStorage attributesAtIndex: location effectiveRange: NULL]
+                                                           location: nil
+                                                      textContainer: [self textContainer]
+                                               proposedLineFragment: [[self _darlingLayoutManager] lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL]
+                                                           position: CGPointZero];
+            NSSize size = NSMakeSize(bounds.size.width, bounds.size.height);
+            if (CGRectIsEmpty(bounds))
+                size = ([view frame].size.width > 0 && [view frame].size.height > 0) ? [view frame].size : [view intrinsicContentSize];
+            if (size.width <= 0 || size.height <= 0)
+                size = NSMakeSize(16, 16);
+            // The provider and the attachment stay with the view: the provider owns the view's behaviour.
+            entry = [NSArray arrayWithObjects: attachment, view, provider, [NSValue valueWithSize: size], nil];
+            if (hosted == nil) {
+                hosted = [NSMutableDictionary dictionary];
+                objc_setAssociatedObject(self, &NSTextViewListMarkerViewsKey, hosted, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            [hosted setObject: entry forKey: key];
+        }
+        NSView *view = [entry objectAtIndex: 1];
+        NSRect frame = [self _darlingListMarkerFrameForParagraphAt: location size: [[entry objectAtIndex: 3] sizeValue]];
+        if (!NSEqualRects([view frame], frame))
+            [view setFrame: frame];
+        if ([view superview] != self)
+            [self addSubview: view];
+    }
+
+    for (NSString *key in [hosted allKeys]) {
+        if ([live containsObject: key])
+            continue;
+        [[[hosted objectForKey: key] objectAtIndex: 1] removeFromSuperview];
+        [hosted removeObjectForKey: key];
+    }
+    [noView intersectSet: liveAttachments];
+    if (newNoView)
+        [self setNeedsDisplay: YES];
+}
+
 - (void) drawRect: (NSRect) rect {
     NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     NSPoint origin = [self textContainerOrigin];
@@ -3528,6 +3713,7 @@ static NSTextView *s_targetTextView = nil;
     }
     [layoutManager drawBackgroundForGlyphRange: gRange atPoint: origin];
     [layoutManager drawGlyphsForGlyphRange: gRange atPoint: origin];
+    [self _darlingCheckListMarkerViews];
     if ([self shouldDrawInsertionPoint]) {
         [self updateInsertionPointStateAndRestartTimer: NO];
         [self drawInsertionPointInRect: _insertionPointRect
