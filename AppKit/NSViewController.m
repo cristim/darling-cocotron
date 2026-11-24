@@ -2,7 +2,13 @@
 #import <AppKit/NSNibLoading.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSStoryboard-Private.h>
+#import <AppKit/NSView.h>
 #import <AppKit/NSViewController.h>
+
+@interface NSView (NSViewControllerResponderChain) // defined in NSView.m
+- (void) _darlingSetViewController: (NSResponder *) controller;
+- (void) _darlingClearViewController: (NSResponder *) controller;
+@end
 
 @implementation NSViewController
 
@@ -46,6 +52,7 @@
 }
 
 - (void) dealloc {
+    [_view _darlingClearViewController: self];
     [_identifier release];
     [_storyboard release];
     [_externalObjectsTableForViewLoading release];
@@ -119,8 +126,21 @@
 
 - (void) setView: (NSView *) value {
     value = [value retain];
+    [_view _darlingClearViewController: self];
     [_view release];
     _view = value;
+    [_view _darlingSetViewController: self];
+}
+
+// The responder chain stays acyclic. Apps written before view controllers joined the chain wire it themselves
+// (self.nextResponder = self.view.nextResponder; self.view.nextResponder = self); the view's next responder is now the controller,
+// so the first assignment would make the controller its own next responder and every action search would loop.
+- (void) setNextResponder: (NSResponder *) responder {
+    NSUInteger hops = 0;
+    for (NSResponder *candidate = responder; candidate != nil && hops < 10000; candidate = [candidate nextResponder], hops++)
+        if (candidate == self)
+            return;
+    [super setNextResponder: responder];
 }
 
 - (NSArray *) childViewControllers {
