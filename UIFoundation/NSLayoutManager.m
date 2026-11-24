@@ -1999,6 +1999,20 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     [self drawSelectionAtPoint: origin];
 }
 
+// The line-break characters at the end of a range. A paragraph break's rect runs to the end of its line, so a run of
+// underlined or struck text that ends with a newline drew its line across the empty rest of the line; line breaks are not
+// underlined.
+- (NSRange) _characterRangeWithoutLineBreaks: (NSRange) range {
+    NSString *string = [_textStorage string];
+    while (range.length > 0) {
+        unichar c = [string characterAtIndex: NSMaxRange(range) - 1];
+        if (c != '\n' && c != '\r' && c != 0x2028 && c != 0x2029)
+            break;
+        range.length--;
+    }
+    return range;
+}
+
 - (void) drawUnderlineForGlyphRange: (NSRange) glyphRange
                       underlineType: (NSInteger) underlineVal
                      baselineOffset: (CGFloat) baselineOffset
@@ -2018,8 +2032,10 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 #endif
 
     NSUInteger i, rectCount;
-    NSRange characterRange = [self characterRangeForGlyphRange: glyphRange
-                                              actualGlyphRange: NULL];
+    NSRange characterRange = [self _characterRangeWithoutLineBreaks: [self characterRangeForGlyphRange: glyphRange
+                                                                                      actualGlyphRange: NULL]];
+    if (characterRange.length == 0)
+        return;
     BOOL isFlipped = [[UIFAppKitClass(NSGraphicsContext) currentContext] isFlipped];
     NSTextContainer *container =
             [self textContainerForGlyphAtIndex: glyphRange.location
@@ -2136,8 +2152,10 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 #endif
 
     NSUInteger i, rectCount;
-    NSRange characterRange = [self characterRangeForGlyphRange: glyphRange
-                                              actualGlyphRange: NULL];
+    NSRange characterRange = [self _characterRangeWithoutLineBreaks: [self characterRangeForGlyphRange: glyphRange
+                                                                                      actualGlyphRange: NULL]];
+    if (characterRange.length == 0)
+        return;
     BOOL isFlipped = [[UIFAppKitClass(NSGraphicsContext) currentContext] isFlipped];
     NSTextContainer *container =
             [self textContainerForGlyphAtIndex: glyphRange.location
