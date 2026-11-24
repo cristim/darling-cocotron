@@ -1808,6 +1808,29 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     }
 }
 
+// The glyphs of the whole line that holds `glyph`. A line is several line fragments here (one per run of attributes) that share
+// one y, so the effective range of lineFragmentRectForGlyphAtIndex: is only the run's.
+- (NSRange) _glyphRangeOfLineContainingGlyph: (NSUInteger) glyph {
+    NSRange fragment;
+    NSRect rect = [self lineFragmentRectForGlyphAtIndex: glyph effectiveRange: &fragment];
+    NSUInteger start = fragment.location, end = NSMaxRange(fragment);
+    while (start > 0) {
+        NSRange previous;
+        NSRect previousRect = [self lineFragmentRectForGlyphAtIndex: start - 1 effectiveRange: &previous];
+        if (previousRect.origin.y != rect.origin.y || previous.location >= start)
+            break;
+        start = previous.location;
+    }
+    while (end < [self numberOfGlyphs]) {
+        NSRange next;
+        NSRect nextRect = [self lineFragmentRectForGlyphAtIndex: end effectiveRange: &next];
+        if (nextRect.origin.y != rect.origin.y || NSMaxRange(next) <= end)
+            break;
+        end = NSMaxRange(next);
+    }
+    return NSMakeRange(start, end - start);
+}
+
 - (void) drawBackgroundForGlyphRange: (NSRange) glyphRange
                              atPoint: (NSPoint) origin
 {

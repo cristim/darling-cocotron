@@ -56,6 +56,10 @@
 #import "NSRulerMarker+NSTextExtensions.h"
 #import "NSUndoTextOperation.h"
 
+@interface NSLayoutManager (NSTextViewLines)
+- (NSRange) _glyphRangeOfLineContainingGlyph: (NSUInteger) glyph; // UIFoundation
+@end
+
 NSString *const NSTextViewDidChangeSelectionNotification =
         @"NSTextViewDidChangeSelectionNotification";
 NSString *const NSOldSelectedCharacterRange = @"NSOldSelectedCharacterRange";
@@ -1256,6 +1260,37 @@ static NSTextView *s_targetTextView = nil;
 
 - (void) selectAll: sender {
     [self setSelectedRange: NSMakeRange(0, [[self string] length])];
+}
+
+// NSResponder's select actions: the word, the layout line and the paragraph (with its line terminator) around the selection.
+- (void) selectWord: sender {
+    NSRange range = [self selectedRange];
+    if (range.location == NSNotFound || range.location > [_textStorage length])
+        return;
+    range = [self selectionRangeForProposedRange: range granularity: NSSelectByWord];
+    if (range.location != NSNotFound)
+        [self setSelectedRange: range];
+}
+
+- (void) selectLine: sender {
+    NSRange range = [self selectedRange];
+    NSUInteger length = [_textStorage length];
+    if (range.location == NSNotFound || range.location > length)
+        return;
+    if (length == 0)
+        return;
+    NSUInteger glyph = [[self layoutManager]
+            glyphIndexForCharacterAtIndex: range.location < length ? range.location : length - 1];
+    NSRange glyphRange = [[self layoutManager] _glyphRangeOfLineContainingGlyph: glyph];
+    NSRange lineRange = [[self layoutManager] characterRangeForGlyphRange: glyphRange actualGlyphRange: NULL];
+    [self setSelectedRange: lineRange];
+}
+
+- (void) selectParagraph: sender {
+    NSRange range = [self selectedRange];
+    if (range.location == NSNotFound || range.location > [_textStorage length])
+        return;
+    [self setSelectedRange: [[_textStorage string] paragraphRangeForRange: range]];
 }
 
 - (void) _textDidEndWithMovement: (NSInteger) movement {
