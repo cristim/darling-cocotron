@@ -65,6 +65,25 @@ typedef struct {
 - (void) _darlingDetachFromLayoutManager: (NSLayoutManager *) layoutManager;
 @end
 
+// The background of a text highlight (NSTextHighlightStyle, macOS 15): a translucent tint of the colour scheme, nil without a
+// highlight style. The tints are a GUESS (rung 6); the app only names the scheme, never a colour.
+static NSColor *UIFTextHighlightColor(NSDictionary *attributes) {
+    if ([attributes objectForKey: NSTextHighlightStyleAttributeName] == nil)
+        return nil;
+    NSString *scheme = [attributes objectForKey: NSTextHighlightColorSchemeAttributeName];
+    CGFloat r = 0.69, g = 0.44, b = 0.86; // purple, also the default scheme
+    if ([scheme isEqualToString: NSTextHighlightColorSchemePink]) {
+        r = 0.93; g = 0.45; b = 0.65;
+    } else if ([scheme isEqualToString: NSTextHighlightColorSchemeOrange]) {
+        r = 0.98; g = 0.60; b = 0.20;
+    } else if ([scheme isEqualToString: NSTextHighlightColorSchemeMint]) {
+        r = 0.30; g = 0.78; b = 0.62;
+    } else if ([scheme isEqualToString: NSTextHighlightColorSchemeBlue]) {
+        r = 0.30; g = 0.55; b = 0.95;
+    }
+    return [UIFAppKitClass(NSColor) colorWithCalibratedRed: r green: g blue: b alpha: 0.35];
+}
+
 @implementation NSLayoutManager
 
 static inline NSGlyphFragment *fragmentForGlyphRange(NSLayoutManager *self,
@@ -1934,6 +1953,11 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 
             NSColor *color =
                     [attributes objectForKey: NSBackgroundColorAttributeName];
+            BOOL isHighlight = NO;
+            if (color == nil) {
+                color = UIFTextHighlightColor(attributes);
+                isHighlight = color != nil;
+            }
 
             effectiveRange =
                     NSIntersectionRange(characterRange, effectiveRange);
@@ -1958,7 +1982,14 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                     fill.origin.x += origin.x;
                     fill.origin.y += origin.y;
 
-                    UIFRectFill(fill);
+                    if (isHighlight) {
+                        [[UIFAppKitClass(NSBezierPath)
+                                bezierPathWithRoundedRect: fill
+                                                  xRadius: 3
+                                                  yRadius: 3] fill];
+                    } else {
+                        UIFRectFill(fill);
+                    }
                 }
             }
 
