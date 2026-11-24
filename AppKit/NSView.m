@@ -1407,7 +1407,31 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
     [_window invalidateCursorRectsForView: self]; // this also invalidates
                                                   // tracking areas
 
-    [self setNextResponder: superview];
+    [self _darlingUpdateNextResponder];
+}
+
+// A view controller sits in the responder chain between its view and the view's superview (documented since OS X 10.10), so an
+// action an app defines on a view controller reaches it from the controller's views. The controller is not retained here.
+static const char NSViewViewControllerKey;
+
+- (void) _darlingUpdateNextResponder {
+    NSResponder *controller = objc_getAssociatedObject(self, &NSViewViewControllerKey);
+    if (controller == nil) {
+        [self setNextResponder: _superview];
+        return;
+    }
+    [controller setNextResponder: _superview];
+    [self setNextResponder: controller];
+}
+
+- (void) _darlingSetViewController: (NSResponder *) controller {
+    objc_setAssociatedObject(self, &NSViewViewControllerKey, controller, OBJC_ASSOCIATION_ASSIGN);
+    [self _darlingUpdateNextResponder];
+}
+
+- (void) _darlingClearViewController: (NSResponder *) controller {
+    if (objc_getAssociatedObject(self, &NSViewViewControllerKey) == controller)
+        [self _darlingSetViewController: nil];
 }
 
 - (void) _insertSubview: (NSView *) view atIndex: (NSInteger) index {
