@@ -3656,6 +3656,7 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     NSMutableSet *live = [NSMutableSet set];
     NSMutableSet *liveAttachments = [NSMutableSet set];
     NSMutableSet *liveViews = [NSMutableSet set];
+    NSMutableDictionary *liveProvidersByView = [NSMutableDictionary dictionary];
     BOOL newNoView = NO;
 
     for (NSArray *marker in [self _darlingVisibleListMarkers]) {
@@ -3708,7 +3709,9 @@ static const char NSTextViewListMarkerUpdatePendingKey;
             [hosted setObject: entry forKey: key];
         }
         NSView *view = [entry objectAtIndex: 1];
-        [liveViews addObject: [NSValue valueWithPointer: view]];
+        NSValue *viewKey = [NSValue valueWithPointer: view];
+        [liveViews addObject: viewKey];
+        [liveProvidersByView setObject: [entry objectAtIndex: 2] forKey: viewKey];
         NSRect frame = [self _darlingListMarkerFrameForParagraphAt: location size: [[entry objectAtIndex: 3] sizeValue]];
         if (!NSEqualRects([view frame], frame))
             [view setFrame: frame];
@@ -3719,9 +3722,21 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     for (NSString *key in [hosted allKeys]) {
         if ([live containsObject: key])
             continue;
-        NSView *staleView = [[hosted objectForKey: key] objectAtIndex: 1];
-        if (![liveViews containsObject: [NSValue valueWithPointer: staleView]])
+        NSArray *staleEntry = [hosted objectForKey: key];
+        NSView *staleView = [staleEntry objectAtIndex: 1];
+        NSValue *viewKey = [NSValue valueWithPointer: staleView];
+        if (![liveViews containsObject: viewKey]) {
             [staleView removeFromSuperview];
+        } else {
+            id staleProvider = [staleEntry objectAtIndex: 2];
+            id liveProvider = [liveProvidersByView objectForKey: viewKey];
+            if (liveProvider != nil && liveProvider != staleProvider &&
+                [staleView respondsToSelector: @selector(target)] &&
+                [staleView respondsToSelector: @selector(setTarget:)] &&
+                [(id) staleView target] == staleProvider) {
+                [(id) staleView setTarget: liveProvider];
+            }
+        }
         [hosted removeObjectForKey: key];
     }
     [noView intersectSet: liveAttachments];
