@@ -33,14 +33,31 @@
     return [[[self alloc] initWithFrame: NSZeroRect] autorelease];
 }
 
+static const char NSTextViewBareTextLayoutManagerKey;
+
 - (NSTextLayoutManager *) textLayoutManager {
-    return [[self textContainer] textLayoutManager];
+    NSTextLayoutManager *manager = [[self textContainer] textLayoutManager];
+    if (manager != nil) {
+        objc_setAssociatedObject(self, &NSTextViewBareTextLayoutManagerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+        return manager;
+    }
+    // GUESS: a TextKit 1 view answers with a bare manager, so Notes' TextKit 2 code paths get a non-nil object. It has no
+    // container or content manager; layout stays with the view's NSLayoutManager.
+    manager = objc_getAssociatedObject(self, &NSTextViewBareTextLayoutManagerKey);
+    if (manager == nil) {
+        manager = [[[NSTextLayoutManager alloc] init] autorelease];
+        objc_setAssociatedObject(self, &NSTextViewBareTextLayoutManagerKey, manager, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return manager;
 }
 
 static const char NSTextViewTextLayoutManagerKey;
 
 - (void) _darlingKeepTextLayoutManager {
-    objc_setAssociatedObject(self, &NSTextViewTextLayoutManagerKey, [self textLayoutManager],
+    NSTextLayoutManager *manager = [[self textContainer] textLayoutManager];
+    if (manager != nil)
+        objc_setAssociatedObject(self, &NSTextViewBareTextLayoutManagerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    objc_setAssociatedObject(self, &NSTextViewTextLayoutManagerKey, manager,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
