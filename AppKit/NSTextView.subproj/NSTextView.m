@@ -3449,6 +3449,35 @@ static NSTextView *s_targetTextView = nil;
     return r;
 }
 
+// Private AppKit method observed from NotesEditor (+[ICTextViewScrollState scrollStateForTextView:]);
+// GUESS (rung 6): returns view-coordinate NSValue-wrapped NSRects for the character range.
+- (NSArray *) rectsForCharacterRange: (NSRange) range {
+    NSLayoutManager *layoutManager = [self _darlingLayoutManager];
+    if (layoutManager == nil || _textContainer == nil || _textStorage == nil)
+        return [NSArray array];
+    NSUInteger length = [_textStorage length];
+    if (range.location >= length || range.length == 0)
+        return [NSArray array];
+    if (range.length > length - range.location)
+        range.length = length - range.location;
+    NSUInteger rectCount = 0;
+    NSRect *rects = [layoutManager rectArrayForCharacterRange: range
+                                 withinSelectedCharacterRange: NSMakeRange(NSNotFound, 0)
+                                              inTextContainer: _textContainer
+                                                    rectCount: &rectCount];
+    if (rects == NULL || rectCount == 0)
+        return [NSArray array];
+    NSPoint origin = [self textContainerOrigin];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity: rectCount];
+    for (NSUInteger i = 0; i < rectCount; i++) {
+        NSRect r = rects[i];
+        r.origin.x += origin.x;
+        r.origin.y += origin.y;
+        [result addObject: [NSValue valueWithRect: r]];
+    }
+    return result;
+}
+
 - (BOOL) performKeyEquivalent: (NSEvent *) event {
     if ([event type] == NSKeyDown) {
         NSUInteger modifiers = [event modifierFlags] & (NSCommandKeyMask | NSControlKeyMask | NSAlternateKeyMask);
