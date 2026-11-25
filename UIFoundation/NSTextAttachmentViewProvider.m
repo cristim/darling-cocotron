@@ -75,8 +75,16 @@
     return objc_loadWeak(&_textAttachment);
 }
 
+- (void) setTextAttachment: (NSTextAttachment *) textAttachment {
+    objc_storeWeak(&_textAttachment, textAttachment);
+}
+
 - (NSTextLayoutManager *) textLayoutManager {
     return objc_loadWeak(&_textLayoutManager);
+}
+
+- (void) setTextLayoutManager: (NSTextLayoutManager *) textLayoutManager {
+    objc_storeWeak(&_textLayoutManager, textLayoutManager);
 }
 
 - (id<NSTextLocation>) location {
