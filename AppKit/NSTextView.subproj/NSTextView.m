@@ -4902,6 +4902,10 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     _importsGraphics = value;
 }
 
++ (BOOL) _supportsWritingTools {
+    return NO;
+}
+
 @end
 
 @implementation NSTextView (NSFindIndicatorAndPasteboard)
@@ -5034,6 +5038,27 @@ static const char NSTextViewListMarkerUpdatePendingKey;
         [attributes setObject: changed forKey: NSParagraphStyleAttributeName];
         [self setTypingAttributes: attributes];
     }
+}
+
+- (void) _darlingMakeBaseWritingDirection: (NSWritingDirection) direction {
+    if ([self selectedRange].location == NSNotFound)
+        return;
+    NSRange range = [self rangeForUserParagraphAttributeChange];
+    if (range.location == NSNotFound)
+        return;
+    [self setBaseWritingDirection: direction range: range];
+}
+
+- (void) makeBaseWritingDirectionNatural: (id) sender {
+    [self _darlingMakeBaseWritingDirection: NSWritingDirectionNatural];
+}
+
+- (void) makeBaseWritingDirectionLeftToRight: (id) sender {
+    [self _darlingMakeBaseWritingDirection: NSWritingDirectionLeftToRight];
+}
+
+- (void) makeBaseWritingDirectionRightToLeft: (id) sender {
+    [self _darlingMakeBaseWritingDirection: NSWritingDirectionRightToLeft];
 }
 
 @end
