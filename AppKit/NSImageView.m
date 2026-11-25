@@ -150,6 +150,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self setNeedsDisplay: YES];
 }
 
+// Non-editable image views without an action are decorative (e.g. icons inside NSButton);
+// forward mouseDown: instead of letting NSControl swallow the click.
+- (void) mouseDown: (NSEvent *) event {
+    if (![self isEditable] && [self action] == NULL) {
+        [[self nextResponder] mouseDown: event];
+        return;
+    }
+    [super mouseDown: event];
+}
+
 @end
 
 #import <objc/runtime.h>
