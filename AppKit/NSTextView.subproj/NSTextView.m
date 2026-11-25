@@ -3655,6 +3655,7 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     NSMutableSet *noView = objc_getAssociatedObject(self, &NSTextViewListMarkerNoViewKey);
     NSMutableSet *live = [NSMutableSet set];
     NSMutableSet *liveAttachments = [NSMutableSet set];
+    NSMutableSet *liveViews = [NSMutableSet set];
     BOOL newNoView = NO;
 
     for (NSArray *marker in [self _darlingVisibleListMarkers]) {
@@ -3707,6 +3708,7 @@ static const char NSTextViewListMarkerUpdatePendingKey;
             [hosted setObject: entry forKey: key];
         }
         NSView *view = [entry objectAtIndex: 1];
+        [liveViews addObject: [NSValue valueWithPointer: view]];
         NSRect frame = [self _darlingListMarkerFrameForParagraphAt: location size: [[entry objectAtIndex: 3] sizeValue]];
         if (!NSEqualRects([view frame], frame))
             [view setFrame: frame];
@@ -3717,7 +3719,9 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     for (NSString *key in [hosted allKeys]) {
         if ([live containsObject: key])
             continue;
-        [[[hosted objectForKey: key] objectAtIndex: 1] removeFromSuperview];
+        NSView *staleView = [[hosted objectForKey: key] objectAtIndex: 1];
+        if (![liveViews containsObject: [NSValue valueWithPointer: staleView]])
+            [staleView removeFromSuperview];
         [hosted removeObjectForKey: key];
     }
     [noView intersectSet: liveAttachments];
