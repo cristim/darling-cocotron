@@ -21,6 +21,18 @@ static void expect(BOOL pass, const char *name) {
 - (void)loadView { [self setView:[[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 12, 12)] autorelease]]; }
 @end
 
+static NSView *sharedMarkerView;
+
+@interface SharedMarkerProvider : NSTextAttachmentViewProvider
+@end
+@implementation SharedMarkerProvider
+- (void)loadView {
+    if (sharedMarkerView == nil)
+        sharedMarkerView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 12, 12)];
+    [self setView:sharedMarkerView];
+}
+@end
+
 // An attachment that says it uses a view although no provider is registered for it (Notes' bullet attachment does).
 @interface ViewlessAttachment : NSTextAttachment
 @end
@@ -108,6 +120,22 @@ int main(void) {
             for (int x = 0; x < 27; x++) // the text starts at 5 + 22
                 if ([fresh bitmapData][y * [fresh bytesPerRow] + x * 4 + 3] > 64) ink++;
         expect(ink > 0, "the viewless marker is drawn as a bullet in the gutter");
+
+        // Replacing the marker attachment with a new instance whose provider reuses the same NSView keeps it hosted.
+        [NSTextAttachment registerTextAttachmentViewProviderClass:[SharedMarkerProvider class] forFileType:@"com.example.shared"];
+        NSTextAttachment *sharedA = [[[NSTextAttachment alloc] initWithData:nil ofType:@"com.example.shared"] autorelease];
+        [sharedA setAllowsTextAttachmentView:YES];
+        NSTextAttachment *sharedB = [[[NSTextAttachment alloc] initWithData:nil ofType:@"com.example.shared"] autorelease];
+        [sharedB setAllowsTextAttachmentView:YES];
+        [[view textStorage] setAttributedString:listParagraph(@"shared\n", sharedA)];
+        draw(view, rep);
+        expect([[view subviews] count] == 1 && [[view subviews] objectAtIndex:0] == sharedMarkerView,
+               "initial shared marker attachment hosts shared view");
+        [[view textStorage] setAttributedString:listParagraph(@"shared\n", sharedB)];
+        draw(view, rep);
+        expect([[view subviews] count] == 1 && [[view subviews] objectAtIndex:0] == sharedMarkerView,
+               "replacing marker attachment keeps reused view hosted in superview");
+
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
     return failures ? 1 : 0;
