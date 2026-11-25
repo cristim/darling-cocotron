@@ -103,7 +103,7 @@ typedef NS_OPTIONS(NSUInteger, NSTextLayoutManagerSegmentOptions) {
 
 @end
 
-// A text view answers the text layout manager of its container (nil for a TextKit 1 view).
+// A text view answers the text layout manager of its container, or a bare manager for a TextKit 1 view.
 @interface NSTextView (NSTextKit2)
 + (instancetype) textViewUsingTextLayoutManager: (BOOL) usingTextLayoutManager;
 @property(readonly) NSTextLayoutManager *textLayoutManager;
