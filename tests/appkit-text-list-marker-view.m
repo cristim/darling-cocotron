@@ -21,14 +21,16 @@ static void expect(BOOL pass, const char *name) {
 - (void)loadView { [self setView:[[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 12, 12)] autorelease]]; }
 @end
 
-static NSView *sharedMarkerView;
+static NSButton *sharedMarkerView;
 
 @interface SharedMarkerProvider : NSTextAttachmentViewProvider
 @end
 @implementation SharedMarkerProvider
 - (void)loadView {
-    if (sharedMarkerView == nil)
-        sharedMarkerView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 12, 12)];
+    if (sharedMarkerView == nil) {
+        sharedMarkerView = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 12, 12)];
+        [sharedMarkerView setTarget:self];
+    }
     [self setView:sharedMarkerView];
 }
 @end
@@ -129,12 +131,14 @@ int main(void) {
         [sharedB setAllowsTextAttachmentView:YES];
         [[view textStorage] setAttributedString:listParagraph(@"shared\n", sharedA)];
         draw(view, rep);
-        expect([[view subviews] count] == 1 && [[view subviews] objectAtIndex:0] == sharedMarkerView,
-               "initial shared marker attachment hosts shared view");
+        id initialTarget = [sharedMarkerView target];
+        expect([[view subviews] count] == 1 && [[view subviews] objectAtIndex:0] == sharedMarkerView && initialTarget != nil,
+               "initial shared marker attachment hosts shared view with provider target");
         [[view textStorage] setAttributedString:listParagraph(@"shared\n", sharedB)];
         draw(view, rep);
-        expect([[view subviews] count] == 1 && [[view subviews] objectAtIndex:0] == sharedMarkerView,
-               "replacing marker attachment keeps reused view hosted in superview");
+        expect([[view subviews] count] == 1 && [[view subviews] objectAtIndex:0] == sharedMarkerView &&
+               [sharedMarkerView target] != initialTarget && [(id)[sharedMarkerView target] textAttachment] == sharedB,
+               "replacing marker attachment keeps reused view hosted and updates target to live provider");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
