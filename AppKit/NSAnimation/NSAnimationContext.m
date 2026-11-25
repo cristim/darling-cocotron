@@ -24,10 +24,14 @@
 // The documented default duration of an animation group.
 static const NSTimeInterval NSAnimationContextDefaultDuration = 0.25;
 
+static NSString *const NSAnimationContextKey = @"NSAnimationContext";
+static NSString *const NSAnimationContextStackKey = @"NSAnimationContextStack";
+
 @implementation NSAnimationContext
 
 - (void) dealloc {
     [_timingFunction release];
+    [_completionHandler release];
     [super dealloc];
 }
 
@@ -44,12 +48,13 @@ static const NSTimeInterval NSAnimationContextDefaultDuration = 0.25;
 + (void) runAnimationGroup: (void (^)(NSAnimationContext *context)) changes
          completionHandler: (void (^)(void)) completionHandler
 {
-    NSAnimationContext *context = [self currentContext];
-    NSTimeInterval outerDuration = [context duration];
-    [context setDuration: NSAnimationContextDefaultDuration];
-    if (changes)
-        changes(context);
-    [context setDuration: outerDuration];
+    [self beginGrouping];
+    @try {
+        if (changes)
+            changes([self currentContext]);
+    } @finally {
+        [self endGrouping];
+    }
     if (completionHandler)
         completionHandler();
 }
@@ -61,17 +66,41 @@ static const NSTimeInterval NSAnimationContextDefaultDuration = 0.25;
 }
 
 + (void) beginGrouping {
+    NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
+    NSMutableArray *stack = [threadDictionary objectForKey: NSAnimationContextStackKey];
+    if (stack == nil) {
+        stack = [NSMutableArray array];
+        [threadDictionary setObject: stack forKey: NSAnimationContextStackKey];
+    }
+    NSAnimationContext *context = [[NSAnimationContext alloc] init];
+    [stack addObject: context];
+    [context release];
 }
 
 + (void) endGrouping {
+    NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
+    NSMutableArray *stack = [threadDictionary objectForKey: NSAnimationContextStackKey];
+    if ([stack count] == 0)
+        return;
+    NSAnimationContext *context = [[stack lastObject] retain];
+    [stack removeLastObject];
+    void (^handler)(void) = [[context completionHandler] retain];
+    [context release];
+    if (handler != nil) {
+        handler();
+        [handler release];
+    }
 }
 
 + (NSAnimationContext *) currentContext {
     NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
-    NSAnimationContext *context = [threadDictionary objectForKey: @"NSAnimationContext"];
+    NSMutableArray *stack = [threadDictionary objectForKey: NSAnimationContextStackKey];
+    if ([stack count] > 0)
+        return [stack lastObject];
+    NSAnimationContext *context = [threadDictionary objectForKey: NSAnimationContextKey];
     if (context == nil) {
         context = [[[NSAnimationContext alloc] init] autorelease];
-        [threadDictionary setObject: context forKey: @"NSAnimationContext"];
+        [threadDictionary setObject: context forKey: NSAnimationContextKey];
     }
     return context;
 }
@@ -100,6 +129,17 @@ static const NSTimeInterval NSAnimationContextDefaultDuration = 0.25;
     if (_timingFunction != function) {
         [_timingFunction release];
         _timingFunction = [function retain];
+    }
+}
+
+- (void (^)(void)) completionHandler {
+    return _completionHandler;
+}
+
+- (void) setCompletionHandler: (void (^)(void)) completionHandler {
+    if (_completionHandler != completionHandler) {
+        [_completionHandler release];
+        _completionHandler = [completionHandler copy];
     }
 }
 

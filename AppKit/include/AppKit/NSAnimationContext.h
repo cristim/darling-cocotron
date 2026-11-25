@@ -27,6 +27,7 @@
     NSTimeInterval _duration;
     BOOL _allowsImplicitAnimation;
     CAMediaTimingFunction *_timingFunction;
+    void (^_completionHandler)(void);
 }
 
 @property(retain) CAMediaTimingFunction *timingFunction;
@@ -34,6 +35,8 @@
 // Stored only, like -duration: nothing in this context animates, so the value
 // is never consulted. NO, AppKit's default, is what the context behaves as.
 @property BOOL allowsImplicitAnimation;
+
+@property(nullable, copy) void (^completionHandler)(void);
 
 + (void) runAnimationGroup:
                 (void (^)(NSAnimationContext *_Nonnull context)) changes
