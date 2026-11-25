@@ -101,6 +101,28 @@ int main(void)
     expect(weakProvider.textAttachment == nil, @"the text attachment is weak (documented): nil once it is gone");
     [weakProvider release];
 
+    NSTextAttachment *firstAtt = [[NSTextAttachment alloc] initWithData:[NSData data] ofType:@"public.data"];
+    NSTextAttachment *secondAtt = [[NSTextAttachment alloc] initWithData:[NSData data] ofType:@"public.data"];
+    NSTextLayoutManager *firstLM = [[NSTextLayoutManager alloc] init];
+    NSTextLayoutManager *secondLM = [[NSTextLayoutManager alloc] init];
+    NSTextAttachmentViewProvider *kvcProvider = [[NSTextAttachmentViewProvider alloc] initWithTextAttachment:firstAtt
+                                                                                                  parentView:nil
+                                                                                           textLayoutManager:firstLM
+                                                                                                    location:location];
+    [kvcProvider setValue:secondAtt forKey:@"textAttachment"];
+    [kvcProvider setValue:secondLM forKey:@"textLayoutManager"];
+    [firstAtt release];
+    [firstLM release];
+    @autoreleasepool {
+        expect(kvcProvider.textAttachment == secondAtt, @"KVC textAttachment update keeps weak table consistent across old dealloc");
+        expect(kvcProvider.textLayoutManager == secondLM, @"KVC textLayoutManager update keeps weak table consistent across old dealloc");
+        [secondAtt release];
+        [secondLM release];
+    }
+    expect(kvcProvider.textAttachment == nil, @"KVC-updated textAttachment zeroes when replacement deallocates");
+    expect(kvcProvider.textLayoutManager == nil, @"KVC-updated textLayoutManager zeroes when replacement deallocates");
+    [kvcProvider release];
+
     BOOL raised = NO;
     @try {
         [[NSTextAttachmentViewProvider alloc] init];
