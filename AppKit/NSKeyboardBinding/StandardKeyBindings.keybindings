@@ -29,6 +29,7 @@
 	"command,0x007a" = "undo:";				/* command-z */
 
 	"0x0008" = "deleteBackward:";			/* (backspace? heh) */
+	"0x007F" = "deleteBackward:";			/* NSDeleteCharacter */
 	"0x001B" = "cancel:";				/* Escape */
 	"0x0009" = "insertTab:";
 	"shift,0x0009" = "insertBacktab:";
@@ -59,7 +60,9 @@
 	"keypad,0xF728" = "deleteForward:";			/* NSDeleteFunctionKey */
 	"command,keypad,0xF728" = "deleteWordForward:";
 	"alt,0x0008" = "deleteWordBackward:";			/* command + 0x0008 produces 0x007F */
+	"alt,0x007F" = "deleteWordBackward:";
 	"alt,shift,0x0008" = "deleteToBeginningOfLine:";
+	"alt,shift,0x007F" = "deleteToBeginningOfLine:";
 	"alt,keypad,0xF728" = "deleteToEndOfLine:";
 	"command,0x0004" = "deleteToBeginningOfParagraph:";	/* control-d */
 	"command,shift,keypad,0xF728" = "deleteToEndOfParagraph:";

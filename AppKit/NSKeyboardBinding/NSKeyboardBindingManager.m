@@ -177,6 +177,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     flags &= NSDeviceIndependentModifierFlagsMask;
     flags &= ~NSNumericPadKeyMask;
     flags &= ~NSAlphaShiftKeyMask;
+    flags &= ~NSFunctionKeyMask;
 
     for (i = 0; i < count; ++i) {
         NSKeyboardBinding *keyBinding = [_keyBindings objectAtIndex: i];
