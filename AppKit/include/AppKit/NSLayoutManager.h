@@ -340,6 +340,12 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
                   forDrawingToScreen: (BOOL) toScreen
                     atCharacterIndex: (NSUInteger) charIndex
                       effectiveRange: (NSRangePointer) effectiveCharRange;
+- (BOOL) layoutManager: (NSLayoutManager *) layoutManager
+        shouldSetLineFragmentRect: (NSRect *) lineFragmentRect
+             lineFragmentUsedRect: (NSRect *) lineFragmentUsedRect
+                   baselineOffset: (CGFloat *) baselineOffset
+                  inTextContainer: (NSTextContainer *) textContainer
+                    forGlyphRange: (NSRange) glyphRange;
 @end
 
 @protocol NSTextLayoutOrientationProvider
