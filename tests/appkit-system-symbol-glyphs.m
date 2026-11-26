@@ -103,6 +103,11 @@ int main(void) {
     expectThat(alphaAt(disc, N / 2, N / 2) < 20 && alphaAt(disc, N / 2, N / 4) > 200, @"the filled ellipsis cuts out its dot");
     expectThat(ink(disc) * 2 > ink(outline) * 3, @"ellipsis.circle.fill is a disc");
 
+    NSData *tablecells = symbol(@"tablecells");
+    NSData *tableEllipsis = symbol(@"tablecells.badge.ellipsis");
+    expectThat(ink(tableEllipsis) > ink(tablecells) && ![tableEllipsis isEqual: symbol(@"zz.no.such.symbol")],
+               @"tablecells.badge.ellipsis draws tablecells with an ellipsis badge");
+
     fprintf(stderr, "RESULT failures=%d\n", failures);
     [pool drain];
     return failures ? 1 : 0;
