@@ -202,6 +202,16 @@ static void drawCheckmark(Glyph g, CGFloat x, CGFloat y, CGFloat size) {
     strokeLines(g, NO, 3, xy);
 }
 
+static NSBezierPath *checkmarkCutout(Glyph g) {
+    static const CGFloat pts[12] = {0.22, 0.52, 0.42, 0.34, 0.72, 0.72, 0.80, 0.64, 0.42, 0.20, 0.30, 0.44};
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    [path moveToPoint: pt(g, pts[0], pts[1])];
+    for (int i = 1; i < 6; i++)
+        [path lineToPoint: pt(g, pts[2 * i], pts[2 * i + 1])];
+    [path closePath];
+    return path;
+}
+
 static void drawChecklist(Glyph g) {
     for (int i = 0; i < 2; i++) {
         CGFloat y = 0.56 - 0.46 * i;
@@ -483,6 +493,13 @@ static BOOL drawNamedGlyph(NSString *name, Glyph g) {
         drawChevron(g, [name substringFromIndex: 8]);
     else if ([name isEqualToString: @"checkmark"])
         drawCheckmark(g, 0.05, 0.25, 0.9);
+    else if ([name isEqualToString: @"circle"])
+        drawRing(g, NO, nil);
+    else if ([name isEqualToString: @"checkmark.circle"]) {
+        drawRing(g, NO, nil);
+        drawCheckmark(g, 0.25, 0.28, 0.50);
+    } else if ([name isEqualToString: @"checkmark.circle.fill"])
+        drawRing(g, YES, checkmarkCutout(g));
     else
         return NO;
     return YES;
