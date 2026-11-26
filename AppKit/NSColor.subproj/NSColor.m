@@ -1246,6 +1246,11 @@ static void releasePatternInfo(void *info) {
     }
 }
 
+- (NSColor *) shadowWithLevel: (CGFloat) level {
+    level = MIN(1.0, MAX(0.0, level));
+    return [self blendedColorWithFraction: level ofColor: [NSColor blackColor]] ?: self;
+}
+
 - (void) set {
     [self setStroke];
     [self setFill];
