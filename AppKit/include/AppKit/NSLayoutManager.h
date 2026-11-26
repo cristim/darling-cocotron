@@ -201,6 +201,9 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
 - (CGFloat) fractionOfDistanceThroughGlyphForPoint: (NSPoint) point
                                    inTextContainer:
                                            (NSTextContainer *) container;
+- (NSUInteger) characterIndexForPoint: (NSPoint) point
+                      inTextContainer: (NSTextContainer *) container
+    fractionOfDistanceBetweenInsertionPoints: (CGFloat *) partialFraction;
 
 - (NSRange) glyphRangeForTextContainer: (NSTextContainer *) container;
 - (NSRange) glyphRangeForCharacterRange: (NSRange) charRange

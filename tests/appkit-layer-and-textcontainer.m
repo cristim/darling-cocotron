@@ -135,6 +135,22 @@ int main(void) {
         }
         expect(edgeOk, "NSPopoverFrame stores anchorEdge");
 
+        NSTextStorage *ts = [[[NSTextStorage alloc] initWithString:@"Hello"] autorelease];
+        NSLayoutManager *clm = [[[NSLayoutManager alloc] init] autorelease];
+        NSTextContainer *ctc = [[[NSTextContainer alloc] initWithSize:NSMakeSize(200, 100)] autorelease];
+        [ts addLayoutManager:clm];
+        [clm addTextContainer:ctc];
+        [clm ensureLayoutForTextContainer:ctc];
+        CGFloat frac = -1.0;
+        NSUInteger ci = [clm characterIndexForPoint:NSMakePoint(2, 5)
+                                    inTextContainer:ctc
+           fractionOfDistanceBetweenInsertionPoints:&frac];
+        NSUInteger ciNull = [clm characterIndexForPoint:NSMakePoint(500, 5)
+                                        inTextContainer:ctc
+               fractionOfDistanceBetweenInsertionPoints:NULL];
+        expect(ci == 0 && frac >= 0.0 && frac <= 1.0 && ciNull <= [ts length],
+               "NSLayoutManager characterIndexForPoint:inTextContainer:fractionOfDistanceBetweenInsertionPoints: maps point and handles NULL");
+
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
     return failures ? 1 : 0;
