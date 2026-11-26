@@ -666,6 +666,7 @@ static BOOL isParagraphSeparator(unichar c) {
         }
     }
 
+    CGFloat lineMaxY = _scanRect.origin.y + _scanRect.size.height;
     if (advanceScanRect || endOfString) {
 #if DEBUG_GETLINEFRAGMENTRECT
         NSLog(@"done with a line");
@@ -876,21 +877,22 @@ static BOOL isParagraphSeparator(unichar c) {
                     backRect.size.width -= alignmentDelta;
                 }
             }
-            if (i + 1 < count || !advanceScanRect || endOfString) {
-#if DEBUG_GETLINEFRAGMENTRECT
-                NSLog(@"setting fragment rect");
-#endif
-                [_layoutManager setLineFragmentRect: usedRect
-                                      forGlyphRange: range
-                                           usedRect: usedRect];
-            } else {
-                // Last rect
-#if DEBUG_GETLINEFRAGMENTRECT
-                NSLog(@"setting last fragment rect");
-#endif
-                [_layoutManager setLineFragmentRect: backRect
-                                      forGlyphRange: range
-                                           usedRect: usedRect];
+            NSRect fragRect = (i + 1 < count || !advanceScanRect || endOfString)
+                                  ? usedRect
+                                  : backRect;
+            [_layoutManager setLineFragmentRect: fragRect
+                                  forGlyphRange: range
+                                       usedRect: usedRect];
+            NSRect actualFragRect = [_layoutManager
+                    lineFragmentRectForGlyphAtIndex: range.location
+                                     effectiveRange: NULL];
+            if (!NSEqualRects(actualFragRect, NSZeroRect)) {
+                location.x += actualFragRect.origin.x - fragRect.origin.x;
+                location.y += actualFragRect.origin.y - fragRect.origin.y;
+                CGFloat shiftedBottom =
+                        actualFragRect.origin.y + _scanRect.size.height;
+                if (shiftedBottom > lineMaxY)
+                    lineMaxY = shiftedBottom;
             }
             [_layoutManager setLocation: location forStartOfGlyphRange: range];
         }
@@ -904,7 +906,7 @@ static BOOL isParagraphSeparator(unichar c) {
         _lineRange.location = NSMaxRange(fragmentRange);
         _lineRange.length = 0;
         _scanRect.origin.x = 0;
-        _scanRect.origin.y += _scanRect.size.height;
+        _scanRect.origin.y = lineMaxY;
         _scanRect.size.width = 1e7; // That's what Cocoa is sending
         _scanRect.size.height = 0;
         _maxAscender = 0;
