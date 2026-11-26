@@ -88,6 +88,10 @@ static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
     return _size;
 }
 
+- (NSSize) size {
+    return _size;
+}
+
 - (NSTextView *) textView {
     return _textView;
 }
@@ -132,6 +136,10 @@ static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
         _size = size;
         [_layoutManager textContainerChangedGeometry: self];
     }
+}
+
+- (void) setSize: (NSSize) size {
+    [self setContainerSize: size];
 }
 
 - (void) setTextView: (NSTextView *) textView {
