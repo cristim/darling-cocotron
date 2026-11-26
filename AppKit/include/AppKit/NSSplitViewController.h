@@ -43,5 +43,6 @@
                      atIndex: (NSInteger) index;
 - (void) removeSplitViewItem: (NSSplitViewItem *) splitViewItem;
 - (NSSplitViewItem *) splitViewItemForViewController: (NSViewController *) viewController;
+- (IBAction) toggleSidebar: (id) sender;
 
 @end
