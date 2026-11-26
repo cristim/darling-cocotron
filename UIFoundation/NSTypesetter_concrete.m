@@ -38,6 +38,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _rollbackLatestFragment;
 @end
 
+@interface NSTextAttachment (DarlingPrivate)
+- (NSSize) _darlingAttachmentViewSizeWithProvider: (NSTextAttachmentViewProvider *) provider
+                                       attributes: (NSDictionary<NSAttributedStringKey, id> *) attributes
+                                         location: (id<NSTextLocation>) location
+                                    textContainer: (NSTextContainer *) textContainer
+                             proposedLineFragment: (CGRect) proposedLineFragment;
+@end
+
 @interface NSTypesetter_concrete (forward)
 - (void) _updateBidiLevelsForRange: (NSRange) range;
 @end
@@ -305,6 +313,16 @@ static BOOL isParagraphSeparator(unichar c) {
                     [_attributes objectForKey: NSAttachmentAttributeName];
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
             NSSize size = [cell cellSize];
+            if ((size.width <= 0 || size.height <= 0) &&
+                [attachment respondsToSelector: @selector(usesTextAttachmentView)] &&
+                [attachment usesTextAttachmentView] &&
+                [attachment respondsToSelector: @selector(_darlingAttachmentViewSizeWithProvider:attributes:location:textContainer:proposedLineFragment:)]) {
+                size = [attachment _darlingAttachmentViewSizeWithProvider: nil
+                                                               attributes: _attributes
+                                                                 location: nil
+                                                            textContainer: _container
+                                                     proposedLineFragment: _scanRect];
+            }
 
             fragmentHeight = size.height;
             /* An attachment has no glyph, so it must reserve its own width. Taking the font's

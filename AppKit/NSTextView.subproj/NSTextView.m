@@ -64,6 +64,14 @@
 - (NSRange) _glyphRangeOfLineContainingGlyph: (NSUInteger) glyph; // UIFoundation
 @end
 
+@interface NSTextAttachment (DarlingPrivate)
+- (NSSize) _darlingAttachmentViewSizeWithProvider: (NSTextAttachmentViewProvider *) provider
+                                       attributes: (NSDictionary<NSAttributedStringKey, id> *) attributes
+                                         location: (id<NSTextLocation>) location
+                                    textContainer: (NSTextContainer *) textContainer
+                             proposedLineFragment: (CGRect) proposedLineFragment;
+@end
+
 NSString *const NSTextViewDidChangeSelectionNotification =
         @"NSTextViewDidChangeSelectionNotification";
 NSString *const NSOldSelectedCharacterRange = @"NSOldSelectedCharacterRange";
@@ -3574,7 +3582,7 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     if (glyphs.location == NSNotFound || length == 0)
         return nil;
     NSRange characters = [layoutManager characterRangeForGlyphRange: glyphs actualGlyphRange: NULL];
-    NSMutableArray *markers = nil;
+    __block NSMutableArray *markers = nil;
     NSMutableDictionary *uses = [NSMutableDictionary dictionary];
     NSUInteger location = [string paragraphRangeForRange: NSMakeRange(MIN(characters.location, length - 1), 0)].location;
     while (location < NSMaxRange(characters) && location < length) {
@@ -3590,25 +3598,60 @@ static const char NSTextViewListMarkerUpdatePendingKey;
                 NSUInteger use = [[uses objectForKey: identity] unsignedIntegerValue];
                 [uses setObject: [NSNumber numberWithUnsignedInteger: use + 1] forKey: identity];
                 [markers addObject: [NSArray arrayWithObjects: attachment, [NSNumber numberWithUnsignedInteger: paragraph.location],
-                                                               [NSString stringWithFormat: @"%p/%lu", attachment, (unsigned long) use], nil]];
+                                                               [NSString stringWithFormat: @"%p/%lu", attachment, (unsigned long) use],
+                                                               [NSNumber numberWithBool: NO], nil]];
             }
         }
         if (NSMaxRange(paragraph) <= location)
             break;
         location = NSMaxRange(paragraph);
     }
+    [_textStorage enumerateAttribute: NSAttachmentAttributeName
+                              inRange: characters
+                              options: 0
+                           usingBlock: ^(id value, NSRange range, BOOL *stop) {
+        if (value != nil && [value respondsToSelector: @selector(usesTextAttachmentView)] && [value usesTextAttachmentView]) {
+            NSString *str = [_textStorage string];
+            for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
+                if ([str characterAtIndex: i] != NSAttachmentCharacter)
+                    continue;
+                if (markers == nil)
+                    markers = [NSMutableArray array];
+                NSValue *identity = [NSValue valueWithPointer: value];
+                NSUInteger use = [[uses objectForKey: identity] unsignedIntegerValue];
+                [uses setObject: [NSNumber numberWithUnsignedInteger: use + 1] forKey: identity];
+                [markers addObject: [NSArray arrayWithObjects: value, [NSNumber numberWithUnsignedInteger: i],
+                                                               [NSString stringWithFormat: @"%p/%lu", value, (unsigned long) use],
+                                                               [NSNumber numberWithBool: YES], nil]];
+            }
+        }
+    }];
     return markers;
 }
 
 // Where the marker view of the paragraph goes: right-aligned in the gutter, 4 points before the text, centred on the first line.
-- (NSRect) _darlingListMarkerFrameForParagraphAt: (NSUInteger) location size: (NSSize) size {
+- (NSRect) _darlingListMarkerFrameForParagraphAt: (NSUInteger) location size: (NSSize) size isInline: (BOOL) isInline {
     NSLayoutManager *layoutManager = [self _darlingLayoutManager];
     NSPoint origin = [self textContainerOrigin];
     NSUInteger glyph = [layoutManager glyphIndexForCharacterAtIndex: location];
+    if (isInline) {
+        NSRect glyphRect = [layoutManager boundingRectForGlyphRange: NSMakeRange(glyph, 1)
+                                                    inTextContainer: [self textContainer]];
+        return NSMakeRect(origin.x + glyphRect.origin.x, origin.y + glyphRect.origin.y, size.width, size.height);
+    }
     NSRect lineRect = [layoutManager lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL];
     NSRect used = [layoutManager lineFragmentUsedRectForGlyphAtIndex: glyph effectiveRange: NULL];
     return NSMakeRect(origin.x + used.origin.x - 4 - size.width,
                       origin.y + lineRect.origin.y + (lineRect.size.height - size.height) / 2, size.width, size.height);
+}
+
+- (NSTextAttachmentViewProvider *) _darlingHostedProviderForAttachment: (NSTextAttachment *) attachment {
+    NSMutableDictionary *hosted = objc_getAssociatedObject(self, &NSTextViewListMarkerViewsKey);
+    for (NSArray *entry in [hosted allValues]) {
+        if ([entry objectAtIndex: 0] == attachment)
+            return [entry objectAtIndex: 2];
+    }
+    return nil;
 }
 
 - (BOOL) _darlingListMarkerHasNoViewForAttachment: (id) attachment {
@@ -3635,7 +3678,8 @@ static const char NSTextViewListMarkerUpdatePendingKey;
             break;
         }
         NSRect frame = [self _darlingListMarkerFrameForParagraphAt: [[marker objectAtIndex: 1] unsignedIntegerValue]
-                                                              size: [[entry objectAtIndex: 3] sizeValue]];
+                                                              size: [[entry objectAtIndex: 3] sizeValue]
+                                                          isInline: [[marker objectAtIndex: 3] boolValue]];
         if (!NSEqualRects(frame, [[entry objectAtIndex: 1] frame])) {
             differs = YES;
             break;
@@ -3688,18 +3732,13 @@ static const char NSTextViewListMarkerUpdatePendingKey;
                 newNoView = YES;
                 continue;
             }
-            // The size: what the provider says its attachment measures, else the view's own, else its intrinsic size.
+            // The size: attachment/provider bounds, else the view's frame/intrinsic/fitting/subviews size.
             NSUInteger glyph = [[self _darlingLayoutManager] glyphIndexForCharacterAtIndex: location];
-            CGRect bounds = [provider attachmentBoundsForAttributes: [_textStorage attributesAtIndex: location effectiveRange: NULL]
-                                                           location: nil
-                                                      textContainer: [self textContainer]
-                                               proposedLineFragment: [[self _darlingLayoutManager] lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL]
-                                                           position: CGPointZero];
-            NSSize size = NSMakeSize(bounds.size.width, bounds.size.height);
-            if (CGRectIsEmpty(bounds))
-                size = ([view frame].size.width > 0 && [view frame].size.height > 0) ? [view frame].size : [view intrinsicContentSize];
-            if (size.width <= 0 || size.height <= 0)
-                size = NSMakeSize(16, 16);
+            NSSize size = [attachment _darlingAttachmentViewSizeWithProvider: provider
+                                                                  attributes: [_textStorage attributesAtIndex: location effectiveRange: NULL]
+                                                                    location: textLocation
+                                                               textContainer: [self textContainer]
+                                                        proposedLineFragment: [[self _darlingLayoutManager] lineFragmentRectForGlyphAtIndex: glyph effectiveRange: NULL]];
             // The provider and the attachment stay with the view: the provider owns the view's behaviour.
             entry = [NSArray arrayWithObjects: attachment, view, provider, [NSValue valueWithSize: size], nil];
             if (hosted == nil) {
@@ -3712,7 +3751,9 @@ static const char NSTextViewListMarkerUpdatePendingKey;
         NSValue *viewKey = [NSValue valueWithPointer: view];
         [liveViews addObject: viewKey];
         [liveProvidersByView setObject: [entry objectAtIndex: 2] forKey: viewKey];
-        NSRect frame = [self _darlingListMarkerFrameForParagraphAt: location size: [[entry objectAtIndex: 3] sizeValue]];
+        NSRect frame = [self _darlingListMarkerFrameForParagraphAt: location
+                                                              size: [[entry objectAtIndex: 3] sizeValue]
+                                                          isInline: [[marker objectAtIndex: 3] boolValue]];
         if (!NSEqualRects([view frame], frame))
             [view setFrame: frame];
         if ([view superview] != self)
