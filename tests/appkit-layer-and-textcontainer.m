@@ -20,6 +20,12 @@ static void expect(BOOL pass, const char *name) {
 + (void)setCompletionBlock:(void (^)(void))value;
 @end
 
+// NSPopoverFrame is private to AppKit; this declares only what the test calls (contentInset's type is a GUESS).
+@interface NSPopoverFrame : NSView
+@property BOOL usesLayerMasking;
+@property NSEdgeInsets contentInset;
+@end
+
 @interface RecordingLayoutManager : NSLayoutManager
 @property BOOL sawGeometryChange;
 @property BOOL sawSoftInvalidate;
@@ -101,7 +107,7 @@ int main(void) {
         expect([[NSRunningApplication currentApplication] activationPolicy] == NSApplicationActivationPolicyRegular,
                "NSRunningApplication currentApplication returns NSApp activationPolicy");
         Class pf = NSClassFromString(@"NSPopoverFrame");
-        id pfView = pf != Nil ? [[[pf alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease] : nil;
+        NSPopoverFrame *pfView = pf != Nil ? [[[pf alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease] : nil;
         expect(pfView != nil && [pfView isKindOfClass:[NSView class]],
                "NSPopoverFrame is an NSView subclass supporting initWithFrame:");
         BOOL maskingOk = NO;
@@ -112,6 +118,13 @@ int main(void) {
             maskingOk = maskingOk && ![pfView usesLayerMasking];
         }
         expect(maskingOk, "NSPopoverFrame stores usesLayerMasking");
+        BOOL insetOk = NO;
+        if ([pfView respondsToSelector:@selector(setContentInset:)]) {
+            [pfView setContentInset:NSEdgeInsetsMake(1, 2, 3, 4)];
+            NSEdgeInsets got = [pfView contentInset];
+            insetOk = got.top == 1 && got.left == 2 && got.bottom == 3 && got.right == 4;
+        }
+        expect(insetOk, "NSPopoverFrame stores contentInset");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
