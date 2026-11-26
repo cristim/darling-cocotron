@@ -62,6 +62,9 @@ APPKIT_EXPORT NSString *const _NSWindowsMenuName;
 + (void) popUpContextMenu: (NSMenu *) menu
                 withEvent: (NSEvent *) event
                   forView: (NSView *) view;
+- (BOOL) popUpMenuPositioningItem: (NSMenuItem *) item
+                       atLocation: (NSPoint) location
+                           inView: (NSView *) view;
 
 + (NSZone *) menuZone;
 

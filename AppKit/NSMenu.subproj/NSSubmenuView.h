@@ -23,5 +23,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - initWithMenu: (NSMenu *) menu;
+- (NSRect) rectForMenuItem: (NSMenuItem *) targetItem;
 
 @end

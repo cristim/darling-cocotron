@@ -297,6 +297,18 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
     }
 }
 
+- (NSRect) rectForMenuItem: (NSMenuItem *) targetItem {
+    NSArray *items = [self visibleItemArray];
+    NSRect check = boundsToTitleAreaRect([self bounds]);
+    for (NSMenuItem *item in items) {
+        check.size.height = [self heightOfMenuItem: item];
+        if (item == targetItem)
+            return check;
+        check.origin.y += check.size.height;
+    }
+    return NSZeroRect;
+}
+
 - (NSUInteger) itemIndexAtPoint: (NSPoint) point {
     NSArray *items = [[self menu] itemArray];
     NSUInteger i, count = [items count];

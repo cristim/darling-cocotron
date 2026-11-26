@@ -23,6 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSMenuView.h>
 #import <AppKit/NSMenuWindow.h>
+#import "NSSubmenuView.h"
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
 
@@ -52,29 +53,66 @@ NSString *const _NSWindowsMenuName = @"Window";
 @synthesize showsStateColumn = _showsStateColumn;
 @synthesize identifier = _identifier;
 
++ (BOOL) _popUpMenu: (NSMenu *) menu
+    positioningItem: (NSMenuItem *) positioningItem
+    atScreenTopLeft: (NSPoint) screenPoint
+          withEvent: (NSEvent *) event
+{
+    [menu update];
+    if ([[menu itemArray] count] == 0)
+        return NO;
+
+    NSMenuWindow *menuWindow = [[NSMenuWindow alloc] initWithMenu: menu];
+    NSMenuView *menuView = [menuWindow menuView];
+    if (positioningItem != nil && [menuView isKindOfClass: [NSSubmenuView class]]) {
+        NSRect itemRect = [(NSSubmenuView *) menuView rectForMenuItem: positioningItem];
+        if (!NSIsEmptyRect(itemRect))
+            screenPoint.y += NSMinY(itemRect);
+    }
+    [menuWindow setReleasedWhenClosed: YES];
+    [menuWindow setFrameTopLeftPoint: screenPoint];
+    [menuWindow orderFront: nil];
+
+    NSMenuItem *chosen = [menuView trackForEvent: event];
+    [menuWindow close];
+
+    if (chosen == nil)
+        return NO;
+    [NSApp sendAction: [chosen action] to: [chosen target] from: chosen];
+    return YES;
+}
+
 + (void) popUpContextMenu: (NSMenu *) menu
                 withEvent: (NSEvent *) event
                   forView: (NSView *) view
 {
-    [menu update];
-    if ([[menu itemArray] count] > 0) {
-        NSPoint point = [event locationInWindow];
-        NSWindow *window = [event window];
-        NSMenuWindow *menuWindow = [[NSMenuWindow alloc] initWithMenu: menu];
-        NSMenuView *menuView = [menuWindow menuView];
-        NSMenuItem *item;
+    NSPoint point = [event locationInWindow];
+    NSWindow *window = [event window];
+    [self _popUpMenu: menu
+     positioningItem: nil
+     atScreenTopLeft: [window convertBaseToScreen: point]
+           withEvent: event];
+}
 
-        [menuWindow setReleasedWhenClosed: YES];
-        [menuWindow setFrameTopLeftPoint: [window convertBaseToScreen: point]];
-        [menuWindow orderFront: nil];
-
-        item = [menuView trackForEvent: event];
-
-        [menuWindow close];
-
-        if (item != nil)
-            [NSApp sendAction: [item action] to: [item target] from: item];
+- (BOOL) popUpMenuPositioningItem: (NSMenuItem *) item
+                       atLocation: (NSPoint) location
+                           inView: (NSView *) view
+{
+    if (item != nil && [_itemArray indexOfObjectIdenticalTo: item] == NSNotFound) {
+        [NSException raise: NSInvalidArgumentException
+                    format: @"Menu item %@ is not in menu %@", item, self];
     }
+    NSPoint screenPoint = location;
+    if (view != nil) {
+        if ([view window] == nil)
+            return NO;
+        NSPoint windowPoint = [view convertPoint: location toView: nil];
+        screenPoint = [[view window] convertBaseToScreen: windowPoint];
+    }
+    return [NSMenu _popUpMenu: self
+              positioningItem: item
+              atScreenTopLeft: screenPoint
+                    withEvent: [NSApp currentEvent]];
 }
 
 + (NSZone *) menuZone {
