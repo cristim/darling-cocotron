@@ -37,6 +37,11 @@ APPKIT_EXPORT NSString *const NSTextContentStorageUnsupportedAttributeAddedNotif
                            options: (NSUInteger) options;
 @end
 
+typedef NS_OPTIONS(NSUInteger, NSTextContentManagerEnumerationOptions) {
+    NSTextContentManagerEnumerationOptionsNone = 0,
+    NSTextContentManagerEnumerationOptionsReverse = (1 << 0),
+};
+
 @interface NSTextContentManager : NSObject {
     NSMutableArray *_textLayoutManagers;
     NSTextLayoutManager *_primaryTextLayoutManager; // one of _textLayoutManagers
@@ -67,6 +72,10 @@ APPKIT_EXPORT NSString *const NSTextContentStorageUnsupportedAttributeAddedNotif
                       toLocation: (id<NSTextLocation>) to;
 
 - (void) performEditingTransactionUsingBlock: (void (^)(void)) transaction;
+
+- (nullable id<NSTextLocation>) enumerateTextElementsFromLocation: (nullable id<NSTextLocation>) textLocation
+                                                          options: (NSTextContentManagerEnumerationOptions) options
+                                                       usingBlock: (BOOL (^)(NSTextElement *element)) block;
 
 @end
 
