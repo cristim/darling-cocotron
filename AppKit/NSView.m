@@ -910,14 +910,29 @@ static inline void buildTransformsIfNeeded(NSView *self) {
 }
 
 - (NSBitmapImageRep *) bitmapImageRepForCachingDisplayInRect: (NSRect) rect {
-    NSUnimplementedMethod();
-    return nil;
+    NSInteger w = MAX(1, (NSInteger) ceil(rect.size.width));
+    NSInteger h = MAX(1, (NSInteger) ceil(rect.size.height));
+    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
+                                                    pixelsWide: w
+                                                    pixelsHigh: h
+                                                 bitsPerSample: 8
+                                               samplesPerPixel: 4
+                                                      hasAlpha: YES
+                                                      isPlanar: NO
+                                                colorSpaceName: NSCalibratedRGBColorSpace
+                                                   bytesPerRow: 0
+                                                  bitsPerPixel: 0] autorelease];
 }
 
 - (void) cacheDisplayInRect: (NSRect) rect
            toBitmapImageRep: (NSBitmapImageRep *) imageRep
 {
-    NSUnimplementedMethod();
+    if (imageRep == nil || NSIsEmptyRect(rect))
+        return;
+    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep: imageRep];
+    if (ctx == nil)
+        return;
+    [self displayRectIgnoringOpacity: rect inContext: ctx];
 }
 
 - (BOOL) isHidden {
@@ -2458,6 +2473,8 @@ static void clearNeedsDisplay(NSView *self) {
 }
 
 static NSView *viewBeingPrinted = nil;
+static NSView *viewBeingDisplayed = nil;
+static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 
 - (BOOL) canDraw {
     return (viewBeingPrinted != nil &&
@@ -2503,15 +2520,22 @@ static NSView *viewBeingPrinted = nil;
         CGContextSetCTM(graphicsPort, [self transformToWindow]);
         CGContextClipToRect(graphicsPort, [self visibleRect]);
     } else {
+        NSView *rootView = viewBeingPrinted ?: viewBeingDisplayed;
         CGAffineTransform transform = CGAffineTransformIdentity;
-        if (viewBeingPrinted != nil) {
+        if (rootView != nil) {
             transform = CGAffineTransformConcat(
                     [self transformToWindow],
-                    [viewBeingPrinted transformFromWindow]);
+                    [rootView transformFromWindow]);
         }
-        NSView *targetView = viewBeingPrinted == nil ? self : viewBeingPrinted;
+        NSView *targetView = rootView == nil ? self : rootView;
         transform = CGAffineTransformConcat(transform,
                                             [targetView transformToLayer]);
+        if (viewBeingDisplayed != nil && !NSEqualPoints(viewDisplayedRect.origin, NSZeroPoint)) {
+            CGRect rLayer = CGRectStandardize(CGRectApplyAffineTransform(viewDisplayedRect, [targetView transformToLayer]));
+            transform = CGAffineTransformConcat(
+                    transform,
+                    CGAffineTransformMakeTranslation(-rLayer.origin.x, -rLayer.origin.y));
+        }
         CGContextSetCTM(graphicsPort, transform);
     }
 
@@ -2788,28 +2812,40 @@ static NSView *viewBeingPrinted = nil;
 }
 
 - (void) displayRectIgnoringOpacity: (NSRect) rect {
-    NSRect visibleRect = [self visibleRect];
+    [self displayRectIgnoringOpacity: rect inContext: nil];
+}
+
+- (void) displayRectIgnoringOpacity: (NSRect) rect
+                          inContext: (NSGraphicsContext *) context
+{
+    NSRect visibleRect = context != nil ? [self bounds] : [self visibleRect];
 
     rect = NSIntersectionRect(rect, visibleRect);
 
     if (NSIsEmptyRect(rect))
         return;
 
-    NSWindow *window = [self window];
+    NSWindow *window = context != nil ? nil : [self window];
     BOOL isRootFlush = NO;
     if (window != nil && [window isFlushWindowDisabled] == NO) {
         [window disableFlushWindow];
         isRootFlush = YES;
     }
 
+    BOOL isRootDisplay = (context != nil && viewBeingDisplayed == nil);
+    if (isRootDisplay) {
+        viewBeingDisplayed = self;
+        viewDisplayedRect = rect;
+    }
+
     @try {
-        if ([self canDraw]) {
+        if (context != nil ? ![self isHiddenOrHasHiddenAncestor] : [self canDraw]) {
             // This view must be locked/unlocked prior to drawing subviews otherwise
             // gState changes may affect subviews.
-            [self lockFocus];
+            [self _lockFocusInContext: context];
 
-            NSGraphicsContext *context = [NSGraphicsContext currentContext];
-            CGContextRef graphicsPort = [context graphicsPort];
+            NSGraphicsContext *current = [NSGraphicsContext currentContext];
+            CGContextRef graphicsPort = [current graphicsPort];
 
             CGContextClipToRect(graphicsPort, rect);
 
@@ -2832,8 +2868,64 @@ static NSView *viewBeingPrinted = nil;
                     // blit layer). View invalidation must also invalidate that layer.
                     [_layer setNeedsDisplay];
                 }
-                else
+                if (_layer != nil && ![_layer isHidden]) {
+                    CGColorRef bg = [_layer backgroundColor];
+                    if (bg != NULL && CGColorGetAlpha(bg) > 0) {
+                        CGContextSaveGState(graphicsPort);
+                        CGContextSetFillColorWithColor(graphicsPort, bg);
+                        CGContextFillRect(graphicsPort, rect);
+                        CGContextRestoreGState(graphicsPort);
+                    }
+                }
+                if (_layer == nil || ![self wantsUpdateLayer])
                     [self drawRect: rect];
+                if (_layer != nil && ![_layer isHidden]) {
+                    for (CALayer *sublayer in [_layer sublayers]) {
+                        if ([sublayer isHidden])
+                            continue;
+                        BOOL ownedBySubview = NO;
+                        for (NSView *child in _subviews) {
+                            if ([child layer] == sublayer) {
+                                ownedBySubview = YES;
+                                break;
+                            }
+                        }
+                        if (ownedBySubview)
+                            continue;
+                        CGRect sf = [sublayer frame];
+                        CGRect sb = [sublayer bounds];
+                        CGRect hit = CGRectIntersection(rect, sf);
+                        if (CGRectIsEmpty(hit))
+                            continue;
+                        CGContextSaveGState(graphicsPort);
+                        CGContextSetAlpha(graphicsPort, [sublayer opacity]);
+                        CGContextTranslateCTM(graphicsPort, sf.origin.x - sb.origin.x, sf.origin.y - sb.origin.y);
+                        CGContextClipToRect(graphicsPort, sb);
+                        CGColorRef sbg = [sublayer backgroundColor];
+                        if (sbg != NULL && CGColorGetAlpha(sbg) > 0) {
+                            CGContextSetFillColorWithColor(graphicsPort, sbg);
+                            CGContextFillRect(graphicsPort, sb);
+                        }
+                        CGContextSaveGState(graphicsPort);
+                        [sublayer drawInContext: graphicsPort];
+                        CGContextRestoreGState(graphicsPort);
+                        CGFloat sbw = [sublayer borderWidth];
+                        CGColorRef sbc = [sublayer borderColor];
+                        if (sbw > 0 && sbc != NULL && CGColorGetAlpha(sbc) > 0) {
+                            CGContextSetStrokeColorWithColor(graphicsPort, sbc);
+                            CGContextStrokeRectWithWidth(graphicsPort, CGRectInset(sb, sbw * 0.5, sbw * 0.5), sbw);
+                        }
+                        CGContextRestoreGState(graphicsPort);
+                    }
+                    CGFloat bw = [_layer borderWidth];
+                    CGColorRef bc = [_layer borderColor];
+                    if (bw > 0 && bc != NULL && CGColorGetAlpha(bc) > 0) {
+                        CGContextSaveGState(graphicsPort);
+                        CGContextSetStrokeColorWithColor(graphicsPort, bc);
+                        CGContextStrokeRectWithWidth(graphicsPort, CGRectInset([self bounds], bw * 0.5, bw * 0.5), bw);
+                        CGContextRestoreGState(graphicsPort);
+                    }
+                }
                 if (NSShowAllViews) {
                     [[self _borderColorForNSShowAllViews] set];
                     NSFrameRect(rect);
@@ -2851,33 +2943,33 @@ static NSView *viewBeingPrinted = nil;
                 check = NSIntersectionRect(check, [child bounds]);
 
                 if (!NSIsEmptyRect(check))
-                    [child displayRectIgnoringOpacity: check];
+                    [child displayRectIgnoringOpacity: check inContext: context];
             }
         }
 
-        [_layerContext render];
+        if (context == nil) {
+            [_layerContext render];
 
-        // Don't do anything to interfere with what will be drawn in non-debug mode
-        if ([NSGraphicsContext inQuartzDebugMode] == NO) {
-            removeRectFromInvalidInVisibleRect(self, rect, visibleRect);
+            // Don't do anything to interfere with what will be drawn in non-debug mode
+            if ([NSGraphicsContext inQuartzDebugMode] == NO) {
+                removeRectFromInvalidInVisibleRect(self, rect, visibleRect);
 
-            // Rects being drawn are only valid while we redraw
-            clearRectsBeingRedrawn(self);
+                // Rects being drawn are only valid while we redraw
+                clearRectsBeingRedrawn(self);
+            }
+
+            [_layerContext flush];
         }
-
-        [_layerContext flush];
     } @finally {
+        if (isRootDisplay) {
+            viewBeingDisplayed = nil;
+            viewDisplayedRect = NSZeroRect;
+        }
         if (isRootFlush) {
             [window enableFlushWindow];
             [window flushWindow];
         }
     }
-}
-
-- (void) displayRectIgnoringOpacity: (NSRect) rect
-                          inContext: (NSGraphicsContext *) context
-{
-    NSUnimplementedMethod();
 }
 
 - (BOOL) wantsUpdateLayer {
