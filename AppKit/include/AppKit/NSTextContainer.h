@@ -52,6 +52,7 @@ typedef enum {
 - initWithContainerSize: (NSSize) size;
 
 - (NSSize) containerSize;
+@property NSSize size;
 
 - (NSTextView *) textView;
 @property(readonly) NSTextLayoutOrientation layoutOrientation;
