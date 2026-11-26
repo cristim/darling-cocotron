@@ -590,6 +590,13 @@ BOOL itemIsEnabled(NSMenuItem *item) {
     _name = copied;
 }
 
+// Private AppKit method observed at runtime (rung 4) when clicking inside a
+// table cell in Notes. GUESS (rung 6): signature `- (void)_setMenuPluginTypes:(id)types`
+// and no-op behavior; Cocotron has no menu plugin types, so ignoring it
+// prevents an unrecognized-selector exception.
+- (void) _setMenuPluginTypes: (id) types {
+}
+
 - (NSMenu *) _menuWithName: (NSString *) name {
     if ([_name isEqual: name])
         return self;
