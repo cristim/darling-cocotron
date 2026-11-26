@@ -145,3 +145,9 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 }
 
 @end
+
+@interface NSPopoverFrame : NSView
+@end
+
+@implementation NSPopoverFrame
+@end
