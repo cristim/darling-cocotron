@@ -100,6 +100,10 @@ int main(void) {
         expect(ranCompletion, "CATransaction commit invokes completionBlock");
         expect([[NSRunningApplication currentApplication] activationPolicy] == NSApplicationActivationPolicyRegular,
                "NSRunningApplication currentApplication returns NSApp activationPolicy");
+        Class pf = NSClassFromString(@"NSPopoverFrame");
+        id pfView = pf != Nil ? [[[pf alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease] : nil;
+        expect(pfView != nil && [pfView isKindOfClass:[NSView class]],
+               "NSPopoverFrame is an NSView subclass supporting initWithFrame:");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
