@@ -203,7 +203,7 @@ static void drawCheckmark(Glyph g, CGFloat x, CGFloat y, CGFloat size) {
 }
 
 static NSBezierPath *checkmarkCutout(Glyph g) {
-    static const CGFloat pts[12] = {0.22, 0.52, 0.42, 0.34, 0.72, 0.72, 0.80, 0.64, 0.42, 0.20, 0.30, 0.44};
+    static const CGFloat pts[12] = {0.25, 0.51, 0.43, 0.34, 0.72, 0.68, 0.78, 0.62, 0.43, 0.23, 0.31, 0.45};
     NSBezierPath *path = [NSBezierPath bezierPath];
     [path moveToPoint: pt(g, pts[0], pts[1])];
     for (int i = 1; i < 6; i++)
