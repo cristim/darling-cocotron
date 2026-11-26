@@ -25,6 +25,34 @@ static void expect(BOOL pass, const char *name) {
 }
 @end
 
+static BOOL gViewLoaded;
+static int gBoundsCalls;
+static BOOL gFirstBoundsSawLoadedView;
+
+@interface LoadFirstProvider : NSTextAttachmentViewProvider
+@end
+@implementation LoadFirstProvider
+- (void)loadView {
+    gViewLoaded = YES;
+    [self setView:[[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 50, 20)] autorelease]];
+}
+@end
+
+// Like Notes' table attachment, sizes itself from state its provider's loadView creates.
+@interface LoadFirstAttachment : NSTextAttachment
+@end
+@implementation LoadFirstAttachment
+- (CGRect)attachmentBoundsForAttributes:(NSDictionary *)attributes
+                               location:(id<NSTextLocation>)location
+                          textContainer:(NSTextContainer *)textContainer
+                   proposedLineFragment:(CGRect)proposedLineFragment
+                               position:(CGPoint)position {
+    if (gBoundsCalls++ == 0)
+        gFirstBoundsSawLoadedView = gViewLoaded;
+    return CGRectMake(0, 0, 50, 20);
+}
+@end
+
 static void draw(NSTextView *view, NSBitmapImageRep *rep) {
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
@@ -75,7 +103,17 @@ int main(void) {
         NSRect attLine = [lm lineFragmentRectForGlyphAtIndex:attGlyph effectiveRange:NULL];
         NSRect afterLine = [lm lineFragmentRectForGlyphAtIndex:afterGlyph effectiveRange:NULL];
         expect(NSHeight(attLine) >= 44 && NSMinY(afterLine) >= NSMinY(attLine) + 44,
-               "typesetter reserves 44pt line height before following text");
+                "typesetter reserves 44pt line height before following text");
+
+        [NSTextAttachment registerTextAttachmentViewProviderClass:[LoadFirstProvider class]
+                                                      forFileType:@"com.example.load-first"];
+        LoadFirstAttachment *lfa = [[[LoadFirstAttachment alloc] initWithData:nil ofType:@"com.example.load-first"] autorelease];
+        [lfa setAllowsTextAttachmentView:YES];
+        NSTextView *tv2 = [[[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 300, 150)] autorelease];
+        [[tv2 textStorage] setAttributedString:[NSAttributedString attributedStringWithAttachment:lfa]];
+        draw(tv2, rep);
+        expect(gBoundsCalls > 0 && gFirstBoundsSawLoadedView,
+               "the provider's view is loaded before the attachment's bounds are first asked for");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }

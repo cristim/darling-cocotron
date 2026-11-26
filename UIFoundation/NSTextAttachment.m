@@ -268,14 +268,8 @@ static NSMutableDictionary *attachmentClasses;
                                     textContainer: (NSTextContainer *) textContainer
                              proposedLineFragment: (CGRect) proposedLineFragment
 {
-    CGRect bounds = [self attachmentBoundsForAttributes: attributes
-                                               location: location
-                                          textContainer: textContainer
-                                   proposedLineFragment: proposedLineFragment
-                                               position: CGPointZero];
-    if (!CGRectIsEmpty(bounds))
-        return NSMakeSize(bounds.size.width, bounds.size.height);
-
+    // The provider's view is loaded before the bounds are asked for: a client that builds its content in
+    // -loadView sizes itself from state the load creates (a table's columns, for one).
     if (provider == nil) {
         id tv = [textContainer textView];
         if ([tv respondsToSelector: @selector(_darlingHostedProviderForAttachment:)])
@@ -283,6 +277,15 @@ static NSMutableDictionary *attachmentClasses;
         if (provider == nil)
             provider = [self viewProviderForParentView: tv location: location textContainer: textContainer];
     }
+    (void) [provider view];
+
+    CGRect bounds = [self attachmentBoundsForAttributes: attributes
+                                               location: location
+                                          textContainer: textContainer
+                                   proposedLineFragment: proposedLineFragment
+                                               position: CGPointZero];
+    if (!CGRectIsEmpty(bounds))
+        return NSMakeSize(bounds.size.width, bounds.size.height);
 
     bounds = [provider attachmentBoundsForAttributes: attributes
                                             location: location
