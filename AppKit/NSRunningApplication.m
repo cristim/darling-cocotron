@@ -1,3 +1,4 @@
+#import <AppKit/NSApplication.h>
 #import <AppKit/NSRunningApplication.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSProcessInfo.h>
@@ -67,6 +68,12 @@
 
 - (BOOL) isTerminated {
     return NO;
+}
+
+- (NSApplicationActivationPolicy) activationPolicy {
+    if (_processIdentifier == getpid() && NSApp != nil)
+        return [NSApp activationPolicy];
+    return NSApplicationActivationPolicyRegular;
 }
 
 - (BOOL) activateWithOptions: (NSApplicationActivationOptions) options {
