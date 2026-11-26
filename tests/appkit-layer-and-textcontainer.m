@@ -104,6 +104,14 @@ int main(void) {
         id pfView = pf != Nil ? [[[pf alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease] : nil;
         expect(pfView != nil && [pfView isKindOfClass:[NSView class]],
                "NSPopoverFrame is an NSView subclass supporting initWithFrame:");
+        BOOL maskingOk = NO;
+        if ([pfView respondsToSelector:@selector(setUsesLayerMasking:)]) {
+            [pfView setUsesLayerMasking:YES];
+            maskingOk = [pfView usesLayerMasking];
+            [pfView setUsesLayerMasking:NO];
+            maskingOk = maskingOk && ![pfView usesLayerMasking];
+        }
+        expect(maskingOk, "NSPopoverFrame stores usesLayerMasking");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }

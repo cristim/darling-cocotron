@@ -146,8 +146,12 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 
 @end
 
-@interface NSPopoverFrame : NSView
+@interface NSPopoverFrame : NSView {
+    BOOL _usesLayerMasking;
+}
+@property BOOL usesLayerMasking;
 @end
 
 @implementation NSPopoverFrame
+@synthesize usesLayerMasking = _usesLayerMasking;
 @end
