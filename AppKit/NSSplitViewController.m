@@ -280,6 +280,15 @@ static char joinSizeKey;
     return nil;
 }
 
+- (IBAction) toggleSidebar: (id) sender {
+    for (NSSplitViewItem *item in _splitViewItems) {
+        if ([item behavior] == NSSplitViewItemBehaviorSidebar && [item canCollapse]) {
+            [item setCollapsed: ![item isCollapsed]];
+            return;
+        }
+    }
+}
+
 - (void) loadView {
     [self setView: [self splitView]];
     // As on macOS the controller is its split view's delegate unless the application chose another.

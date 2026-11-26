@@ -101,6 +101,11 @@
         _holdingPriority = [coder decodeFloatForKey: @"NSHoldingPriority"];
     _collapsed = [coder decodeBoolForKey: @"NSCollapsed"];
     _behavior = [coder decodeIntegerForKey: @"NSBehavior"];
+    // GUESS (rung 6): nib archive key @"NSCanCollapse" and sidebar default.
+    if ([coder containsValueForKey: @"NSCanCollapse"])
+        _canCollapse = [coder decodeBoolForKey: @"NSCanCollapse"];
+    else
+        _canCollapse = (_behavior == NSSplitViewItemBehaviorSidebar);
     return self;
 }
 
