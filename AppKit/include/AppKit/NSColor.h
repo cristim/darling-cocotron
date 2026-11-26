@@ -342,6 +342,7 @@ NS_ASSUME_NONNULL_END
 
 - (NSColor *) blendedColorWithFraction: (CGFloat) fraction
                                ofColor: (NSColor *) color;
+- (NSColor *) shadowWithLevel: (CGFloat) level;
 
 - (void) set;
 - (void) setStroke;
