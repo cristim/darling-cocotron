@@ -22,11 +22,16 @@ static void expect(BOOL pass, const char *name) {
 
 @interface RecordingLayoutManager : NSLayoutManager
 @property BOOL sawGeometryChange;
+@property BOOL sawSoftInvalidate;
 @end
 @implementation RecordingLayoutManager
 - (void)textContainerChangedGeometry:(NSTextContainer *)container {
     self.sawGeometryChange = YES;
     [super textContainerChangedGeometry:container];
+}
+- (void)invalidateLayoutForCharacterRange:(NSRange)charRange isSoft:(BOOL)isSoft actualCharacterRange:(NSRangePointer)actualCharRange {
+    self.sawSoftInvalidate = !isSoft;
+    [super invalidateLayoutForCharacterRange:charRange isSoft:isSoft actualCharacterRange:actualCharRange];
 }
 @end
 
@@ -41,6 +46,11 @@ int main(void) {
         [tc setSize:NSMakeSize(200, 80)];
         expect(NSEqualSizes([tc size], NSMakeSize(200, 80)) && NSEqualSizes([tc containerSize], NSMakeSize(200, 80)) && lm.sawGeometryChange,
                "NSTextContainer setSize: updates size and notifies layoutManager");
+        NSRange actual = NSMakeRange(NSNotFound, 0);
+        [lm invalidateLayoutForCharacterRange:NSMakeRange(1, 3) actualCharacterRange:&actual];
+        [lm invalidateLayoutForCharacterRange:NSMakeRange(0, 1) actualCharacterRange:NULL];
+        expect(lm.sawSoftInvalidate && NSEqualRanges(actual, NSMakeRange(1, 3)),
+               "NSLayoutManager invalidateLayoutForCharacterRange:actualCharacterRange: delegates to isSoft:NO and sets actualCharacterRange");
 
         NSView *host = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 40, 40)] autorelease];
         [host setWantsLayer:YES];

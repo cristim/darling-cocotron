@@ -175,6 +175,8 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
                             changeInLength: (NSInteger) delta
                       actualCharacterRange: (NSRangePointer) actualCharRange;
 - (void) invalidateLayoutForCharacterRange: (NSRange) charRange
+                      actualCharacterRange: (NSRangePointer) actualCharRange;
+- (void) invalidateLayoutForCharacterRange: (NSRange) charRange
                                     isSoft: (BOOL) isSoft
                       actualCharacterRange: (NSRangePointer) actualCharRange;
 - (void) invalidateDisplayForGlyphRange: (NSRange) glyphRange;

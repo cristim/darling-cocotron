@@ -1004,6 +1004,14 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 }
 
 - (void) invalidateLayoutForCharacterRange: (NSRange) charRange
+                      actualCharacterRange: (NSRangePointer) actualRangep
+{
+    [self invalidateLayoutForCharacterRange: charRange
+                                     isSoft: NO
+                       actualCharacterRange: actualRangep];
+}
+
+- (void) invalidateLayoutForCharacterRange: (NSRange) charRange
                                     isSoft: (BOOL) isSoft
                       actualCharacterRange: (NSRangePointer) actualRangep
 {
@@ -1038,6 +1046,8 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     // We could probably just invalidate paragraphs from the ones covering the
     // charRange to the end of the dc
     _layoutInvalid = YES;
+    if (actualRangep != NULL)
+        *actualRangep = charRange;
 }
 
 - (void) invalidateDisplayForGlyphRange: (NSRange) glyphRange {
