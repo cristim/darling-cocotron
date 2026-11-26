@@ -1064,7 +1064,7 @@ static int compareFontPatterns(const void *a, const void *b) {
     return 15.0;
 }
 
-- (CGFloat) doubleClickInterval {
+- (NSTimeInterval) doubleClickInterval {
     return 1.0;
 }
 

@@ -272,6 +272,7 @@ enum { NSApplicationActivated = 0, NSApplicationDeactivated = 1 };
 + (NSPoint) mouseLocation;
 + (NSUInteger) pressedMouseButtons;
 @property (class, readonly) NSEventModifierFlags modifierFlags;
+@property (class, readonly) NSTimeInterval doubleClickInterval;
 + (void) setMouseCoalescingEnabled: (BOOL) flag;
 + (BOOL) isMouseCoalescingEnabled;
 - (NSSet *) touchesMatchingPhase: (NSUInteger) phase inView: (NSView *) view;

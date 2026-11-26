@@ -148,6 +148,10 @@ static void eventPosted(void *info) {}
     return 1;
 }
 
+- (NSTimeInterval) doubleClickInterval {
+    return 0.5;
+}
+
 - (void) hideCursor {
     NSInvalidAbstractInvocation();
 }
