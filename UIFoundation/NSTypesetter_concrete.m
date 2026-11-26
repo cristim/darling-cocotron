@@ -38,6 +38,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _rollbackLatestFragment;
 @end
 
+static void applyLineFragmentHooks(NSTypesetter *self,
+                                   NSLayoutManager *layoutManager,
+                                   NSTextContainer *container,
+                                   NSRange glyphRange, NSRect *fragRect,
+                                   NSRect *usedRect, NSPoint *location);
+
 @interface NSTextAttachment (DarlingPrivate)
 - (NSSize) _darlingAttachmentViewSizeWithProvider: (NSTextAttachmentViewProvider *) provider
                                        attributes: (NSDictionary<NSAttributedStringKey, id> *) attributes
@@ -880,6 +886,8 @@ static BOOL isParagraphSeparator(unichar c) {
             NSRect fragRect = (i + 1 < count || !advanceScanRect || endOfString)
                                   ? usedRect
                                   : backRect;
+            applyLineFragmentHooks(self, _layoutManager, _container, range,
+                                   &fragRect, &usedRect, &location);
             [_layoutManager setLineFragmentRect: fragRect
                                   forGlyphRange: range
                                        usedRect: usedRect];
@@ -890,7 +898,7 @@ static BOOL isParagraphSeparator(unichar c) {
                 location.x += actualFragRect.origin.x - fragRect.origin.x;
                 location.y += actualFragRect.origin.y - fragRect.origin.y;
                 CGFloat shiftedBottom =
-                        actualFragRect.origin.y + _scanRect.size.height;
+                        actualFragRect.origin.y + actualFragRect.size.height;
                 if (shiftedBottom > lineMaxY)
                     lineMaxY = shiftedBottom;
             }
@@ -1050,6 +1058,44 @@ static BOOL isParagraphSeparator(unichar c) {
         }
     }
     _lineBreakMode = [_currentParagraphStyle lineBreakMode];
+}
+
+static void applyLineFragmentHooks(NSTypesetter *self,
+                                   NSLayoutManager *layoutManager,
+                                   NSTextContainer *container,
+                                   NSRange glyphRange, NSRect *fragRect,
+                                   NSRect *usedRect, NSPoint *location)
+{
+    CGFloat origX = fragRect->origin.x;
+    CGFloat baselineOffset = location->y - fragRect->origin.y;
+    NSTypesetter *typesetter = [layoutManager typesetter];
+    if (typesetter == nil)
+        typesetter = self;
+    [typesetter willSetLineFragmentRect: fragRect
+                           forGlyphRange: glyphRange
+                                usedRect: usedRect
+                          baselineOffset: &baselineOffset];
+    id delegate = [layoutManager delegate];
+    if ([delegate respondsToSelector:
+                @selector(layoutManager:shouldSetLineFragmentRect:
+                        lineFragmentUsedRect:baselineOffset:
+                        inTextContainer:forGlyphRange:)]) {
+        NSRect dFrag = *fragRect;
+        NSRect dUsed = *usedRect;
+        CGFloat dBase = baselineOffset;
+        if ([delegate layoutManager: layoutManager
+                    shouldSetLineFragmentRect: &dFrag
+                         lineFragmentUsedRect: &dUsed
+                               baselineOffset: &dBase
+                              inTextContainer: container
+                                forGlyphRange: glyphRange]) {
+            *fragRect = dFrag;
+            *usedRect = dUsed;
+            baselineOffset = dBase;
+        }
+    }
+    location->x += fragRect->origin.x - origX;
+    location->y = fragRect->origin.y + baselineOffset;
 }
 
 - (void) layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
