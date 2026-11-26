@@ -1887,73 +1887,60 @@ static const char NSViewViewControllerKey;
         [[_subviews objectAtIndex: i] resizeWithOldSuperviewSize: oldSize];
 }
 
+static BOOL resizeAxis(CGFloat *origin, CGFloat *size, CGFloat oldSuperSize,
+                       CGFloat newSuperSize, BOOL minFlex, BOOL sizeFlex,
+                       BOOL maxFlex)
+{
+    CGFloat delta = newSuperSize - oldSuperSize;
+    if (delta == 0 || (!minFlex && !sizeFlex && !maxFlex))
+        return NO;
+
+    CGFloat minMargin = fmax(0.0, *origin);
+    CGFloat extent = fmax(0.0, *size);
+    CGFloat maxMargin = fmax(0.0, oldSuperSize - (*origin + *size));
+    CGFloat flex = (minFlex ? minMargin : 0.0) +
+                   (sizeFlex ? extent : 0.0) +
+                   (maxFlex ? maxMargin : 0.0);
+
+    if (flex > 0.0) {
+        if (minFlex)
+            *origin += delta * (minMargin / flex);
+        if (sizeFlex)
+            *size = fmax(0.0, *size + delta * (extent / flex));
+        return minFlex || sizeFlex;
+    }
+
+    if (sizeFlex && !minFlex) {
+        *size = fmax(0.0, *size + delta);
+        return YES;
+    }
+
+    int count = (minFlex ? 1 : 0) + (sizeFlex ? 1 : 0) + (maxFlex ? 1 : 0);
+    CGFloat share = delta / count;
+    if (minFlex)
+        *origin += share;
+    if (sizeFlex)
+        *size = fmax(0.0, *size + share);
+    return minFlex || sizeFlex;
+}
+
 - (void) resizeWithOldSuperviewSize: (NSSize) oldSize {
     NSRect superFrame = [_superview frame];
     NSRect frame = [self frame];
-    BOOL originChanged = NO, sizeChanged = NO;
+    BOOL xChanged = resizeAxis(
+            &frame.origin.x, &frame.size.width, oldSize.width,
+            superFrame.size.width,
+            (_autoresizingMask & NSViewMinXMargin) != 0,
+            (_autoresizingMask & NSViewWidthSizable) != 0,
+            (_autoresizingMask & NSViewMaxXMargin) != 0);
+    BOOL yChanged = resizeAxis(
+            &frame.origin.y, &frame.size.height, oldSize.height,
+            superFrame.size.height,
+            (_autoresizingMask & NSViewMinYMargin) != 0,
+            (_autoresizingMask & NSViewHeightSizable) != 0,
+            (_autoresizingMask & NSViewMaxYMargin) != 0);
 
-    if (_autoresizingMask & NSViewMinXMargin) {
-        if (_autoresizingMask & NSViewWidthSizable) {
-            if (_autoresizingMask & NSViewMaxXMargin) {
-                frame.origin.x += ((superFrame.size.width - oldSize.width) / 3);
-                frame.size.width +=
-                        ((superFrame.size.width - oldSize.width) / 3);
-            } else {
-                frame.origin.x += ((superFrame.size.width - oldSize.width) / 2);
-                frame.size.width +=
-                        ((superFrame.size.width - oldSize.width) / 2);
-            }
-            originChanged = YES;
-            sizeChanged = YES;
-        } else if (_autoresizingMask & NSViewMaxXMargin) {
-            frame.origin.x += ((superFrame.size.width - oldSize.width) / 2);
-            originChanged = YES;
-        } else {
-            frame.origin.x += superFrame.size.width - oldSize.width;
-            originChanged = YES;
-        }
-    } else if (_autoresizingMask & NSViewWidthSizable) {
-        if (_autoresizingMask & NSViewMaxXMargin)
-            frame.size.width += ((superFrame.size.width - oldSize.width) / 2);
-        else
-            frame.size.width += superFrame.size.width - oldSize.width;
-        sizeChanged = YES;
-    } else if (_autoresizingMask & NSViewMaxXMargin) {
-        // don't move or resize
-    }
-
-    if (_autoresizingMask & NSViewMinYMargin) {
-        if (_autoresizingMask & NSViewHeightSizable) {
-            if (_autoresizingMask & NSViewMaxYMargin) {
-                frame.origin.y +=
-                        ((superFrame.size.height - oldSize.height) / 3);
-                frame.size.height +=
-                        ((superFrame.size.height - oldSize.height) / 3);
-            } else {
-                frame.origin.y +=
-                        ((superFrame.size.height - oldSize.height) / 2);
-                frame.size.height +=
-                        ((superFrame.size.height - oldSize.height) / 2);
-            }
-            originChanged = YES;
-            sizeChanged = YES;
-        } else if (_autoresizingMask & NSViewMaxYMargin) {
-            frame.origin.y += ((superFrame.size.height - oldSize.height) / 2);
-            originChanged = YES;
-        } else {
-            frame.origin.y += superFrame.size.height - oldSize.height;
-            originChanged = YES;
-        }
-    } else if (_autoresizingMask & NSViewHeightSizable) {
-        if (_autoresizingMask & NSViewMaxYMargin)
-            frame.size.height +=
-                    ((superFrame.size.height - oldSize.height) / 2);
-        else
-            frame.size.height += superFrame.size.height - oldSize.height;
-        sizeChanged = YES;
-    }
-
-    if (originChanged || sizeChanged)
+    if (xChanged || yChanged)
         [self setFrame: frame];
 }
 
