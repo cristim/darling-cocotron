@@ -1957,6 +1957,9 @@ static BOOL _allowsAutomaticWindowTabbing;
 }
 
 - (BOOL) makeFirstResponder: (NSResponder *) responder {
+    if (responder == nil) {
+        responder = self;
+    }
     if (_firstResponder == responder) {
         return YES;
     }
