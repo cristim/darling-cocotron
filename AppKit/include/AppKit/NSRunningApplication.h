@@ -48,6 +48,7 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationActivationOptions) {
 @property(readonly, getter=isActive) BOOL active;
 @property(readonly, getter=isHidden) BOOL hidden;
 @property(readonly, getter=isTerminated) BOOL terminated;
+@property(readonly) NSApplicationActivationPolicy activationPolicy;
 
 - (BOOL) activateWithOptions: (NSApplicationActivationOptions) options;
 - (BOOL) hide;

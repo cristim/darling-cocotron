@@ -98,6 +98,8 @@ int main(void) {
                "CATransaction completionBlock stored before commit");
         [NSClassFromString(@"CATransaction") commit];
         expect(ranCompletion, "CATransaction commit invokes completionBlock");
+        expect([[NSRunningApplication currentApplication] activationPolicy] == NSApplicationActivationPolicyRegular,
+               "NSRunningApplication currentApplication returns NSApp activationPolicy");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
