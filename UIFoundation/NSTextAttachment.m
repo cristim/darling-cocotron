@@ -262,4 +262,54 @@ static NSMutableDictionary *attachmentClasses;
     return [provider autorelease];
 }
 
+- (NSSize) _darlingAttachmentViewSizeWithProvider: (NSTextAttachmentViewProvider *) provider
+                                       attributes: (NSDictionary<NSAttributedStringKey, id> *) attributes
+                                         location: (id<NSTextLocation>) location
+                                    textContainer: (NSTextContainer *) textContainer
+                             proposedLineFragment: (CGRect) proposedLineFragment
+{
+    CGRect bounds = [self attachmentBoundsForAttributes: attributes
+                                               location: location
+                                          textContainer: textContainer
+                                   proposedLineFragment: proposedLineFragment
+                                               position: CGPointZero];
+    if (!CGRectIsEmpty(bounds))
+        return NSMakeSize(bounds.size.width, bounds.size.height);
+
+    if (provider == nil) {
+        id tv = [textContainer textView];
+        if ([tv respondsToSelector: @selector(_darlingHostedProviderForAttachment:)])
+            provider = [tv performSelector: @selector(_darlingHostedProviderForAttachment:) withObject: self];
+        if (provider == nil)
+            provider = [self viewProviderForParentView: tv location: location textContainer: textContainer];
+    }
+
+    bounds = [provider attachmentBoundsForAttributes: attributes
+                                            location: location
+                                       textContainer: textContainer
+                                proposedLineFragment: proposedLineFragment
+                                            position: CGPointZero];
+    if (!CGRectIsEmpty(bounds))
+        return NSMakeSize(bounds.size.width, bounds.size.height);
+
+    NSView *view = [provider view];
+    NSSize size = [view frame].size;
+    if (size.width <= 0 || size.height <= 0)
+        size = [view intrinsicContentSize];
+    if ((size.width <= 0 || size.height <= 0) && [view respondsToSelector: @selector(fittingSize)])
+        size = [view fittingSize];
+    if (size.width <= 0 || size.height <= 0) {
+        NSRect subBounds = NSZeroRect;
+        for (NSView *sub in [view subviews]) {
+            if (![sub isHidden])
+                subBounds = NSUnionRect(subBounds, [sub frame]);
+        }
+        if (subBounds.size.width > 0 && subBounds.size.height > 0)
+            size = NSMakeSize(MAX(NSMaxX(subBounds), NSWidth(subBounds)), MAX(NSMaxY(subBounds), NSHeight(subBounds)));
+    }
+    if (size.width <= 0 || size.height <= 0)
+        size = NSMakeSize(16, 16);
+    return size;
+}
+
 @end
