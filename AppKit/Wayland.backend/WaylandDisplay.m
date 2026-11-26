@@ -2016,20 +2016,36 @@ static NSUInteger modifierDeviceMask(int code) {
 
 - (void) unmapPopupsForParent: (WaylandWindow *) parent {
     // Retain a snapshot: unmapping releases each child's parent reference.
-    NSMutableArray *children = [NSMutableArray array];
+    NSMutableArray *menus = [NSMutableArray array];
+    NSMutableArray *popovers = [NSMutableArray array];
     NSMutableArray *tooltips = [NSMutableArray array];
     for (CFIndex i = CFArrayGetCount(_windows); i > 0; i--) {
         WaylandWindow *window = (WaylandWindow *) CFArrayGetValueAtIndex(_windows, i - 1);
-        if ([window popupParent] == parent)
-            [([window isTooltip] ? tooltips : children) addObject: window];
+        if ([window popupParent] == parent) {
+            if ([window isTooltip])
+                [tooltips addObject: window];
+            else if ([window isPopoverPanel])
+                [popovers addObject: window];
+            else
+                [menus addObject: window];
+        }
     }
     for (WaylandWindow *window in tooltips)
         [window unmap];
-    if ([children count] != 0 && ![parent isPopup]) {
+    for (WaylandWindow *window in popovers) {
+        id panelDelegate = [[window delegate] delegate];
+        if ([panelDelegate respondsToSelector: @selector(_popoverDismissFromHost)])
+            [panelDelegate performSelector: @selector(_popoverDismissFromHost)];
+        else
+            [[window delegate] close];
+        if ([window isMapped])
+            [window unmap];
+    }
+    if ([menus count] != 0 && ![parent isPopup]) {
         [self cancelPopupMenus];
         return;
     }
-    for (WaylandWindow *window in children)
+    for (WaylandWindow *window in menus)
         [window unmap];
 }
 
@@ -2039,7 +2055,11 @@ static NSUInteger modifierDeviceMask(int code) {
     NSMutableArray *popups = [NSMutableArray array];
     for (CFIndex i = CFArrayGetCount(_windows); i > 0; i--) {
         WaylandWindow *window = (WaylandWindow *) CFArrayGetValueAtIndex(_windows, i - 1);
-        if ([window isPopup] && ![window isTooltip])
+        id delegate = [window delegate];
+        if ([window isPopup] && ![window isTooltip] &&
+            ([delegate isKindOfClass: [NSMenuWindow class]] ||
+             [delegate isKindOfClass: [NSPopUpWindow class]] ||
+             [delegate isKindOfClass: NSClassFromString(@"NSComboBoxWindow")]))
             [popups addObject: window];
     }
     if ([popups count] == 0)

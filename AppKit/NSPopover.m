@@ -19,8 +19,13 @@
 
 #import <AppKit/NSPanel.h>
 #import <AppKit/NSPopover.h>
+#import <AppKit/NSToolbarItem.h>
 #import <AppKit/NSView.h>
 #import <AppKit/NSViewController.h>
+
+@interface NSToolbarItem (PopoverInternal)
+- (NSView *) _enclosingView;
+@end
 
 NSNotificationName const NSPopoverDidCloseNotification = @"NSPopoverDidCloseNotification";
 NSNotificationName const NSPopoverWillCloseNotification = @"NSPopoverWillCloseNotification";
@@ -58,6 +63,7 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 }
 
 - (void) dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_panel orderOut: nil];
     [_panel release];
     [_contentViewController release];
@@ -120,8 +126,14 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
                                                 defer: NO];
         [_panel setReleasedWhenClosed: NO];
         [_panel setLevel: NSPopUpMenuWindowLevel];
+        [_panel setDelegate: (id<NSWindowDelegate>) self];
+        [[NSNotificationCenter defaultCenter] addObserver: self
+                                                 selector: @selector(_panelWillClose:)
+                                                     name: NSWindowWillCloseNotification
+                                                   object: _panel];
     }
     [_panel setContentView: content];
+    [_panel setParentWindow: window];
     [_panel setFrame: NSMakeRect(origin.x, origin.y, size.width, size.height) display: NO];
 
     [self _notify: NSPopoverWillShowNotification delegateSelector: @selector(popoverWillShow:)];
@@ -129,11 +141,30 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
     [self _notify: NSPopoverDidShowNotification delegateSelector: @selector(popoverDidShow:)];
 }
 
+- (void) showRelativeToToolbarItem: (NSToolbarItem *) toolbarItem {
+    if (toolbarItem == nil)
+        [NSException raise: NSInvalidArgumentException
+                    format: @"NSPopover %@ toolbarItem must not be nil", self];
+    NSView *view = [toolbarItem view] != nil ? [toolbarItem view] : [toolbarItem _enclosingView];
+    [self showRelativeToRect: view != nil ? [view bounds] : NSZeroRect
+                      ofView: view
+               preferredEdge: [view isFlipped] ? NSRectEdgeMaxY : NSRectEdgeMinY];
+}
+
 - (void) performClose: (id) sender {
     if ([_delegate respondsToSelector: @selector(popoverShouldClose:)] &&
         ![_delegate popoverShouldClose: self])
         return;
     [self close];
+}
+
+- (void) _popoverDismissFromHost {
+    [self close];
+}
+
+- (void) _panelWillClose: (NSNotification *) note {
+    [self _notify: NSPopoverWillCloseNotification delegateSelector: @selector(popoverWillClose:)];
+    [self _notify: NSPopoverDidCloseNotification delegateSelector: @selector(popoverDidClose:)];
 }
 
 - (void) close {
