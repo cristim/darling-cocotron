@@ -1035,13 +1035,22 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 
 // Use this so that KVO/Bindings notifications work automatically
 - (void) _setSelectedRowIndexes: (NSIndexSet *) value {
-    value = [value copy];
-    [_selectedRowIndexes release];
-    _selectedRowIndexes = value;
+    if (value == nil || ![value isKindOfClass: [NSIndexSet class]])
+        value = [NSIndexSet indexSet];
 
-    if ([_selectedRowIndexes count] == 0 && !_allowsEmptySelection) {
+    NSIndexSet *finalValue = value;
+    if ([finalValue count] == 0 && !_allowsEmptySelection && [self numberOfRows] > 0) {
+        finalValue = [NSIndexSet indexSetWithIndex: 0];
+    }
+
+    BOOL changed = NO;
+    if (![_selectedRowIndexes isEqualToIndexSet: finalValue]) {
+        [self willChangeValueForKey: @"selectedRowIndexes"];
         [_selectedRowIndexes release];
-        _selectedRowIndexes = [[NSIndexSet alloc] initWithIndex: 0];
+        _selectedRowIndexes = [finalValue copy];
+        [self didChangeValueForKey: @"selectedRowIndexes"];
+        [self setNeedsDisplay: YES];
+        changed = YES;
     }
 
     if ([_selectedRowIndexes count] > 0 && [_selectedColumns count] > 0) {
@@ -1049,10 +1058,17 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         [_selectedColumns removeAllObjects];
         [self setNeedsDisplay: YES];
         [_headerView setNeedsDisplay: YES];
+        changed = YES;
     }
 
-    [self _updateCellViewBackgroundStyles];
-    [self noteSelectionDidChange];
+    if (changed) {
+        [self _updateCellViewBackgroundStyles];
+        [self noteSelectionDidChange];
+    }
+}
+
+- (void) setSelectedRowIndexes: (NSIndexSet *) value {
+    [self _setSelectedRowIndexes: value];
 }
 
 // That's the setter for _selectedRowIndexes.
