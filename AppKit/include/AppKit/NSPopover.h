@@ -22,7 +22,7 @@
 #import <Foundation/NSGeometry.h>
 #import <Foundation/NSNotification.h>
 
-@class NSPanel, NSView, NSViewController;
+@class NSPanel, NSToolbarItem, NSView, NSViewController;
 @protocol NSPopoverDelegate;
 
 APPKIT_EXPORT NSNotificationName const NSPopoverDidCloseNotification;
@@ -57,6 +57,7 @@ typedef NS_ENUM(NSInteger, NSPopoverBehavior) {
 - (void) showRelativeToRect: (NSRect) positioningRect
                      ofView: (NSView *) positioningView
               preferredEdge: (NSRectEdge) preferredEdge;
+- (void) showRelativeToToolbarItem: (NSToolbarItem *) toolbarItem;
 - (void) performClose: (id) sender;
 - (void) close;
 

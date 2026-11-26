@@ -203,6 +203,25 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 
 #pragma mark - Mapping
 
+- (BOOL) isMenuWindow {
+    return [_delegate isKindOfClass: NSClassFromString(@"NSMenuWindow")] ||
+           [_delegate isKindOfClass: NSClassFromString(@"NSPopUpWindow")] ||
+           [_delegate isKindOfClass: NSClassFromString(@"NSComboBoxWindow")];
+}
+
+- (BOOL) isPopoverPanel {
+    if ([self isMenuWindow])
+        return NO;
+    return [_delegate isKindOfClass: NSClassFromString(@"NSPanel")] &&
+           (_styleMask & NSWindowStyleMaskTitled) == 0 &&
+           _level >= NSPopUpMenuWindowLevel &&
+           ![self isTooltip];
+}
+
+- (BOOL) isMenuOrPopover {
+    return [self isMenuWindow] || [self isPopoverPanel];
+}
+
 - (void) ensureMapped {
     if (_mapped || _invalidated)
         return;
@@ -229,9 +248,19 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
                                       &xdg_surface_interface, args,
                                       WaylandObjectXdgSurface, self);
 
-    BOOL menu = [_delegate isKindOfClass: NSClassFromString(@"NSMenuWindow")] ||
-                [_delegate isKindOfClass: NSClassFromString(@"NSPopUpWindow")];
-    WaylandWindow *parent = tooltip ? tooltipParent : menu ? [_display popupParentForWindow: self] : nil;
+    BOOL menu = [self isMenuOrPopover];
+    WaylandWindow *parent = nil;
+    if (tooltip) {
+        parent = tooltipParent;
+    } else if ([self isPopoverPanel]) {
+        id pw = [[_delegate parentWindow] platformWindow];
+        if ([pw isKindOfClass: [WaylandWindow class]] && ((WaylandWindow *)pw)->_configured && pw != self)
+            parent = pw;
+        else
+            parent = [_display popupParentForWindow: self];
+    } else if (menu) {
+        parent = [_display popupParentForWindow: self];
+    }
     if (parent != nil && parent->_configured) {
         _popupParent = [parent retain];
         [self createPopupRole];
@@ -328,6 +357,8 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         sendRequest(region, WP_REGION_DESTROY, WL_MARSHAL_FLAG_DESTROY);
         return;
     }
+    if (![self isMenuWindow])
+        return;
     _popupGrabSerial = [_display popupGrabSerialForParent: _popupParent];
     if (_popupGrabSerial != 0 && [_display seat] != NULL) {
         args[0].o = (struct wl_object *) [_display seat];
@@ -486,8 +517,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         .fullScreenStyle = (_styleMask & NSWindowStyleMaskFullScreen) != 0,
         .titled = (_styleMask & NSWindowStyleMaskTitled) != 0,
         .canBecomeKey = [_delegate canBecomeKeyWindow],
-        .popupOrMenu = [_delegate isKindOfClass: NSClassFromString(@"NSMenuWindow")] ||
-                       [_delegate isKindOfClass: NSClassFromString(@"NSPopUpWindow")],
+        .popupOrMenu = [self isMenuOrPopover],
         .width = WaylandFullscreenRound(_frame.size.width),
         .height = WaylandFullscreenRound(_frame.size.height),
     };
@@ -1012,13 +1042,20 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         } else if (opcode == WP_POPUP_EV_DONE) {
             NSUInteger generation = _surfaceGeneration;
             BOOL tooltip = [self isTooltip];
+            BOOL popover = [self isPopoverPanel];
             [_display performAfterDispatch: ^{
                 if (!self->_mapped || self->_surfaceGeneration != generation)
                     return;
                 // Dismissing a tool tip must not cancel menu tracking.
                 if (tooltip)
                     [self unmap];
-                else
+                else if (popover) {
+                    id panelDelegate = [self->_delegate delegate];
+                    if ([panelDelegate respondsToSelector: @selector(_popoverDismissFromHost)])
+                        [panelDelegate performSelector: @selector(_popoverDismissFromHost)];
+                    else
+                        [self->_delegate close];
+                } else
                     [self->_display cancelPopupMenus];
             }];
         }
