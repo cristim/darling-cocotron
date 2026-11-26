@@ -13,6 +13,13 @@ static void expect(BOOL pass, const char *name) {
     if (!pass) failures++;
 }
 
+@interface CATransaction : NSObject
++ (void)begin;
++ (void)commit;
++ (void (^)(void))completionBlock;
++ (void)setCompletionBlock:(void (^)(void))value;
+@end
+
 @interface RecordingLayoutManager : NSLayoutManager
 @property BOOL sawGeometryChange;
 @end
@@ -73,6 +80,14 @@ int main(void) {
         unsigned char *spx = [subRep bitmapData] + 5 * [subRep bytesPerRow] + 5 * 4;
         expect(spx != NULL && spx[0] > 200 && spx[1] > 200 && spx[2] < 20,
                "cacheDisplayInRect: translates non-zero rect.origin into bitmap");
+
+        __block BOOL ranCompletion = NO;
+        [NSClassFromString(@"CATransaction") begin];
+        [NSClassFromString(@"CATransaction") setCompletionBlock:^{ ranCompletion = YES; }];
+        expect([NSClassFromString(@"CATransaction") completionBlock] != nil && !ranCompletion,
+               "CATransaction completionBlock stored before commit");
+        [NSClassFromString(@"CATransaction") commit];
+        expect(ranCompletion, "CATransaction commit invokes completionBlock");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }

@@ -75,7 +75,9 @@ static CATransactionGroup *createImplicitTransactionGroupIfNeeded() {
     return [self valueForKey: kCATransactionAnimationTimingFunction];
 }
 
-//+(void (^)(void))completionBlock;
++ (void (^)(void)) completionBlock {
+    return [self valueForKey: kCATransactionCompletionBlock];
+}
 
 + valueForKey: (NSString *) key {
     CATransactionGroup *group = createImplicitTransactionGroupIfNeeded();
@@ -92,7 +94,10 @@ static CATransactionGroup *createImplicitTransactionGroupIfNeeded() {
     [self setValue: value forKey: kCATransactionAnimationTimingFunction];
 }
 
-//+(void)setCompletionBlock:(void (^)(void))value;
++ (void) setCompletionBlock: (void (^)(void)) value {
+    [self setValue: [[value copy] autorelease]
+            forKey: kCATransactionCompletionBlock];
+}
 + (void) setDisableActions: (BOOL) value {
     [self setValue: [NSNumber numberWithBool: value]
             forKey: kCATransactionDisableActions];
@@ -119,7 +124,14 @@ static CATransactionGroup *createImplicitTransactionGroupIfNeeded() {
 }
 
 + (void) commit {
-    [transactionStack() removeLastObject];
+    NSMutableArray *stack = transactionStack();
+    CATransactionGroup *group = [[stack lastObject] retain];
+    void (^completion)(void) = [[[group valueForKey: kCATransactionCompletionBlock] retain] autorelease];
+    if (group != nil)
+        [stack removeLastObject];
+    [group release];
+    if (completion != nil)
+        completion();
 }
 
 // Private, required by Mac Catalyst frameworks and not documented. The name
