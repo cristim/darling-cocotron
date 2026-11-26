@@ -22,6 +22,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGradient.h>
 #import <AppKit/NSGraphicsContext.h>
+#import <AppKit/NSMenu.h>
+#import <AppKit/NSMenuToolbarItem.h>
 #import <AppKit/NSStringDrawer.h>
 #import <AppKit/NSToolbar.h>
 #import <AppKit/NSToolbarItem.h>
@@ -154,6 +156,15 @@ const CGFloat kEdgeThickness = 2.f;
 
     if (![_toolbarItem isEnabled])
         return;
+
+    if ([_toolbarItem isKindOfClass: [NSMenuToolbarItem class]] &&
+        [_toolbarItem action] == NULL) {
+        NSMenu *menu = [(NSMenuToolbarItem *) _toolbarItem menu];
+        NSPoint loc = [self isFlipped] ? NSMakePoint(NSMinX([self bounds]), NSMaxY([self bounds]))
+                                       : NSMakePoint(NSMinX([self bounds]), NSMinY([self bounds]));
+        [menu popUpMenuPositioningItem: nil atLocation: loc inView: self];
+        return;
+    }
 
     do {
         NSPoint point = [self convertPoint: [event locationInWindow]

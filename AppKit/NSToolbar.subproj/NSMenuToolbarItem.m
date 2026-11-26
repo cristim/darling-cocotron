@@ -19,9 +19,10 @@
 
 #import <AppKit/NSMenuToolbarItem.h>
 #import <AppKit/NSMenu.h>
+#import <AppKit/NSToolbar.h>
 
-// Keeps the menu and indicator flag it is given; the menu is not yet shown by
-// a click or press-and-hold on the item.
+// Holds the menu and indicator flag; NSToolbarItemView opens the menu on click
+// when action == NULL.
 @implementation NSMenuToolbarItem
 @synthesize showsIndicator = _showsIndicator;
 
@@ -56,6 +57,12 @@
     NSMenuToolbarItem *copy = [super copyWithZone: zone];
     copy->_menu = [_menu retain];
     return copy;
+}
+
+- (void) validate {
+    if ([self action] == NULL)
+        return;
+    [super validate];
 }
 
 - (void) dealloc {
