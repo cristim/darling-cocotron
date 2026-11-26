@@ -101,6 +101,6 @@
 - (void) setWindow: (id) window forID: (XID) i;
 
 - (void) processPendingEvents;
-- (CGFloat) doubleClickInterval;
+- (NSTimeInterval) doubleClickInterval;
 - (int) handleError: (XErrorEvent *) errorEvent;
 @end

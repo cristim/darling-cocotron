@@ -48,6 +48,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _addSystemColor: (NSColor *) result forName: (NSString *) colorName;
 
 - (NSTimeInterval) textCaretBlinkInterval;
+- (NSTimeInterval) doubleClickInterval;
 
 - (void) hideCursor;
 - (void) unhideCursor;
