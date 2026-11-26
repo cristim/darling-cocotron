@@ -369,6 +369,8 @@ static NSImage *ImageForGenericIcon(NSString *name) {
 // Launch Services can't launch applications in the guest yet, so .app bundles take -openFile:'s launch path; it
 // reports anything else it can't open with an OSStatus.
 - (NSError *) _openURL: (NSURL *) url {
+    if (url == nil)
+        return [NSError errorWithDomain: NSOSStatusErrorDomain code: -50 userInfo: nil];
     if ([[url scheme] isEqualToString: @"x-apple.systempreferences"]) {
         NSRunInformationalAlertPanel(@"System Preferences",
             @"Darling does not enforce macOS sandbox or TCC restrictions. Full Disk Access is already granted to all applications.",
