@@ -457,8 +457,13 @@ static BOOL drawNamedGlyph(NSString *name, Glyph g) {
         drawTextFormat(g);
     else if ([name isEqualToString: @"checklist"])
         drawChecklist(g);
-    else if ([name isEqualToString: @"tablecells"])
+    else if ([name isEqualToString: @"tablecells"] || [name isEqualToString: @"tablecells.badge.ellipsis"]) {
         drawTable(g);
+        if ([name hasSuffix: @".ellipsis"]) {
+            Glyph badge = {rect(g, 0.56, 0.0, 0.44, 0.44), MAX(1.0, g.line * 0.75)};
+            drawEllipsis(badge, YES, YES);
+        }
+    }
     else if ([name isEqualToString: @"square.grid.2x2"])
         drawGrid(g);
     else if ([name isEqualToString: @"photo"] || [name isEqualToString: @"photo.on.rectangle"])
