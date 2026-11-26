@@ -1389,6 +1389,24 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     return fraction;
 }
 
+- (NSUInteger) characterIndexForPoint: (NSPoint) point
+                      inTextContainer: (NSTextContainer *) container
+    fractionOfDistanceBetweenInsertionPoints: (CGFloat *) partialFraction
+{
+    CGFloat fraction = 0.0;
+    NSUInteger glyph = [self glyphIndexForPoint: point
+                                inTextContainer: container
+                 fractionOfDistanceThroughGlyph: &fraction];
+    if (partialFraction != NULL)
+        *partialFraction = fraction;
+    if (glyph == NSNotFound)
+        return NSNotFound;
+    NSUInteger numGlyphs = [self numberOfGlyphs];
+    if (glyph >= numGlyphs)
+        return [_textStorage length];
+    return [self characterIndexForGlyphAtIndex: glyph];
+}
+
 // Returns the current glyph range for the given container
 - (NSRange) _currentGlyphRangeForTextContainer: (NSTextContainer *) container {
 
