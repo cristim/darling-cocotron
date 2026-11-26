@@ -149,13 +149,16 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 @interface NSPopoverFrame : NSView {
     BOOL _usesLayerMasking;
     NSEdgeInsets _contentInset;
+    NSRectEdge _anchorEdge;
 }
 @property BOOL usesLayerMasking;
-// GUESS: the argument type of -setContentInset: is not documented; NSEdgeInsets is the usual inset type.
+// GUESS: the argument types of -setContentInset: and -setAnchorEdge: are not documented; NSEdgeInsets and NSRectEdge are the usual types.
 @property NSEdgeInsets contentInset;
+@property NSRectEdge anchorEdge;
 @end
 
 @implementation NSPopoverFrame
 @synthesize usesLayerMasking = _usesLayerMasking;
 @synthesize contentInset = _contentInset;
+@synthesize anchorEdge = _anchorEdge;
 @end

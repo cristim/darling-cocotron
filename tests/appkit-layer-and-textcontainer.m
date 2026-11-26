@@ -20,10 +20,11 @@ static void expect(BOOL pass, const char *name) {
 + (void)setCompletionBlock:(void (^)(void))value;
 @end
 
-// NSPopoverFrame is private to AppKit; this declares only what the test calls (contentInset's type is a GUESS).
+// NSPopoverFrame is private to AppKit; this declares only what the test calls (contentInset's and anchorEdge's types are GUESSes).
 @interface NSPopoverFrame : NSView
 @property BOOL usesLayerMasking;
 @property NSEdgeInsets contentInset;
+@property NSRectEdge anchorEdge;
 @end
 
 @interface RecordingLayoutManager : NSLayoutManager
@@ -125,6 +126,14 @@ int main(void) {
             insetOk = got.top == 1 && got.left == 2 && got.bottom == 3 && got.right == 4;
         }
         expect(insetOk, "NSPopoverFrame stores contentInset");
+        BOOL edgeOk = NO;
+        if ([pfView respondsToSelector:@selector(setAnchorEdge:)]) {
+            [pfView setAnchorEdge:NSMaxYEdge];
+            edgeOk = [pfView anchorEdge] == NSMaxYEdge;
+            [pfView setAnchorEdge:NSMinXEdge];
+            edgeOk = edgeOk && [pfView anchorEdge] == NSMinXEdge;
+        }
+        expect(edgeOk, "NSPopoverFrame stores anchorEdge");
 
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
