@@ -309,4 +309,17 @@ static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
     return result;
 }
 
+- (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
+                                   atIndex: (NSUInteger) characterIndex
+                          writingDirection: (NSWritingDirection) baseWritingDirection
+                             remainingRect: (NSRect *) remainingRect
+{
+    NSRect unusedRemaining = NSZeroRect;
+    NSRect *rem = remainingRect != NULL ? remainingRect : &unusedRemaining;
+    return [self lineFragmentRectForProposedRect: proposedRect
+                                  sweepDirection: NSLineSweepRight
+                               movementDirection: NSLineMovesDown
+                                   remainingRect: rem];
+}
+
 @end

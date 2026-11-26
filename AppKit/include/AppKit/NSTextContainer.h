@@ -87,4 +87,9 @@ typedef enum {
                          movementDirection: (NSLineMovementDirection) movement
                              remainingRect: (NSRectPointer) remaining;
 
+- (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
+                                   atIndex: (NSUInteger) characterIndex
+                          writingDirection: (NSWritingDirection) baseWritingDirection
+                             remainingRect: (NSRect *) remainingRect;
+
 @end

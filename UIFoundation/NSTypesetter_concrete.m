@@ -176,10 +176,15 @@ static BOOL isParagraphSeparator(unichar c) {
     // 1. Check with the container that we have space available for a rect with
     // the wanted height
 
+    NSWritingDirection dir = _currentParagraphStyle != nil
+                                     ? [_currentParagraphStyle baseWritingDirection]
+                                     : NSWritingDirectionNatural;
+    NSUInteger startingCharIndex =
+            [_layoutManager characterIndexForGlyphAtIndex: startingGlyphIndex];
     _scanRect = [_container lineFragmentRectForProposedRect: _scanRect
-                                             sweepDirection: NSLineSweepRight
-                                          movementDirection: NSLineMovesDown
-                                              remainingRect: remainingRect];
+                                                     atIndex: startingCharIndex
+                                            writingDirection: dir
+                                               remainingRect: remainingRect];
 
     if ([_glyphRangesInLine count] != 0 &&
         _scanRect.origin.y > proposedRect.origin.y) {
@@ -642,10 +647,15 @@ static BOOL isParagraphSeparator(unichar c) {
 #endif
             // Check we still fit if something changed our height
             _scanRect.size.height = height;
+            NSWritingDirection dir = _currentParagraphStyle != nil
+                                             ? [_currentParagraphStyle baseWritingDirection]
+                                             : NSWritingDirectionNatural;
+            NSUInteger fragCharIndex = [_layoutManager
+                    characterIndexForGlyphAtIndex: fragmentRange.location];
             _scanRect = [_container
                     lineFragmentRectForProposedRect: _scanRect
-                                     sweepDirection: NSLineSweepRight
-                                  movementDirection: NSLineMovesDown
+                                            atIndex: fragCharIndex
+                                   writingDirection: dir
                                       remainingRect: remainingRect];
         }
         if (!NSEqualRects(_scanRect, NSZeroRect)) {
@@ -1197,10 +1207,13 @@ static void applyLineFragmentHooks(NSTypesetter *self,
                     MAX(_scanRect.size.height,
                         _currentParagraphStyle.minimumLineHeight);
         }
+        NSWritingDirection extraDir = _currentParagraphStyle != nil
+                                              ? [_currentParagraphStyle baseWritingDirection]
+                                              : NSWritingDirectionNatural;
         _scanRect =
                 [_container lineFragmentRectForProposedRect: _scanRect
-                                             sweepDirection: NSLineSweepRight
-                                          movementDirection: NSLineMovesDown
+                                                    atIndex: [_attributedString length]
+                                           writingDirection: extraDir
                                               remainingRect: &remainingRect];
         NSRect usedRect = _scanRect;
         usedRect.origin.x += _container.lineFragmentPadding;
