@@ -91,6 +91,8 @@ typedef NS_OPTIONS(NSUInteger, NSTextLayoutManagerSegmentOptions) {
 // Created on first use. Layout fragments are not produced, so laying out its viewport configures no rendering surfaces.
 @property(readonly, retain) NSTextViewportLayoutController *textViewportLayoutController;
 
+- (nullable NSTextLayoutFragment *) textLayoutFragmentForPosition: (CGPoint) position;
+
 // Calls the block for each line segment of the range (frames in the text container's coordinates) until it answers NO. Segment ranges
 // are nil with NSTextLayoutManagerSegmentOptionsRangeNotRequired.
 - (void) enumerateTextSegmentsInRange: (NSTextRange *) textRange

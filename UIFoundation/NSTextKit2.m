@@ -27,6 +27,8 @@
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTextContentManager.h>
+#import <AppKit/NSTextElement.h>
+#import <AppKit/NSTextLayoutFragment.h>
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
@@ -359,6 +361,13 @@ static const char NSTextContentManagerDelegateKey;
     }
 }
 
+- (id<NSTextLocation>) enumerateTextElementsFromLocation: (id<NSTextLocation>) textLocation
+                                                 options: (NSTextContentManagerEnumerationOptions) options
+                                              usingBlock: (BOOL (^)(NSTextElement *element)) block
+{
+    return nil;
+}
+
 @end
 
 #pragma mark - NSTextContentStorage
@@ -447,6 +456,79 @@ static const char NSTextContentManagerDelegateKey;
         return 0;
     return (NSInteger) ((_NSTextOffsetLocation *) to).offset -
            (NSInteger) ((_NSTextOffsetLocation *) from).offset;
+}
+
+static NSTextParagraph *makeTextParagraph(NSTextContentManager *content,
+                                          NSTextStorage *storage,
+                                          NSRange paraRange,
+                                          NSTextRange **outRange)
+{
+    NSTextRange *document = [content documentRange];
+    if (document == nil)
+        return nil;
+    id<NSTextLocation> from = [content locationFromLocation: [document location] withOffset: paraRange.location];
+    id<NSTextLocation> to = [content locationFromLocation: [document location] withOffset: NSMaxRange(paraRange)];
+    if (from == nil || to == nil)
+        return nil;
+    NSTextRange *range = [[[NSTextRange alloc] initWithLocation: from endLocation: to] autorelease];
+    NSTextParagraph *para = [[[NSTextParagraph alloc] initWithAttributedString:
+            [storage attributedSubstringFromRange: paraRange]] autorelease];
+    para.textContentManager = content;
+    para.elementRange = range;
+    if (outRange != NULL)
+        *outRange = range;
+    return para;
+}
+
+- (id<NSTextLocation>) enumerateTextElementsFromLocation: (id<NSTextLocation>) textLocation
+                                                 options: (NSTextContentManagerEnumerationOptions) options
+                                              usingBlock: (BOOL (^)(NSTextElement *element)) block
+{
+    NSUInteger length = [_textStorage length];
+    if (length == 0 || block == nil)
+        return nil;
+
+    BOOL reverse = (options & NSTextContentManagerEnumerationOptionsReverse) != 0;
+    NSUInteger pos;
+    if (textLocation == nil)
+        pos = reverse ? length : 0;
+    else if ([(id) textLocation isKindOfClass: [_NSTextOffsetLocation class]])
+        pos = MIN(((_NSTextOffsetLocation *) textLocation).offset, length);
+    else
+        return nil;
+
+    NSString *str = [_textStorage string];
+    id<NSTextLocation> last = nil;
+    if (!reverse) {
+        while (pos < length) {
+            NSRange paraRange = [str paragraphRangeForRange: NSMakeRange(pos, 0)];
+            if (paraRange.length == 0)
+                break;
+            NSTextRange *range = nil;
+            NSTextParagraph *para = makeTextParagraph(self, _textStorage, paraRange, &range);
+            if (para == nil)
+                break;
+            last = [range location];
+            if (!block(para))
+                break;
+            pos = NSMaxRange(paraRange);
+        }
+    } else {
+        while (pos > 0) {
+            NSRange paraRange = [str paragraphRangeForRange: NSMakeRange(pos - 1, 0)];
+            if (paraRange.length == 0)
+                break;
+            NSTextRange *range = nil;
+            NSTextParagraph *para = makeTextParagraph(self, _textStorage, paraRange, &range);
+            if (para == nil)
+                break;
+            last = [range location];
+            if (!block(para))
+                break;
+            pos = paraRange.location;
+        }
+    }
+    return last;
 }
 
 @end
@@ -771,6 +853,41 @@ static const char NSTextLayoutManagerViewportControllerKey;
                                  controller, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return controller;
+}
+
+static const char NSTextLayoutFragmentElementKeepAliveKey;
+
+- (NSTextLayoutFragment *) textLayoutFragmentForPosition: (CGPoint) position {
+    NSTextContentManager *content = _textContentManager;
+    if (content == nil || _textContainer == nil)
+        return nil;
+    [self ensureLayoutForRange: nil];
+    NSTextStorage *storage = [_layoutManager textStorage];
+    NSUInteger length = [storage length];
+    if (length == 0)
+        return nil;
+    CGFloat fraction = 0;
+    NSUInteger glyphIndex = [_layoutManager glyphIndexForPoint: position
+                                               inTextContainer: _textContainer
+                                fractionOfDistanceThroughGlyph: &fraction];
+    if (glyphIndex == NSNotFound)
+        return nil;
+    NSRect lineRect = [_layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
+    if (!NSPointInRect(position, lineRect))
+        return nil;
+    NSUInteger charIndex = [_layoutManager characterIndexForGlyphAtIndex: glyphIndex];
+    if (charIndex >= length)
+        charIndex = length - 1;
+    NSRange paraRange = [[storage string] paragraphRangeForRange: NSMakeRange(charIndex, 0)];
+    NSTextRange *range = nil;
+    NSTextParagraph *para = makeTextParagraph(content, storage, paraRange, &range);
+    if (para == nil || range == nil)
+        return nil;
+    NSTextLayoutFragment *fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: para range: range] autorelease];
+    // NSTextLayoutFragment keeps _textElement weakly; retain the synthetic paragraph for the fragment's lifetime.
+    objc_setAssociatedObject(fragment, &NSTextLayoutFragmentElementKeepAliveKey,
+                             para, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return fragment;
 }
 
 // The segments are the line fragment runs of the TextKit 1 layout (a line with several runs gives several), in the container's
