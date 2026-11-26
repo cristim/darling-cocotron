@@ -21,7 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/Foundation.h>
 #import <AppKit/NSUserInterfaceItemIdentification.h>
 
-@class NSScreen, NSMenu, NSMenuItem, NSWindow, NSEvent, NSView;
+@class NSScreen, NSMenu, NSMenuItem, NSWindow, NSEvent, NSView, NSFont;
 
 @protocol NSMenuDelegate;
 
@@ -55,9 +55,15 @@ APPKIT_EXPORT NSString *const _NSWindowsMenuName;
     id<NSMenuDelegate> _delegate;
     BOOL _showsStateColumn;
     NSUserInterfaceItemIdentifier _identifier;
+    NSFont *_font;
+    BOOL _allowsContextMenuPlugIns;
+    BOOL _automaticallyInsertsWritingToolsItems;
 }
 
 @property BOOL showsStateColumn;
+@property (retain) NSFont *font;
+@property BOOL allowsContextMenuPlugIns;
+@property BOOL automaticallyInsertsWritingToolsItems;
 
 + (void) popUpContextMenu: (NSMenu *) menu
                 withEvent: (NSEvent *) event

@@ -52,6 +52,9 @@ NSString *const _NSWindowsMenuName = @"Window";
 
 @synthesize showsStateColumn = _showsStateColumn;
 @synthesize identifier = _identifier;
+@synthesize font = _font;
+@synthesize allowsContextMenuPlugIns = _allowsContextMenuPlugIns;
+@synthesize automaticallyInsertsWritingToolsItems = _automaticallyInsertsWritingToolsItems;
 
 + (BOOL) _popUpMenu: (NSMenu *) menu
     positioningItem: (NSMenuItem *) positioningItem
@@ -154,6 +157,8 @@ NSString *const _NSWindowsMenuName = @"Window";
 
 - initWithCoder: (NSCoder *) coder {
     _showsStateColumn = YES; // TODO: figure out the right coding for this
+    _allowsContextMenuPlugIns = YES;
+    _automaticallyInsertsWritingToolsItems = YES;
 
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -234,6 +239,8 @@ NSString *const _NSWindowsMenuName = @"Window";
     _itemArray = [NSMutableArray new];
     _autoenablesItems = YES;
     _showsStateColumn = YES;
+    _allowsContextMenuPlugIns = YES;
+    _automaticallyInsertsWritingToolsItems = YES;
     return self;
 }
 
@@ -248,6 +255,7 @@ NSString *const _NSWindowsMenuName = @"Window";
                                 withObject: nil];
     [_itemArray release];
     [_identifier release];
+    [_font release];
     [super dealloc];
 }
 
@@ -256,6 +264,8 @@ NSString *const _NSWindowsMenuName = @"Window";
 
     copy->_title = [_title copyWithZone: zone];
     copy->_name = [_name copyWithZone: zone];
+    copy->_identifier = [_identifier copyWithZone: zone];
+    copy->_font = [_font retain];
     copy->_itemArray = [[NSMutableArray alloc] init];
     for (NSMenuItem *item in _itemArray) {
         [copy addItem: [[item copyWithZone: zone] autorelease]];
