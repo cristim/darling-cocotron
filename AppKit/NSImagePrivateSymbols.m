@@ -493,14 +493,17 @@ static BOOL drawNamedGlyph(NSString *name, Glyph g) {
         drawChevron(g, [name substringFromIndex: 8]);
     else if ([name isEqualToString: @"checkmark"])
         drawCheckmark(g, 0.05, 0.25, 0.9);
-    else if ([name isEqualToString: @"circle"])
-        drawRing(g, NO, nil);
-    else if ([name isEqualToString: @"checkmark.circle"]) {
-        drawRing(g, NO, nil);
-        drawCheckmark(g, 0.25, 0.28, 0.50);
-    } else if ([name isEqualToString: @"checkmark.circle.fill"])
-        drawRing(g, YES, checkmarkCutout(g));
-    else
+    else if ([name isEqualToString: @"circle"]) {
+        Glyph cg = {NSInsetRect(g.box, 0.18 * NSWidth(g.box), 0.18 * NSHeight(g.box)), g.line};
+        drawRing(cg, NO, nil);
+    } else if ([name isEqualToString: @"checkmark.circle"]) {
+        Glyph cg = {NSInsetRect(g.box, 0.18 * NSWidth(g.box), 0.18 * NSHeight(g.box)), g.line};
+        drawRing(cg, NO, nil);
+        drawCheckmark(cg, 0.25, 0.28, 0.50);
+    } else if ([name isEqualToString: @"checkmark.circle.fill"]) {
+        Glyph cg = {NSInsetRect(g.box, 0.18 * NSWidth(g.box), 0.18 * NSHeight(g.box)), g.line};
+        drawRing(cg, YES, checkmarkCutout(cg));
+    } else
         return NO;
     return YES;
 }
