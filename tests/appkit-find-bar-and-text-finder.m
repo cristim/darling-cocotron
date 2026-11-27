@@ -165,6 +165,16 @@ int main(void) {
     expect(doneBtn != nil && buttonHasPixels,
            "Find bar Done button renders visible pixels in bar");
 
+    // Overlapping visible later sibling must defer opaqueAncestor past the covered view
+    NSView *overlay = [[[NSView alloc] initWithFrame: [sv bounds]] autorelease];
+    [sv addSubview: overlay];
+    NSView *oa = [tv opaqueAncestor];
+    expect(oa != nil && oa != tv && oa != [sv contentView],
+           "NSTextView opaqueAncestor walks past covered ancestors when a later sibling overlaps");
+    [overlay removeFromSuperview];
+    expect([tv opaqueAncestor] == tv,
+           "NSTextView opaqueAncestor returns tv once overlapping sibling is removed");
+
     NSMenuItem *nextItem = [[[NSMenuItem alloc] initWithTitle: @"Next" action: NULL keyEquivalent: @""] autorelease];
     [nextItem setTag: NSTextFinderActionNextMatch];
     [tv performFindPanelAction: nextItem];
