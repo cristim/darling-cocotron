@@ -136,6 +136,35 @@ int main(void) {
     expect(searchFocused,
            "ShowFindInterface seeds search field from selection and focuses it");
 
+    NSView *bar = [sv findBarView];
+    NSBitmapImageRep *rep = [bar bitmapImageRepForCachingDisplayInRect: [bar bounds]];
+    [bar cacheDisplayInRect: [bar bounds] toBitmapImageRep: rep];
+    NSButton *doneBtn = nil;
+    for (NSView *sub in [bar subviews]) {
+        if ([sub isKindOfClass: [NSButton class]] && [[(NSButton *)sub title] isEqualToString: @"Done"]) {
+            doneBtn = (NSButton *)sub;
+            break;
+        }
+    }
+    BOOL buttonHasPixels = NO;
+    unsigned char *px = [rep bitmapData];
+    NSInteger bpr = [rep bytesPerRow];
+    if (doneBtn != nil && px != NULL && bpr > 0) {
+        NSRect bf = [doneBtn frame];
+        NSInteger bgY = 16;
+        unsigned char *bg = px + bgY * bpr + 2 * 4;
+        NSInteger rowY = (NSInteger)[bar bounds].size.height - (NSInteger)NSMidY(bf);
+        for (NSInteger colX = (NSInteger)NSMinX(bf); colX < (NSInteger)NSMaxX(bf); colX += 2) {
+            unsigned char *p = px + rowY * bpr + colX * 4;
+            if (p[0] != bg[0] || p[1] != bg[1] || p[2] != bg[2]) {
+                buttonHasPixels = YES;
+                break;
+            }
+        }
+    }
+    expect(doneBtn != nil && buttonHasPixels,
+           "Find bar Done button renders visible pixels in bar");
+
     NSMenuItem *nextItem = [[[NSMenuItem alloc] initWithTitle: @"Next" action: NULL keyEquivalent: @""] autorelease];
     [nextItem setTag: NSTextFinderActionNextMatch];
     [tv performFindPanelAction: nextItem];
