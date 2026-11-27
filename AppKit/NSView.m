@@ -2849,23 +2849,32 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
                 [[NSColor yellowColor] set];
                 NSRectFill(rect);
             } else {
-                if (_layer != nil && [self wantsUpdateLayer]) {
-                    [self updateLayer];
-                    // A custom backing layer may implement -display (e.g. a Metal
-                    // blit layer). View invalidation must also invalidate that layer.
-                    [_layer setNeedsDisplay];
-                }
-                if (_layer != nil && ![_layer isHidden]) {
-                    CGColorRef bg = [_layer backgroundColor];
-                    if (bg != NULL && CGColorGetAlpha(bg) > 0) {
-                        CGContextSaveGState(graphicsPort);
-                        CGContextSetFillColorWithColor(graphicsPort, bg);
-                        CGContextFillRect(graphicsPort, rect);
-                        CGContextRestoreGState(graphicsPort);
+                void (^drawBlock)(void) = ^{
+                    if (_layer != nil && [self wantsUpdateLayer]) {
+                        [self updateLayer];
+                        // A custom backing layer may implement -display (e.g. a Metal
+                        // blit layer). View invalidation must also invalidate that layer.
+                        [_layer setNeedsDisplay];
                     }
-                }
-                if (_layer == nil || ![self wantsUpdateLayer])
-                    [self drawRect: rect];
+                    if (_layer != nil && ![_layer isHidden]) {
+                        CGColorRef bg = [_layer backgroundColor];
+                        if (bg != NULL && CGColorGetAlpha(bg) > 0) {
+                            CGContextSaveGState(graphicsPort);
+                            CGContextSetFillColorWithColor(graphicsPort, bg);
+                            CGContextFillRect(graphicsPort, rect);
+                            CGContextRestoreGState(graphicsPort);
+                        }
+                    }
+                    if (_layer == nil || ![self wantsUpdateLayer])
+                        [self drawRect: rect];
+                };
+                NSAppearance *appearance = [self effectiveAppearance];
+                if (appearance == nil)
+                    appearance = [NSAppearance currentDrawingAppearance];
+                if (appearance != nil)
+                    [appearance performAsCurrentDrawingAppearance: drawBlock];
+                else
+                    drawBlock();
                 if (_layer != nil && ![_layer isHidden]) {
                     for (CALayer *sublayer in [_layer sublayers]) {
                         if ([sublayer isHidden])
@@ -3872,6 +3881,8 @@ static NSMutableArray *installedViewConstraints(NSView *view, BOOL create) {
         return _appearance;
     if (_superview != nil)
         return [_superview effectiveAppearance];
+    if (_window != nil)
+        return [_window effectiveAppearance];
     return [NSAppearance currentAppearance];
 }
 
