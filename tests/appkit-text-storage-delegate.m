@@ -47,7 +47,9 @@ int main(void) {
     [storage replaceCharactersInRange:NSMakeRange(0, 0) withString:@"ab"];
     [storage replaceCharactersInRange:NSMakeRange(2, 0) withString:@"cd"];
     expect([recorder->log count] == 0, "a grouped edit calls nothing before endEditing");
+    expect([(id)storage _isEditing] == YES, "_isEditing is YES during beginEditing");
     [storage endEditing];
+    expect([(id)storage _isEditing] == NO, "_isEditing is NO after endEditing");
     expect([recorder->log isEqualToArray:[NSArray arrayWithObjects:@"will", @"did", nil]], "and one will and did pair at endEditing");
     expect(recorder->range.location == 0 && recorder->range.length == 4 && recorder->delta == 4, "covering the whole grouped edit");
     [storage setDelegate:nil];
