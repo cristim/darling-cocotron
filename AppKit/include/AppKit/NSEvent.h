@@ -382,10 +382,13 @@ enum { NSApplicationActivated = 0, NSApplicationDeactivated = 1 };
 @property(readonly) NSInteger buttonNumber;
 - (NSInteger) buttonNumber;
 
-+ (id) addLocalMonitorForEventsMatchingMask: (NSEventMask) mask
-                                    handler: (NSEvent *_Nullable (^)(
-                                                     NSEvent *_Nonnull event))
-                                                     block;
++ (id _Nullable) addLocalMonitorForEventsMatchingMask: (NSEventMask) mask
+                                              handler: (NSEvent *_Nullable (^)(
+                                                               NSEvent *_Nonnull event))
+                                                               block;
++ (id _Nullable) addGlobalMonitorForEventsMatchingMask: (NSEventMask) mask
+                                               handler: (void (^)(NSEvent *_Nonnull event))
+                                                                block;
 + (void) removeMonitor: (id) eventMonitor;
 
 @end
