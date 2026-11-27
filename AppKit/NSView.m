@@ -1374,12 +1374,21 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
     _postsNotificationOnBoundsChange = flag;
 }
 
+static const char NSViewViewControllerKey;
+
 - (void) _setWindow: (NSWindow *) window {
     if (_window != window) {
+        NSWindow *oldWindow = _window;
+        id viewController = objc_getAssociatedObject(self, &NSViewViewControllerKey);
         BOOL windowRecalulatesKeyViewLoop =
                 [window autorecalculatesKeyViewLoop];
         if (windowRecalulatesKeyViewLoop)
             [self setNextKeyView: nil];
+
+        if (oldWindow == nil && window != nil && [viewController respondsToSelector: @selector(viewWillAppear)])
+            [viewController viewWillAppear];
+        else if (oldWindow != nil && window == nil && [viewController respondsToSelector: @selector(viewWillDisappear)])
+            [viewController viewWillDisappear];
 
         [self viewWillMoveToWindow: window];
 
@@ -1403,6 +1412,12 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
             [_window recalculateKeyViewLoop];
 
         [self viewDidMoveToWindow];
+
+        viewController = objc_getAssociatedObject(self, &NSViewViewControllerKey);
+        if (oldWindow == nil && window != nil && [viewController respondsToSelector: @selector(viewDidAppear)])
+            [viewController viewDidAppear];
+        else if (oldWindow != nil && window == nil && [viewController respondsToSelector: @selector(viewDidDisappear)])
+            [viewController viewDidDisappear];
     }
 }
 
@@ -1427,8 +1442,6 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
 
 // A view controller sits in the responder chain between its view and the view's superview (documented since OS X 10.10), so an
 // action an app defines on a view controller reaches it from the controller's views. The controller is not retained here.
-static const char NSViewViewControllerKey;
-
 - (void) _darlingUpdateNextResponder {
     NSResponder *controller = objc_getAssociatedObject(self, &NSViewViewControllerKey);
     if (controller == nil) {

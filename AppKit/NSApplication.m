@@ -1038,6 +1038,9 @@ static void _hookXcodeDevTools(void)
     return NO;
 }
 
+- (void) markAppLaunchComplete {
+}
+
 - (void) finishLaunching {
     _hookXcodeDevTools();
     NSAutoreleasePool *pool = [NSAutoreleasePool new];

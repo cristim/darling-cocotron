@@ -46,6 +46,7 @@ typedef NS_ENUM(NSInteger, NSPopoverBehavior) {
     NSRect _positioningRect;
     NSPanel *_panel;
     NSAppearance *_appearance;
+    id _localEventMonitor;
 }
 
 @property NSPopoverBehavior behavior;

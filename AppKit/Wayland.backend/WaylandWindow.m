@@ -379,7 +379,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         sendRequest(region, WP_REGION_DESTROY, WL_MARSHAL_FLAG_DESTROY);
         return;
     }
-    if (![self isMenuWindow])
+    if (![self isMenuWindow] && _sheetParent == nil)
         return;
     _popupGrabSerial = [_display popupGrabSerialForParent: _popupParent];
     if (_popupGrabSerial != 0 && [_display seat] != NULL) {

@@ -229,6 +229,13 @@ int main(void)
         expectRect(decodedUpper, NSMakeRect(50, 170, 20, 30), @"changed decoded: upper arranged");
         expectRect(decodedLower, NSMakeRect(55, 152, 10, 10), @"changed decoded: lower arranged");
 
+        // Editable NSTextField returns NSViewNoIntrinsicMetric for width.
+        NSTextField *editableField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 100, 22)];
+        [editableField setEditable:YES];
+        expect([editableField intrinsicContentSize].width == NSViewNoIntrinsicMetric,
+               @"editable NSTextField width is NSViewNoIntrinsicMetric");
+        [editableField release];
+
         NSLog(@"PASS: NSStackView layout");
     }
     return 0;

@@ -71,11 +71,29 @@ static const CGFloat DefaultSpacing = 8;
     return self;
 }
 
-// Stack view settings are not decoded, so the decoded subviews become leading
-// arranged views and keep their archived frames until the stack view changes.
+// Decode IB stack settings when present; archives without stack settings keep
+// their archived frames until the stack view changes.
 - (instancetype) initWithCoder: (NSCoder *) coder {
     if ((self = [super initWithCoder: coder]) != nil) {
         [self _setUpStackView];
+        BOOL hasOrientation = [coder containsValueForKey: @"NSStackViewOrientation"];
+        BOOL hasAlignment = [coder containsValueForKey: @"NSStackViewAlignment"];
+        BOOL hasDistribution = [coder containsValueForKey: @"NSStackViewDistribution"];
+        BOOL hasSpacing = [coder containsValueForKey: @"NSStackViewSpacing"];
+        BOOL hasDetaches = [coder containsValueForKey: @"NSStackViewDetachesHiddenViews"];
+        BOOL hasStackProps = hasOrientation || hasAlignment || hasDistribution || hasSpacing || hasDetaches;
+        if (hasOrientation)
+            _orientation = [coder decodeIntegerForKey: @"NSStackViewOrientation"];
+        if (hasAlignment)
+            _alignment = [coder decodeIntegerForKey: @"NSStackViewAlignment"];
+        if (hasDistribution)
+            _distribution = [coder decodeIntegerForKey: @"NSStackViewDistribution"];
+        if (hasSpacing)
+            _spacing = [coder decodeDoubleForKey: @"NSStackViewSpacing"];
+        if (hasDetaches)
+            _detachesHiddenViews = [coder decodeBoolForKey: @"NSStackViewDetachesHiddenViews"];
+        else if (hasStackProps)
+            _detachesHiddenViews = YES;
         _changingViews = YES;
         for (NSView *view in [[[self subviews] copy] autorelease]) {
             NSStackViewEntry *entry = [self _newEntryForView: view
@@ -87,7 +105,9 @@ static const CGFloat DefaultSpacing = 8;
                 [view removeFromSuperview];
         }
         _changingViews = NO;
-        _keepsDecodedFrames = YES;
+        _keepsDecodedFrames = !hasStackProps;
+        if (hasStackProps)
+            [self _arrangeViews];
     }
     return self;
 }
@@ -476,8 +496,13 @@ typedef struct {
     NSSize frame = [entry->view frame].size;
     CGFloat width, height;
 
-    if (!NSEqualSizes(frame, entry->assignedSize))
-        entry->naturalSize = entry->assignedSize = frame;
+    if (!NSEqualSizes(frame, entry->assignedSize)) {
+        if (frame.width > 0)
+            entry->naturalSize.width = frame.width;
+        if (frame.height > 0)
+            entry->naturalSize.height = frame.height;
+        entry->assignedSize = frame;
+    }
     width = intrinsic.width != NSViewNoIntrinsicMetric ? intrinsic.width : entry->naturalSize.width;
     height = intrinsic.height != NSViewNoIntrinsicMetric ? intrinsic.height : entry->naturalSize.height;
 
@@ -702,6 +727,21 @@ typedef struct {
         } else {
             frame = NSMakeRect(NSMinX(bounds) + _edgeInsets.left + offsets[i],
                                crossStart + crossOffset, lengths[i], cross);
+        }
+        if (![self translatesAutoresizingMaskIntoConstraints] &&
+            ![entry->view translatesAutoresizingMaskIntoConstraints]) {
+            NSRect current = [entry->view frame];
+            if (!NSEqualSizes(current.size, entry->assignedSize)) {
+                if (vertical) {
+                    if (current.size.width > 0) {
+                        frame.origin.x = current.origin.x;
+                        frame.size.width = current.size.width;
+                    }
+                } else if (current.size.height > 0) {
+                    frame.origin.y = current.origin.y;
+                    frame.size.height = current.size.height;
+                }
+            }
         }
         [entry->view setFrame: frame];
         entry->assignedSize = [entry->view frame].size;

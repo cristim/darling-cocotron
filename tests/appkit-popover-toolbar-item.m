@@ -254,6 +254,37 @@ int main(void) {
         [topWin close];
     }
 
+    // Transient popover closes on outside mouseDown and Escape keyDown
+    [popover setBehavior:NSPopoverBehaviorTransient];
+    [popover showRelativeToToolbarItem:installed];
+    expect([popover isShown], "transient popover shown before outside click");
+    NSEvent *outsideClick = [NSEvent mouseEventWithType:NSLeftMouseDown
+                                               location:NSMakePoint(10, 10)
+                                          modifierFlags:0
+                                              timestamp:0
+                                           windowNumber:[win windowNumber]
+                                                context:nil
+                                            eventNumber:0
+                                             clickCount:1
+                                               pressure:1.0];
+    [NSApp sendEvent:outsideClick];
+    expect(![popover isShown], "transient popover closes on outside mouseDown");
+
+    [popover showRelativeToToolbarItem:installed];
+    expect([popover isShown], "transient popover shown before Escape");
+    NSEvent *escapeKey = [NSEvent keyEventWithType:NSKeyDown
+                                          location:NSZeroPoint
+                                     modifierFlags:0
+                                         timestamp:0
+                                      windowNumber:[[content window] windowNumber]
+                                           context:nil
+                                        characters:@"\x1b"
+                               charactersIgnoringModifiers:@"\x1b"
+                                         isARepeat:NO
+                                           keyCode:53];
+    [NSApp sendEvent:escapeKey];
+    expect(![popover isShown], "transient popover closes on Escape");
+
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);
     _exit(failures ? 1 : 0);

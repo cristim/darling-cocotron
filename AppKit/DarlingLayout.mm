@@ -1,6 +1,7 @@
 #import "DarlingLayout.h"
 #import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSLayoutGuide.h>
+#import <AppKit/NSStackView.h>
 #import <Foundation/NSException.h>
 #include "third_party/kiwi/kiwi.h"
 #include <map>
@@ -156,6 +157,20 @@ public:
             if (view == root) {
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
                 add(g.width == frame.size.width); add(g.height == frame.size.height);
+            } else if ([[view superview] isKindOfClass: NSClassFromString(@"NSStackView")]) {
+                // NSStackView arranges its subviews along its stacking axis; pin that axis strongly
+                // so unconstrained stack items don't collapse, while keeping the perpendicular axis
+                // weak so nib trailing/alignment constraints can still stretch or align items.
+                NSStackView *stack = (NSStackView *) [view superview];
+                BOOL vertical = ([stack orientation] == NSUserInterfaceLayoutOrientationVertical);
+                // Keep stacking-axis pinning below NSLayoutPriorityDefaultLow (250) so non-required
+                // constraints (hugging, compression resistance, explicit nib constraints) still win.
+                auto stackPriority = kiwi::strength::create(0.0, 0.0, 100.0);
+                auto crossPriority = kiwi::strength::weak;
+                add((g.x == frame.origin.x) | (vertical ? crossPriority : stackPriority));
+                add((g.width == frame.size.width) | (vertical ? crossPriority : stackPriority));
+                add((g.y == frame.origin.y) | (vertical ? stackPriority : crossPriority));
+                add((g.height == frame.size.height) | (vertical ? stackPriority : crossPriority));
             } else if ([[view superview] isKindOfClass: NSClassFromString(@"NSSplitView")]) {
                 // A split view (or its controller) arranges its panes itself, so a pane keeps the frame it was given
                 // even when its subviews are laid out with constraints; left free it collapses to a zero size.
