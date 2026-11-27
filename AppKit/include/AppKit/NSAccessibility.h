@@ -55,4 +55,5 @@ APPKIT_EXPORT NSArray *NSAccessibilityUnignoredChildrenForOnlyChild(id originalC
 @property(copy) id accessibilityValue;
 @property(copy) NSString *accessibilityTitle;
 @property(copy) NSString *accessibilityIdentifier;
+@property(copy) NSArray *accessibilitySharedFocusElements;
 @end
