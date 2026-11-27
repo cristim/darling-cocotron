@@ -96,6 +96,11 @@ int main(void) {
     if (![[fresh searchField] isKindOfClass:[NSSearchField class]] || [fresh view] != [fresh searchField] ||
         ![fresh resignsFirstResponderWithCancel] || [fresh preferredWidthForSearchField] != 180)
         return 8;
+    NSSearchField *tiny = [[[NSSearchField alloc] initWithFrame:NSMakeRect(0, 0, 1, 1)] autorelease];
+    [fresh setSearchField:tiny];
+    if ([tiny frame].size.width != 180 || [tiny frame].size.height < 20 ||
+        [fresh minSize].width != 180 || [fresh maxSize].width != 180)
+        return 11;
     [fresh release];
 
     @try {

@@ -70,6 +70,14 @@
     [searchField retain];
     [_searchField release];
     _searchField = searchField;
+    if (_searchField != nil) {
+        NSRect frame = [_searchField frame];
+        if (frame.size.width <= 1)
+            frame.size.width = _preferredWidthForSearchField > 0 ? _preferredWidthForSearchField : 180;
+        if (frame.size.height <= 1)
+            frame.size.height = 26;
+        [_searchField setFrame: frame];
+    }
     [self setView: _searchField];
     [[_searchField cell] _setResignsFirstResponderWithCancel: _resignsFirstResponderWithCancel];
 }
