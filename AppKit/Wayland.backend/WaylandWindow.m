@@ -93,13 +93,27 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     return self;
 }
 
+- (void) destroySurface {
+    if (_fractionalScale) {
+        sendRequest(_fractionalScale, WP_FRACTIONAL_DESTROY, WL_MARSHAL_FLAG_DESTROY);
+        _fractionalScale = NULL;
+    }
+    if (_viewport) {
+        sendRequest(_viewport, WP_VIEWPORT_DESTROY, WL_MARSHAL_FLAG_DESTROY);
+        _viewport = NULL;
+    }
+    if (_surface) {
+        sendRequest(_surface, WP_SURFACE_DESTROY, WL_MARSHAL_FLAG_DESTROY);
+        _surface = NULL;
+    }
+    _surfaceRole = 0;
+}
+
 - (void) dealloc {
     [self invalidate];
-    if (_fractionalScale) sendRequest(_fractionalScale, WP_FRACTIONAL_DESTROY, WL_MARSHAL_FLAG_DESTROY);
-    if (_viewport) sendRequest(_viewport, WP_VIEWPORT_DESTROY, WL_MARSHAL_FLAG_DESTROY);
-    if (_surface)
-        sendRequest(_surface, WP_SURFACE_DESTROY, WL_MARSHAL_FLAG_DESTROY);
+    [self destroySurface];
     [_subwindows release];
+    [_sheetParent release];
     [_display release];
     [_deviceDictionary release];
     [_surfaceOutputs release];
@@ -239,15 +253,6 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 
     union wl_argument args[4];
 
-    [self ensureSurface];
-
-    args[0].o = NULL;
-    args[1].o = (struct wl_object *) _surface;
-    _xdgSurface = WaylandCreateObject(_display->_wmBase,
-                                      WP_WM_BASE_GET_XDG_SURFACE,
-                                      &xdg_surface_interface, args,
-                                      WaylandObjectXdgSurface, self);
-
     BOOL menu = [self isMenuOrPopover];
     WaylandWindow *parent = nil;
     if (tooltip) {
@@ -260,8 +265,25 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
             parent = [_display popupParentForWindow: self];
     } else if (menu) {
         parent = [_display popupParentForWindow: self];
+    } else if (_sheetParent != nil && _sheetParent->_configured) {
+        parent = _sheetParent;
     }
-    if (parent != nil && parent->_configured) {
+    int targetRole = (parent != nil && parent->_configured) ? 2 : 1;
+    // A wl_surface's xdg role (toplevel vs popup) is permanent for its lifetime.
+    if (_surface != NULL && _surfaceRole != 0 && _surfaceRole != targetRole)
+        [self destroySurface];
+
+    [self ensureSurface];
+
+    args[0].o = NULL;
+    args[1].o = (struct wl_object *) _surface;
+    _xdgSurface = WaylandCreateObject(_display->_wmBase,
+                                      WP_WM_BASE_GET_XDG_SURFACE,
+                                      &xdg_surface_interface, args,
+                                      WaylandObjectXdgSurface, self);
+    _surfaceRole = targetRole;
+
+    if (targetRole == 2) {
         _popupParent = [parent retain];
         [self createPopupRole];
     } else {
@@ -443,12 +465,22 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 - (void) sheetOrderFrontFromFrame: (NSRect) frame
                       aboveWindow: (CGWindow *) aboveWindow
 {
+    WaylandWindow *newParent = ([aboveWindow isKindOfClass: [WaylandWindow class]] &&
+                                ((WaylandWindow *)aboveWindow)->_configured && aboveWindow != self)
+            ? [(WaylandWindow *)aboveWindow retain]
+            : nil;
+    [_sheetParent release];
+    _sheetParent = newParent;
+    if (_mapped && _sheetParent != nil && _toplevel != NULL)
+        [self unmap];
     [self setFrame: frame];
     [self ensureMapped];
 }
 
 - (void) sheetOrderOutToFrame: (NSRect) frame {
     [self unmap];
+    [_sheetParent release];
+    _sheetParent = nil;
 }
 
 // Clients can't restack or focus toplevels; the compositor decides.
@@ -1055,6 +1087,8 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
                         [panelDelegate performSelector: @selector(_popoverDismissFromHost)];
                     else
                         [self->_delegate close];
+                } else if (self->_sheetParent != nil) {
+                    // Sheet popup: leave sheet open until the app ends it.
                 } else
                     [self->_display cancelPopupMenus];
             }];

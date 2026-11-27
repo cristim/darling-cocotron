@@ -198,6 +198,10 @@ public:
         for (NSLayoutConstraint *constraint in constraints) {
             // The constraints come from the views' installed lists, which -nsli_removeConstraint: empties on
             // deactivation, so each one takes part whatever -isActive answers.
+            id first = [constraint firstItem], second = [constraint secondItem];
+            if (![constraint isActive] &&
+                (geometry.find(first) == geometry.end() || (second && geometry.find(second) == geometry.end())))
+                continue;
             double priority = [constraint priority];
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];

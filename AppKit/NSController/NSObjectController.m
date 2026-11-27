@@ -104,7 +104,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         if (_objectClassName == nil)
             _objectClassName = @"NSMutableDictionary";
 
-        _editable = [coder decodeBoolForKey: @"NSEditable"];
+        if ([coder containsValueForKey: @"NSEditable"])
+            _editable = [coder decodeBoolForKey: @"NSEditable"];
+        else
+            _editable = YES;
         _automaticallyPreparesContent =
                 [coder decodeBoolForKey: @"NSAutomaticallyPreparesContent"];
         // The entity name set in Interface Builder; key name as in GNUstep's NSObjectController (libs-gui, LGPL-2.1+).

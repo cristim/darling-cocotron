@@ -55,10 +55,12 @@ struct WaylandBuffer {
     BOOL _hasShadow;
 
     struct wl_proxy *_surface;
+    int _surfaceRole; // 0 = none, 1 = toplevel, 2 = popup
     struct wl_proxy *_xdgSurface;
     struct wl_proxy *_toplevel;
     struct wl_proxy *_popup;
     WaylandWindow *_popupParent;
+    WaylandWindow *_sheetParent;
     uint32_t _popupGrabSerial;
     uint32_t _repositionToken;
     int32_t _pendingPopupX, _pendingPopupY;
