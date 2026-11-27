@@ -27,7 +27,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSScrollView.h>
 #import <AppKit/NSScroller.h>
 #import <AppKit/NSTableCornerView.h>
+#import <AppKit/NSTextFinder.h>
 #import <AppKit/NSWindow.h>
+
+@interface NSScrollView (NSTextFinderBarContainerInternal)
+- (NSRect) _findBarFrame;
+@end
 #import <Foundation/NSKeyedArchiver.h>
 
 NSString *const NSScrollViewDidEndLiveScrollNotification =
@@ -387,6 +392,20 @@ static Class _rulerViewClass = nil;
     return nil;
 }
 
+- (CGFloat) _topFindBarHeight {
+    CGFloat barHeight = [self _findBarFrame].size.height;
+    if (barHeight <= 0.0)
+        return 0.0;
+    return [self findBarPosition] == NSScrollViewFindBarPositionBelowContent ? 0.0 : barHeight;
+}
+
+- (CGFloat) _bottomFindBarHeight {
+    CGFloat barHeight = [self _findBarFrame].size.height;
+    if (barHeight <= 0.0)
+        return 0.0;
+    return [self findBarPosition] == NSScrollViewFindBarPositionBelowContent ? barHeight : 0.0;
+}
+
 - (NSRect) headerClipViewFrame {
     NSView *headerView = [self _headerView];
 
@@ -394,6 +413,7 @@ static Class _rulerViewClass = nil;
         return NSZeroRect;
 
     NSRect result = [self insetBounds];
+    result.origin.y += [self _topFindBarHeight];
     result.size.height = [headerView bounds].size.height;
     result.size.width -= [NSScroller scrollerWidth];
 
@@ -410,7 +430,7 @@ static Class _rulerViewClass = nil;
     NSRect frame;
     frame.origin.x =
             bounds.origin.x + bounds.size.width - [NSScroller scrollerWidth];
-    frame.origin.y = bounds.origin.y;
+    frame.origin.y = bounds.origin.y + [self _topFindBarHeight];
     frame.size.width = [NSScroller scrollerWidth];
     frame.size.height = [headerView bounds].size.height;
 
@@ -420,6 +440,8 @@ static Class _rulerViewClass = nil;
 - (NSRect) horizontalRulerFrame {
     NSRect result = [self insetBounds];
 
+    if ([self findBarPosition] == NSScrollViewFindBarPositionAboveHorizontalRuler)
+        result.origin.y += [self _topFindBarHeight];
     result.size.height = [_horizontalRuler requiredThickness];
 
     // The horizontal ruler spans the entire width of the scrollview
@@ -429,12 +451,16 @@ static Class _rulerViewClass = nil;
 
 - (NSRect) verticalRulerFrame {
     NSRect result = [self insetBounds];
+    CGFloat topBar = [self _topFindBarHeight];
+    CGFloat bottomBar = [self _bottomFindBarHeight];
 
+    result.origin.y += topBar;
+    result.size.height = MAX(0.0, result.size.height - topBar - bottomBar);
     result.size.width = [_verticalRuler requiredThickness];
     if ([self rulersVisible] && [self hasHorizontalRuler]) {
         // The vertical ruler is positioned below the horizontal ruler
         result.origin.y += [_horizontalRuler requiredThickness];
-        result.size.height -= [_horizontalRuler requiredThickness];
+        result.size.height = MAX(0.0, result.size.height - [_horizontalRuler requiredThickness]);
     }
 
     return result;
@@ -443,9 +469,11 @@ static Class _rulerViewClass = nil;
 - (NSRect) clipViewFrame {
     NSRect bounds = [self insetBounds];
     NSRect result;
+    CGFloat topBar = [self _topFindBarHeight];
+    CGFloat bottomBar = [self _bottomFindBarHeight];
 
     result.origin.x = bounds.origin.x;
-    result.origin.y = bounds.origin.y;
+    result.origin.y = bounds.origin.y + topBar;
 
     result.size.width = bounds.size.width;
     if ([self hasVerticalScroller] && ![_verticalScroller isHidden])
@@ -455,18 +483,18 @@ static Class _rulerViewClass = nil;
         result.size.width -= [self verticalRulerFrame].size.width;
     }
 
-    result.size.height = bounds.size.height;
+    result.size.height = MAX(0.0, bounds.size.height - topBar - bottomBar);
     if ([self hasHorizontalScroller] && ![_horizontalScroller isHidden]) {
-        result.size.height -= [NSScroller scrollerWidth];
+        result.size.height = MAX(0.0, result.size.height - [NSScroller scrollerWidth]);
     }
     if ([self rulersVisible] && [self hasHorizontalRuler]) {
         result.origin.y += [self horizontalRulerFrame].size.height;
-        result.size.height -= [self horizontalRulerFrame].size.height;
+        result.size.height = MAX(0.0, result.size.height - [self horizontalRulerFrame].size.height);
     }
 
     if ([self _headerView] != nil) {
         result.origin.y += [self headerClipViewFrame].size.height;
-        result.size.height -= [self headerClipViewFrame].size.height;
+        result.size.height = MAX(0.0, result.size.height - [self headerClipViewFrame].size.height);
     }
 
     return result;
@@ -475,22 +503,24 @@ static Class _rulerViewClass = nil;
 - (NSRect) verticalScrollerFrame {
     NSRect bounds = [self insetBounds];
     NSRect result;
+    CGFloat topBar = [self _topFindBarHeight];
+    CGFloat bottomBar = [self _bottomFindBarHeight];
 
     result.origin.x =
             bounds.origin.x + bounds.size.width - [NSScroller scrollerWidth];
-    result.origin.y = bounds.origin.y;
+    result.origin.y = bounds.origin.y + topBar;
     result.size.width = [NSScroller scrollerWidth];
-    result.size.height = bounds.size.height;
+    result.size.height = MAX(0.0, bounds.size.height - topBar - bottomBar);
     if ([self hasHorizontalScroller] && ![_horizontalScroller isHidden])
-        result.size.height -= [NSScroller scrollerWidth];
+        result.size.height = MAX(0.0, result.size.height - [NSScroller scrollerWidth]);
 
     if ([self _headerView] != nil) {
         result.origin.y += [self headerClipViewFrame].size.height;
-        result.size.height -= [self headerClipViewFrame].size.height;
+        result.size.height = MAX(0.0, result.size.height - [self headerClipViewFrame].size.height);
     }
     if ([self rulersVisible] && [self hasHorizontalRuler]) {
         result.origin.y += [_horizontalRuler requiredThickness];
-        result.size.height -= [_horizontalRuler requiredThickness];
+        result.size.height = MAX(0.0, result.size.height - [_horizontalRuler requiredThickness]);
     }
 
     return result;
@@ -502,7 +532,7 @@ static Class _rulerViewClass = nil;
 
     result.origin.x = bounds.origin.x;
     result.origin.y =
-            (bounds.origin.y + bounds.size.height) - [NSScroller scrollerWidth];
+            (bounds.origin.y + bounds.size.height) - [NSScroller scrollerWidth] - [self _bottomFindBarHeight];
     result.size.width = bounds.size.width;
     if ([self hasVerticalScroller] && ![_verticalScroller isHidden])
         result.size.width -= [NSScroller scrollerWidth];
@@ -1067,6 +1097,15 @@ static Class _rulerViewClass = nil;
 
     frame = [self verticalRulerFrame];
     [_verticalRuler setFrame: frame];
+
+    if ([self isFindBarVisible]) {
+        NSView *findBar = [self findBarView];
+        if (findBar != nil) {
+            if ([findBar superview] != self)
+                [self addSubview: findBar];
+            [findBar setFrame: [self _findBarFrame]];
+        }
+    }
 
     frame = [_clipView bounds];
     if (![self hasVerticalScroller])

@@ -38,9 +38,7 @@ typedef NS_ENUM(NSInteger, NSScrollViewFindBarPosition) {
 
 @end
 
-// A text finder keeps the settings an application gives it and its find bar container. It does not search yet:
-// validateAction: answers NO for every action and performAction: does nothing. The client and the find bar container are not
-// retained, so they must outlive the finder.
+// The client and the find bar container are not retained, so they must outlive the finder.
 @interface NSTextFinder : NSObject {
     id<NSTextFinderClient> _client;
     id<NSTextFinderBarContainer> _findBarContainer;
@@ -54,7 +52,7 @@ typedef NS_ENUM(NSInteger, NSScrollViewFindBarPosition) {
 @property(getter=isIncrementalSearchingEnabled) BOOL incrementalSearchingEnabled;
 @property BOOL incrementalSearchingShouldDimContentView;
 @property BOOL findIndicatorNeedsUpdate;
-@property(readonly, copy) NSArray *incrementalMatchRanges;   // empty: nothing searches yet
+@property(readonly, copy) NSArray *incrementalMatchRanges;
 
 - (BOOL)validateAction:(NSTextFinderAction)op;
 - (void)performAction:(NSTextFinderAction)op;
@@ -64,7 +62,6 @@ typedef NS_ENUM(NSInteger, NSScrollViewFindBarPosition) {
 
 @end
 
-// The find bar container side of NSScrollView; the bar view and its visibility are kept, nothing lays the bar out yet.
 @interface NSScrollView (NSTextFinderBarContainer) <NSTextFinderBarContainer>
 
 @property NSScrollViewFindBarPosition findBarPosition;
