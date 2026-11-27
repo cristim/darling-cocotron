@@ -1450,12 +1450,23 @@ static NSUInteger modifierDeviceMask(int code) {
     _hasModifierKeycode = NO;
 }
 
+- (WaylandWindow *) _keyboardTargetWindow {
+    WaylandWindow *window = _keyboardWindow;
+    NSWindow *keyNSWindow = [NSApp keyWindow];
+    id keyPlatform = [keyNSWindow platformWindow];
+    if ([keyPlatform isKindOfClass: [WaylandWindow class]] &&
+        (window == nil || [[window delegate] attachedSheet] == keyNSWindow))
+        window = keyPlatform;
+    return window;
+}
+
 - (void) postModifierKeycode: (unsigned short) code {
-    NSWindow *delegate = [_keyboardWindow delegate];
+    WaylandWindow *window = [self _keyboardTargetWindow];
+    NSWindow *delegate = [window delegate];
     if (delegate == nil)
         return;
     NSEvent *event = [NSEvent keyEventWithType: NSFlagsChanged
-            location: [_keyboardWindow mouseLocationOutsideOfEventStream]
+            location: [window mouseLocationOutsideOfEventStream]
             modifierFlags: [self currentModifierFlags] timestamp: 0.0
             windowNumber: [delegate windowNumber] context: nil
             characters: @"" charactersIgnoringModifiers: @""
@@ -1684,12 +1695,7 @@ static NSUInteger modifierDeviceMask(int code) {
                         pressed: (BOOL) pressed
                          repeat: (BOOL) repeat
 {
-    WaylandWindow *window = _keyboardWindow;
-    if (window == nil) {
-        id platformWindow = [[NSApp keyWindow] platformWindow];
-        if ([platformWindow isKindOfClass: [WaylandWindow class]])
-            window = platformWindow;
-    }
+    WaylandWindow *window = [self _keyboardTargetWindow];
     NSWindow *delegate = [window delegate];
     if (delegate == nil)
         return;

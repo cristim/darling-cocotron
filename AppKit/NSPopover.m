@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AppKit/NSEvent.h>
 #import <AppKit/NSPanel.h>
 #import <AppKit/NSPopover.h>
 #import <AppKit/NSScreen.h>
@@ -63,7 +64,20 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
     return self;
 }
 
+- (NSPanel *) _panel {
+    return _panel;
+}
+
+- (void) _stopTransientMonitor {
+    if (_localEventMonitor != nil) {
+        [NSEvent removeMonitor: _localEventMonitor];
+        [_localEventMonitor release];
+        _localEventMonitor = nil;
+    }
+}
+
 - (void) dealloc {
+    [self _stopTransientMonitor];
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_panel orderOut: nil];
     [_panel release];
@@ -204,6 +218,30 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 
     [self _notify: NSPopoverWillShowNotification delegateSelector: @selector(popoverWillShow:)];
     [_panel orderFront: nil];
+    [self _stopTransientMonitor];
+    if (_behavior == NSPopoverBehaviorTransient || _behavior == NSPopoverBehaviorSemitransient) {
+        __block NSPopover *weakSelf = self;
+        _localEventMonitor = [[NSEvent addLocalMonitorForEventsMatchingMask:
+                (NSLeftMouseDownMask | NSRightMouseDownMask | NSKeyDownMask)
+                handler: ^NSEvent *(NSEvent *event) {
+            if (![weakSelf isShown])
+                return event;
+            NSPopoverBehavior behavior = [weakSelf behavior];
+            if (behavior == NSPopoverBehaviorApplicationDefined)
+                return event;
+            if ([event type] == NSKeyDown && [event keyCode] == 53) {
+                [weakSelf performClose: nil];
+                return nil;
+            }
+            NSPanel *panel = [weakSelf _panel];
+            if (([event type] == NSLeftMouseDown || [event type] == NSRightMouseDown) &&
+                [event window] != panel &&
+                (behavior == NSPopoverBehaviorTransient || [event window] == [panel parentWindow])) {
+                [weakSelf performClose: nil];
+            }
+            return event;
+        }] retain];
+    }
     [self _notify: NSPopoverDidShowNotification delegateSelector: @selector(popoverDidShow:)];
 }
 
@@ -229,6 +267,7 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 }
 
 - (void) _panelWillClose: (NSNotification *) note {
+    [self _stopTransientMonitor];
     [self _notify: NSPopoverWillCloseNotification delegateSelector: @selector(popoverWillClose:)];
     [self _notify: NSPopoverDidCloseNotification delegateSelector: @selector(popoverDidClose:)];
 }
@@ -236,6 +275,7 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
 - (void) close {
     if (![self isShown])
         return;
+    [self _stopTransientMonitor];
     [self _notify: NSPopoverWillCloseNotification delegateSelector: @selector(popoverWillClose:)];
     [_panel orderOut: nil];
     [self _notify: NSPopoverDidCloseNotification delegateSelector: @selector(popoverDidClose:)];

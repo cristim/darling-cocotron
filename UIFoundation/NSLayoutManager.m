@@ -1892,6 +1892,9 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 #define DEBUG_LM_DRAWBACKGROUNDFORGLYPHRANGE 0
 #endif
 
+    if (glyphRange.length == 0 || [_textStorage length] == 0)
+        return;
+
     glyphRange = [self validateGlyphsAndLayoutForGlyphRange: glyphRange]; {
         NSTextContainer *container =
                 [self textContainerForGlyphAtIndex: glyphRange.location
@@ -1902,7 +1905,7 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
         NSRange characterRange = [self characterRangeForGlyphRange: glyphRange
                                                   actualGlyphRange: NULL];
         NSUInteger location = characterRange.location;
-        NSUInteger limit = NSMaxRange(characterRange);
+        NSUInteger limit = MIN(NSMaxRange(characterRange), [_textStorage length]);
         BOOL isFlipped = [[UIFAppKitClass(NSGraphicsContext) currentContext] isFlipped];
         CGFloat usedHeight =
                 [self usedRectForTextContainer: container].size.height;

@@ -599,6 +599,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [(NSTextFieldCell *) _cell setAllowsEditingTextAttributes: flag];
 }
 
+- (NSSize) intrinsicContentSize {
+    NSSize size = [super intrinsicContentSize];
+    if ([self isEditable])
+        size.width = NSViewNoIntrinsicMetric;
+    return size;
+}
+
 @end
 
 @implementation NSTextField (Bindings)
@@ -612,6 +619,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSString *) _fontFamilyName {
     return [(NSTextFieldCell *) _cell _fontFamilyName];
 }
+
 - (void) _setFontFamilyName: (NSString *) familyName {
     [(NSTextFieldCell *) _cell _setFontFamilyName: familyName];
 }

@@ -47,6 +47,10 @@
 - (void) loadViewIfNeeded;
 // Called once -view has loaded the view with -loadView; does nothing by default.
 - (void) viewDidLoad;
+- (void) viewWillAppear;
+- (void) viewDidAppear;
+- (void) viewWillDisappear;
+- (void) viewDidDisappear;
 @property(readonly, getter=isViewLoaded) BOOL viewLoaded;
 
 - (void) discardEditing;

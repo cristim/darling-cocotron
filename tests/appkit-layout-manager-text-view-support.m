@@ -66,6 +66,10 @@ int main(void)
                @"each marker represents its tab");
         expect([[markers objectAtIndex:0] isRemovable], @"tab markers are removable");
         expect([manager rulerAccessoryViewForTextView:view paragraphStyle:style ruler:ruler enabled:YES] == nil, @"no accessory view");
+
+        // Drawing background on an empty text storage must not raise NSRangeException.
+        [manager drawBackgroundForGlyphRange:NSMakeRange(0, 1) atPoint:NSZeroPoint];
+        [manager drawBackgroundForGlyphRange:NSMakeRange(0, 0) atPoint:NSZeroPoint];
     }
     NSLog(@"appkit-layout-manager-text-view-support: all checks passed");
     return 0;

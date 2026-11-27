@@ -96,6 +96,18 @@
 - (void) viewDidLoad {
 }
 
+- (void) viewWillAppear {
+}
+
+- (void) viewDidAppear {
+}
+
+- (void) viewWillDisappear {
+}
+
+- (void) viewDidDisappear {
+}
+
 - (BOOL) isViewLoaded {
     return _view != nil;
 }
