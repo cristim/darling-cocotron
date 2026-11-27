@@ -89,7 +89,8 @@ int main(void) {
     [NSApplication sharedApplication];
 
     // 1. NSTreeController insertion/removal/capabilities
-    NSTreeController *tc = [[[NSTreeController alloc] init] autorelease];
+    NSAutoreleasePool *tcPool = [NSAutoreleasePool new];
+    NSTreeController *tc = [[NSTreeController alloc] init];
     [tc setObjectClass: [TreeNodeModel class]];
     [tc setChildrenKeyPath: @"children"];
     [tc setEditable: YES];
@@ -112,31 +113,46 @@ int main(void) {
     NSTreeNode *rootAfterRemove = [[[tc arrangedObjects] childNodes] objectAtIndex: 0];
     expect([[rootAfterRemove childNodes] count] == 0,
            "remove: deletes selected child node");
+    [tc release];
+    [tcPool drain];
 
     // 2. Sorted removal removes the arranged object, not the wrong backing index
+    NSAutoreleasePool *tcPool2 = [NSAutoreleasePool new];
+    NSTreeController *tc2 = [[[NSTreeController alloc] init] autorelease];
+    [tc2 setObjectClass: [TreeNodeModel class]];
+    [tc2 setChildrenKeyPath: @"children"];
+    [tc2 setEditable: YES];
     TreeNodeModel *z = [[[TreeNodeModel alloc] init] autorelease];
     [z setName: @"Zulu"];
     TreeNodeModel *a = [[[TreeNodeModel alloc] init] autorelease];
     [a setName: @"Alpha"];
-    [tc setContent: [NSArray arrayWithObjects: z, a, nil]]; // non-mutable NSArray
-    [tc setSortDescriptors: [NSArray arrayWithObject: [NSSortDescriptor sortDescriptorWithKey: @"name" ascending: YES]]];
-    [tc removeObjectAtArrangedObjectIndexPath: [NSIndexPath indexPathWithIndex: 0]]; // Alpha
-    expect([[tc content] count] == 1 && [[tc content] objectAtIndex: 0] == z,
+    [tc2 setContent: [NSArray arrayWithObjects: z, a, nil]]; // non-mutable NSArray
+    [tc2 setSortDescriptors: [NSArray arrayWithObject: [NSSortDescriptor sortDescriptorWithKey: @"name" ascending: YES]]];
+    [tc2 removeObjectAtArrangedObjectIndexPath: [NSIndexPath indexPathWithIndex: 0]]; // Alpha
+    expect([[tc2 content] count] == 1 && [[tc2 content] objectAtIndex: 0] == z,
            "sortDescriptors + removeObjectAtArrangedObjectIndexPath: removes arranged Alpha, leaves Zulu");
 
-    // 3. Unsorted multi-selection remove:
+    // 3. Unsorted multi-selection remove (with autoreleased controller drained via pool):
     TreeNodeModel *b = [[[TreeNodeModel alloc] init] autorelease];
     [b setName: @"Bravo"];
     TreeNodeModel *c = [[[TreeNodeModel alloc] init] autorelease];
     [c setName: @"Charlie"];
-    [tc setSortDescriptors: nil];
-    [tc setContent: [NSMutableArray arrayWithObjects: a, b, c, nil]];
-    [tc setSelectionIndexPaths: [NSArray arrayWithObjects:
-                                    [NSIndexPath indexPathWithIndex: 2],
-                                    [NSIndexPath indexPathWithIndex: 0], nil]];
-    [tc remove: nil];
-    expect([[tc content] count] == 1 && [[tc content] objectAtIndex: 0] == b,
+    [tc2 setSortDescriptors: nil];
+    [tc2 setContent: [NSMutableArray arrayWithObjects: a, b, c, nil]];
+    [tc2 setSelectionIndexPaths: [NSArray arrayWithObjects:
+                                     [NSIndexPath indexPathWithIndex: 2],
+                                     [NSIndexPath indexPathWithIndex: 0], nil]];
+    expect([[[tc2 selection] valueForKey: @"name"] isEqual: NSMultipleValuesMarker],
+           "selection proxy reads selected objects before dealloc");
+    [tc2 remove: nil];
+    expect([[tc2 content] count] == 1 && [[tc2 content] objectAtIndex: 0] == b,
            "unsorted multi-selection remove: deletes both selected items cleanly");
+    [b retain];
+    [tcPool2 drain];
+    [b setName: @"MutatedAfterControllerDealloc"];
+    expect([[b name] isEqualToString: @"MutatedAfterControllerDealloc"],
+           "mutating previously selected model after NSTreeController dealloc does not crash");
+    [b release];
 
     // 4. View-based NSOutlineView editColumn:row:withEvent:select:
     NSWindow *win = [[[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 300, 200)
@@ -185,6 +201,9 @@ int main(void) {
     expect(!threwNonEdit,
            "view-based NSOutlineView with non-editable textField does not throw");
 
+    [ov setDataSource: nil];
+    [ov setDelegate: nil];
+    [win close];
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);
     _exit(failures ? 1 : 0);

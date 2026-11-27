@@ -22,11 +22,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSIndexPath.h>
 #import <Foundation/NSKeyValueObserving.h>
 #import <Foundation/NSSortDescriptor.h>
+#import "NSControllerSelectionProxy.h"
 #import <objc/runtime.h>
 
 @interface NSObjectController (private)
 - (void) _selectionWillChange;
 - (void) _selectionDidChange;
+@end
+
+@interface NSControllerSelectionProxy (NSTreeControllerDealloc)
+- (void) _stopObservingSelectedObjects;
 @end
 
 @interface NSTreeController (private)
@@ -143,13 +148,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) dealloc {
+    // Stop KVO on selectedObjects before clearing _selectionIndexPaths/_arrangedRoot,
+    // because [super dealloc] releases _selection which queries selectedObjects.
+    [_selection _stopObservingSelectedObjects];
     [_childrenKeyPath release];
+    _childrenKeyPath = nil;
     [_countKeyPath release];
+    _countKeyPath = nil;
     [_leafKeyPath release];
+    _leafKeyPath = nil;
     [_sortDescriptors release];
+    _sortDescriptors = nil;
     [_selectionIndexPaths release];
+    _selectionIndexPaths = nil;
     [(_NSTreeControllerNode *) _arrangedRoot _detachController];
     [_arrangedRoot release];
+    _arrangedRoot = nil;
     [super dealloc];
 }
 
