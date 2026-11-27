@@ -132,6 +132,32 @@ int main(void) {
     expect([cv draggingSourceOperationMaskForLocal: NO] == NSDragOperationMove,
            "draggingSourceOperationMaskForLocal:NO round-trips");
 
+    // NSCollectionViewItem imageView/textField outlets
+    NSImageView *iv = [[[NSImageView alloc] initWithFrame: NSZeroRect] autorelease];
+    NSTextField *tf = [[[NSTextField alloc] initWithFrame: NSZeroRect] autorelease];
+    [item setImageView: iv];
+    [item setTextField: tf];
+    expect([item imageView] == iv && [item textField] == tf,
+           "NSCollectionViewItem imageView and textField outlets round-trip");
+
+    // Non-flow layout (NSCollectionViewCompositionalLayout) reloadData does not throw
+    NSCollectionLayoutSize *itemSz = [NSCollectionLayoutSize
+        sizeWithWidthDimension: [NSCollectionLayoutDimension fractionalWidthDimension: 1.0]
+               heightDimension: [NSCollectionLayoutDimension absoluteDimension: 24.0]];
+    NSCollectionLayoutItem *lItem = [NSCollectionLayoutItem itemWithLayoutSize: itemSz];
+    NSCollectionLayoutGroup *lGroup = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize: itemSz subitems: @[ lItem ]];
+    NSCollectionLayoutSection *lSection = [NSCollectionLayoutSection sectionWithGroup: lGroup];
+    NSCollectionViewCompositionalLayout *compLayout = [[[NSCollectionViewCompositionalLayout alloc] initWithSection: lSection] autorelease];
+    [cv setCollectionViewLayout: compLayout];
+    BOOL threwReload = NO;
+    @try {
+        [cv reloadData];
+    } @catch (NSException *ex) {
+        threwReload = YES;
+        fprintf(stderr, "unexpected compositional reloadData exception: %s\n", [[ex description] UTF8String]);
+    }
+    expect(!threwReload, "reloadData with NSCollectionViewCompositionalLayout does not throw");
+
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);
     _exit(failures ? 1 : 0);

@@ -328,7 +328,7 @@ extern NSSize _NSToolbarIconSizeSmall;
 // GUESS, not in the public documentation: a private selector that an app was
 // seen to send an NSToolbarItem subclass; answered as the item's view.
 - (NSView *) _view {
-    return _view;
+    return _view != nil ? _view : _enclosingView;
 }
 
 - (NSSize) minSize {
@@ -527,7 +527,8 @@ extern NSSize _NSToolbarIconSizeSmall;
                                     to: [self target]
                                   from: nil];
 
-    if ([self action] == nil && [self view] != nil) {
+    BOOL hasCustomView = ([self view] != nil && [self view] != _enclosingView);
+    if ([self action] == nil && hasCustomView) {
         // Views can be arbitrarily complex - so let's not try to figure out
         // what they want. Apple docs say use a subclass to do more
         // sophisticated validation in this case.
@@ -638,7 +639,7 @@ extern NSSize _NSToolbarIconSizeSmall;
 }
 
 - (CGFloat) _expandWidth: (CGFloat) width {
-    if ([self view] != nil) {
+    if ([self view] != nil && [self view] != _enclosingView) {
         return MIN(width, _maxSize.width);
     }
 
@@ -695,7 +696,7 @@ extern NSSize _NSToolbarIconSizeSmall;
     }
 
     if ([_toolbar displayMode] != NSToolbarDisplayModeLabelOnly) {
-        if ([self view] == nil) {
+        if ([self view] == nil || [self view] == _enclosingView) {
             NSImage *image = [self image];
             NSRect imageRect;
 

@@ -19,6 +19,7 @@
 
 #import <AppKit/NSPanel.h>
 #import <AppKit/NSPopover.h>
+#import <AppKit/NSScreen.h>
 #import <AppKit/NSToolbarItem.h>
 #import <AppKit/NSView.h>
 #import <AppKit/NSViewController.h>
@@ -161,6 +162,26 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
     default:
         origin = NSMakePoint(NSMidX(anchor) - size.width / 2, NSMaxY(anchor));
         break;
+    }
+
+    NSScreen *screen = [window screen] ?: [NSScreen mainScreen];
+    if (screen != nil) {
+        NSRect bounds = [screen visibleFrame];
+        if (bounds.size.width > 0 && bounds.size.height > 0) {
+            if (preferredEdge == NSMinYEdge || preferredEdge == NSMaxYEdge) {
+                if (origin.y + size.height > NSMaxY(bounds) && NSMinY(anchor) - size.height >= NSMinY(bounds))
+                    origin.y = NSMinY(anchor) - size.height;
+                else if (origin.y < NSMinY(bounds) && NSMaxY(anchor) + size.height <= NSMaxY(bounds))
+                    origin.y = NSMaxY(anchor);
+            } else {
+                if (origin.x + size.width > NSMaxX(bounds) && NSMinX(anchor) - size.width >= NSMinX(bounds))
+                    origin.x = NSMinX(anchor) - size.width;
+                else if (origin.x < NSMinX(bounds) && NSMaxX(anchor) + size.width <= NSMaxX(bounds))
+                    origin.x = NSMaxX(anchor);
+            }
+            origin.x = MAX(NSMinX(bounds), MIN(origin.x, NSMaxX(bounds) - size.width));
+            origin.y = MAX(NSMinY(bounds), MIN(origin.y, NSMaxY(bounds) - size.height));
+        }
     }
 
     if (_panel == nil) {
