@@ -44,6 +44,8 @@
 #import <AppKit/NSRulerMarker.h>
 #import <AppKit/NSRulerView.h>
 #import <AppKit/NSScrollView.h>
+#import <AppKit/NSTextFinder.h>
+#import <objc/runtime.h>
 #import <AppKit/NSSpellChecker.h>
 #import <AppKit/NSStringDrawing.h>
 #import <AppKit/NSTextAttachment.h>
@@ -509,6 +511,11 @@ static NSTextView *s_targetTextView = nil;
 }
 
 - (void) dealloc {
+    NSTextFinder *finder = objc_getAssociatedObject(self, &textFinderKey);
+    if (finder != nil) {
+        [finder setClient: nil];
+        [finder setFindBarContainer: nil];
+    }
     if (_delegate) {
         // Be sure to remove our delegate as an observer before we die
         [self setDelegate: nil];
@@ -3981,8 +3988,36 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     [self performFindPanelAction: sender];
 }
 
+static char textFinderKey;
+
+- (NSTextFinder *) _textFinder {
+    NSTextFinder *finder = objc_getAssociatedObject(self, &textFinderKey);
+    if (finder == nil) {
+        finder = [[[NSTextFinder alloc] init] autorelease];
+        [finder setClient: (id<NSTextFinderClient>) self];
+        objc_setAssociatedObject(self, &textFinderKey, finder, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    id<NSTextFinderBarContainer> oldContainer = [finder findBarContainer];
+    NSScrollView *sv = [self enclosingScrollView];
+    if (oldContainer != sv) {
+        if (oldContainer != nil) {
+            [oldContainer setFindBarVisible: NO];
+            [oldContainer setFindBarView: nil];
+        }
+        [finder setFindBarContainer: sv];
+    }
+    return finder;
+}
+
 - (void) performFindPanelAction: (id) sender {
     NSInteger action = [sender respondsToSelector: @selector(tag)] ? [sender tag] : 1;
+    if (_usesFindBar && [self enclosingScrollView] != nil) {
+        NSTextFinder *finder = [self _textFinder];
+        if ([finder validateAction: (NSTextFinderAction) action]) {
+            [finder performAction: (NSTextFinderAction) action];
+            return;
+        }
+    }
     NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
 
     if (action == 7) { // NSFindPanelActionSetFindString (Use Selection for Find)
