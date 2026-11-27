@@ -643,8 +643,6 @@ static inline id childOfItemAtIndex(NSOutlineView *self, id item,
     SEL requiredSelectors[] = {@selector(outlineView:child:ofItem:),
                                @selector(outlineView:isItemExpandable:),
                                @selector(outlineView:numberOfChildrenOfItem:),
-                               @selector(outlineView:
-                                       objectValueForTableColumn:byItem:),
                                NULL};
     NSInteger i;
 

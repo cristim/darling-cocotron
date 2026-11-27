@@ -951,6 +951,21 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     if ([self delegateShouldEditTableColumn: editingColumn row: row] == NO)
         return;
 
+    if ([self _delegateProvidesCellViews]) {
+        NSView *cellView = [self viewAtColumn: column row: row makeIfNecessary: YES];
+        if (cellView != nil && [cellView superview] != self)
+            [self _drawCellViewAtColumn: column row: row];
+        if ([cellView isKindOfClass: [NSTableCellView class]]) {
+            NSTextField *tf = [(NSTableCellView *) cellView textField];
+            if (tf != nil && [tf isEditable]) {
+                [[self window] makeFirstResponder: tf];
+                if (select)
+                    [tf selectText: nil];
+            }
+        }
+        return;
+    }
+
     if ([self dataSourceCanSetObjectValue] == NO &&
         [[editingColumn _binderForBinding: @"value"
                                    create: NO] allowsEditingForRow: row] == NO)
