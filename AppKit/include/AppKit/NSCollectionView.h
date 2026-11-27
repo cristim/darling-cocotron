@@ -17,9 +17,10 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSCollectionViewItem.h>
+#import <AppKit/NSDragging.h>
 #import <AppKit/NSView.h>
 
-@class NSCollectionViewLayout, NSCollectionView;
+@class NSCollectionViewLayout, NSCollectionView, NSNib;
 @protocol NSCollectionViewDelegate;
 @protocol NSCollectionViewDataSource <NSObject>
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section;
@@ -43,11 +44,16 @@ typedef NSString *NSCollectionViewSupplementaryElementKind;
     NSIndexSet *_selectionIndexes;
     NSCollectionViewLayout *_collectionViewLayout;
     NSMutableDictionary *_itemClasses;
+    NSMutableDictionary *_itemNibs;
+    NSMutableDictionary *_supplementaryClasses;
+    NSMutableDictionary *_supplementaryNibs;
     NSSet *_selectionIndexPaths;
     id<NSCollectionViewDataSource> _dataSource;
     id<NSCollectionViewDelegate> _delegate;
     NSMutableDictionary *_loadedItems;
     NSArray *_loadedPaths;
+    NSDragOperation _draggingSourceMaskLocal;
+    NSDragOperation _draggingSourceMaskNonLocal;
 }
 
 - (NSArray *) content;
@@ -91,8 +97,21 @@ typedef NSString *NSCollectionViewSupplementaryElementKind;
 @property(copy) NSSet *selectionIndexPaths;
 
 - (void) registerClass: (Class) itemClass forItemWithIdentifier: (NSString *) identifier;
+- (void) registerNib: (NSNib *) nib forItemWithIdentifier: (NSString *) identifier;
+- (void) registerClass: (Class) viewClass
+        forSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                    withIdentifier: (NSString *) identifier;
+- (void) registerNib: (NSNib *) nib
+        forSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                    withIdentifier: (NSString *) identifier;
 - (NSCollectionViewItem *) makeItemWithIdentifier: (NSString *) identifier
                                      forIndexPath: (NSIndexPath *) indexPath;
+- (NSView *) makeSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) elementKind
+                          withIdentifier: (NSString *) identifier
+                            forIndexPath: (NSIndexPath *) indexPath;
+- (void) setDraggingSourceOperationMask: (NSDragOperation) dragOperationMask
+                               forLocal: (BOOL) localDestination;
+- (NSDragOperation) draggingSourceOperationMaskForLocal: (BOOL) isLocal;
 
 @end
 
