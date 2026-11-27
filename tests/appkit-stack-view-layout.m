@@ -51,6 +51,12 @@ static NSView *box(CGFloat width, CGFloat height)
 - (BOOL)isFlipped { return YES; }
 @end
 
+@interface BaselineFlippedView : NSView
+@end
+@implementation BaselineFlippedView
+- (BOOL)isFlipped { return YES; }
+@end
+
 int main(void)
 {
     @autoreleasepool
@@ -235,6 +241,29 @@ int main(void)
         expect([editableField intrinsicContentSize].width == NSViewNoIntrinsicMetric,
                @"editable NSTextField width is NSViewNoIntrinsicMetric");
         [editableField release];
+
+        // NSTextField baseline offsets and DarlingLayout firstBaseline placement.
+        NSTextField *labelField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 100, 15)];
+        [labelField setBordered:NO];
+        [labelField setBezeled:NO];
+        [labelField setFont:[NSFont systemFontOfSize:13]];
+        [labelField setStringValue:@"Title"];
+        expect([labelField firstBaselineOffsetFromTop] > 0, @"borderless NSTextField firstBaselineOffsetFromTop > 0");
+        expect([labelField lastBaselineOffsetFromBottom] > 0, @"borderless NSTextField lastBaselineOffsetFromBottom > 0");
+        BaselineFlippedView *baseContainer = [[BaselineFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 200, 68)];
+        [labelField setTranslatesAutoresizingMaskIntoConstraints:NO];
+        [baseContainer addSubview:labelField];
+        [baseContainer addConstraints:@[
+            [NSLayoutConstraint constraintWithItem:labelField attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem:baseContainer attribute:NSLayoutAttributeLeading multiplier:1.0 constant:19.0],
+            [NSLayoutConstraint constraintWithItem:labelField attribute:NSLayoutAttributeFirstBaseline relatedBy:NSLayoutRelationEqual toItem:baseContainer attribute:NSLayoutAttributeTop multiplier:1.0 constant:21.0],
+        ]];
+        [baseContainer setNeedsLayout:YES];
+        [baseContainer layoutSubtreeIfNeeded];
+        expect([labelField frame].origin.y < 20.5 && [labelField frame].origin.y > 0,
+               [NSString stringWithFormat:@"firstBaseline == top + 21 places label top above y=21 (got frame=%@ fb=%g)",
+                NSStringFromRect([labelField frame]), (double)[labelField firstBaselineOffsetFromTop]]);
+        [baseContainer release];
+        [labelField release];
 
         NSLog(@"PASS: NSStackView layout");
     }

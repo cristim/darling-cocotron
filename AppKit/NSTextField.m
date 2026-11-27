@@ -22,6 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSCursor.h>
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSDragging.h>
+#import <AppKit/NSFont.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSPasteboard.h>
 #import <AppKit/NSTextField.h>
@@ -604,6 +605,24 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([self isEditable])
         size.width = NSViewNoIntrinsicMetric;
     return size;
+}
+
+- (CGFloat) _verticalTextInset {
+    if ([self isBezeled])
+        return 3.0;
+    if ([self isBordered])
+        return 2.0;
+    return 0.0;
+}
+
+- (CGFloat) firstBaselineOffsetFromTop {
+    NSFont *font = [self font] ?: [NSFont systemFontOfSize: [NSFont systemFontSize]];
+    return [self _verticalTextInset] + [font ascender];
+}
+
+- (CGFloat) lastBaselineOffsetFromBottom {
+    NSFont *font = [self font] ?: [NSFont systemFontOfSize: [NSFont systemFontSize]];
+    return [self _verticalTextInset] + MAX(0.0, -[font descender]);
 }
 
 @end
