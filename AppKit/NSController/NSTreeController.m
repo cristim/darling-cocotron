@@ -419,6 +419,13 @@ static char selectionNotifyingKey;
     return [self setSelectionIndexPaths: paths];
 }
 
++ (BOOL) automaticallyNotifiesObserversForKey: (NSString *) key {
+    if ([key isEqualToString: @"selectionIndexPath"] ||
+        [key isEqualToString: @"selectionIndexPaths"])
+        return NO;
+    return [super automaticallyNotifiesObserversForKey: key];
+}
+
 - (NSArray *) selectedNodes {
     NSMutableArray *nodes = [NSMutableArray array];
     for (NSIndexPath *path in _selectionIndexPaths) {
@@ -431,6 +438,148 @@ static char selectionNotifyingKey;
 
 - (NSArray *) selectedObjects {
     return [[self selectedNodes] valueForKey: @"representedObject"];
+}
+
+#pragma mark Insertion and removal
+
+- (BOOL) canInsert {
+    return [self isEditable];
+}
+
+- (BOOL) canInsertChild {
+    return [self isEditable] && [[self selectedNodes] count] == 1;
+}
+
+- (void) insertObject: (id) object atArrangedObjectIndexPath: (NSIndexPath *) indexPath {
+    if (object == nil || indexPath == nil || [indexPath length] == 0)
+        return;
+
+    NSIndexPath *parentPath = [indexPath indexPathByRemovingLastIndex];
+    NSTreeNode *parentNode = [parentPath length] > 0
+            ? [_arrangedRoot descendantNodeAtIndexPath: parentPath]
+            : _arrangedRoot;
+    if (parentNode == nil)
+        return;
+
+    BOOL inserted = NO;
+    NSUInteger index = [indexPath indexAtPosition: [indexPath length] - 1];
+    if (parentNode == _arrangedRoot) {
+        id content = [self content];
+        if (content == nil) {
+            [self setContent: [NSMutableArray arrayWithObject: object]];
+            inserted = YES;
+        } else if ([content isKindOfClass: [NSMutableArray class]]) {
+            NSMutableArray *arr = (NSMutableArray *) content;
+            [arr insertObject: object atIndex: MIN(index, [arr count])];
+            [self rearrangeObjects];
+            inserted = YES;
+        } else if ([content isKindOfClass: [NSArray class]]) {
+            NSMutableArray *arr = [[content mutableCopy] autorelease];
+            [arr insertObject: object atIndex: MIN(index, [arr count])];
+            [self setContent: arr];
+            inserted = YES;
+        }
+    } else if (_childrenKeyPath != nil) {
+        NSMutableArray *children = [[parentNode representedObject]
+                mutableArrayValueForKeyPath: _childrenKeyPath];
+        [children insertObject: object atIndex: MIN(index, [children count])];
+        [self rearrangeObjects];
+        inserted = YES;
+    }
+
+    if (inserted && _selectsInsertedObjects) {
+        NSIndexPath *insertedPath = [self _indexPathOfObject: object below: _arrangedRoot];
+        [self setSelectionIndexPath: insertedPath != nil ? insertedPath : indexPath];
+    }
+}
+
+- (void) removeObjectAtArrangedObjectIndexPath: (NSIndexPath *) indexPath {
+    if (indexPath == nil || [indexPath length] == 0)
+        return;
+
+    NSTreeNode *targetNode = [_arrangedRoot descendantNodeAtIndexPath: indexPath];
+    if (targetNode == nil)
+        return;
+    id targetObj = [targetNode representedObject];
+
+    NSIndexPath *parentPath = [indexPath indexPathByRemovingLastIndex];
+    NSTreeNode *parentNode = [parentPath length] > 0
+            ? [_arrangedRoot descendantNodeAtIndexPath: parentPath]
+            : _arrangedRoot;
+    if (parentNode == nil)
+        return;
+
+    if (parentNode == _arrangedRoot) {
+        id content = [self content];
+        if ([content isKindOfClass: [NSMutableArray class]]) {
+            NSUInteger idx = [(NSArray *) content indexOfObjectIdenticalTo: targetObj];
+            if (idx != NSNotFound) {
+                [(NSMutableArray *) content removeObjectAtIndex: idx];
+                [self rearrangeObjects];
+            }
+        } else if ([content isKindOfClass: [NSArray class]]) {
+            NSUInteger idx = [(NSArray *) content indexOfObjectIdenticalTo: targetObj];
+            if (idx != NSNotFound) {
+                NSMutableArray *arr = [[content mutableCopy] autorelease];
+                [arr removeObjectAtIndex: idx];
+                [self setContent: arr];
+            }
+        }
+    } else if (_childrenKeyPath != nil) {
+        NSMutableArray *children = [[parentNode representedObject]
+                mutableArrayValueForKeyPath: _childrenKeyPath];
+        NSUInteger idx = [children indexOfObjectIdenticalTo: targetObj];
+        if (idx != NSNotFound) {
+            [children removeObjectAtIndex: idx];
+            [self rearrangeObjects];
+        }
+    }
+}
+
+- (void) add: (id) sender {
+    if (![self canAdd])
+        return;
+    id obj = [[self newObject] autorelease];
+    if (obj == nil)
+        return;
+    NSIndexPath *targetPath = [NSIndexPath indexPathWithIndex: [[_arrangedRoot childNodes] count]];
+    [self insertObject: obj atArrangedObjectIndexPath: targetPath];
+}
+
+- (void) insert: (id) sender {
+    if (![self canInsert])
+        return;
+    id obj = [[self newObject] autorelease];
+    if (obj == nil)
+        return;
+    NSIndexPath *sel = [self selectionIndexPath];
+    NSIndexPath *targetPath = sel != nil
+            ? sel
+            : [NSIndexPath indexPathWithIndex: [[_arrangedRoot childNodes] count]];
+    [self insertObject: obj atArrangedObjectIndexPath: targetPath];
+}
+
+- (void) addChild: (id) sender {
+    if (![self canInsertChild])
+        return;
+    id obj = [[self newObject] autorelease];
+    if (obj == nil)
+        return;
+    NSTreeNode *parent = [[self selectedNodes] objectAtIndex: 0];
+    NSIndexPath *targetPath = [[parent indexPath] indexPathByAddingIndex: [[parent childNodes] count]];
+    [self insertObject: obj atArrangedObjectIndexPath: targetPath];
+}
+
+- (void) insertChild: (id) sender {
+    [self addChild: sender];
+}
+
+- (void) remove: (id) sender {
+    if (![self canRemove])
+        return;
+    NSArray *paths = [[self selectionIndexPaths] sortedArrayUsingSelector: @selector(compare:)];
+    for (NSIndexPath *path in [paths reverseObjectEnumerator])
+        [self removeObjectAtArrangedObjectIndexPath: path];
 }
 
 @end

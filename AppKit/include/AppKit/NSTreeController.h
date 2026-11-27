@@ -64,4 +64,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (BOOL) addSelectionIndexPaths: (NSArray *) indexPaths;
 - (BOOL) removeSelectionIndexPaths: (NSArray *) indexPaths;
 
+- (BOOL) canInsert;
+- (BOOL) canInsertChild;
+- (void) add: (id) sender;
+- (void) insert: (id) sender;
+- (void) addChild: (id) sender;
+- (void) insertChild: (id) sender;
+- (void) remove: (id) sender;
+- (void) insertObject: (id) object atArrangedObjectIndexPath: (NSIndexPath *) indexPath;
+- (void) removeObjectAtArrangedObjectIndexPath: (NSIndexPath *) indexPath;
+
 @end
