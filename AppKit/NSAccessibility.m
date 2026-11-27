@@ -791,6 +791,13 @@ NSArray *NSAccessibilityUnignoredChildrenForOnlyChild(id originalChild) {
 - (void) setAccessibilityIdentifier: (NSString *) identifier {
 }
 
+- (NSArray *) accessibilitySharedFocusElements {
+    return nil;
+}
+
+- (void) setAccessibilitySharedFocusElements: (NSArray *) elements {
+}
+
 @end
 
 void NSAccessibilityPostNotificationWithUserInfo(id element,

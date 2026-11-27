@@ -101,6 +101,8 @@ int main(void) {
     if ([tiny frame].size.width != 180 || [tiny frame].size.height < 20 ||
         [fresh minSize].width != 180 || [fresh maxSize].width != 180)
         return 11;
+    [[tiny cell] setAccessibilitySharedFocusElements:@[tiny]];
+    if ([[tiny cell] accessibilitySharedFocusElements] != nil) return 12;
     [fresh release];
 
     @try {
