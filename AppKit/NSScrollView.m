@@ -568,6 +568,14 @@ static Class _rulerViewClass = nil;
     return _allowedPocketEdges;
 }
 
+- (void) setHasBottomShadow: (BOOL) flag {
+    _hasBottomShadow = flag;
+}
+
+- (BOOL) hasBottomShadow {
+    return _hasBottomShadow;
+}
+
 - (void) dealloc {
     [_clipView release];
     [_verticalScroller release];

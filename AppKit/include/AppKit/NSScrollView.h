@@ -69,6 +69,7 @@ typedef NS_ENUM(NSInteger, NSScrollElasticity) {
     NSScrollerStyle _scrollerStyle;
     NSScrollerKnobStyle _scrollerKnobStyle;
     NSInteger _allowedPocketEdges;
+    BOOL _hasBottomShadow;
 }
 
 @property NSScrollerStyle scrollerStyle;
@@ -179,6 +180,10 @@ typedef NS_ENUM(NSInteger, NSScrollElasticity) {
 // is only kept so that it reads back.
 - (void) setAllowedPocketEdges: (NSInteger) allowedPocketEdges;
 - (NSInteger) allowedPocketEdges;
+
+// Private AppKit property called from Notes.app awakeFromNib; value is stored without drawing a shadow.
+- (void) setHasBottomShadow: (BOOL) flag;
+- (BOOL) hasBottomShadow;
 
 - (void) tile;
 - (void) reflectScrolledClipView: (NSClipView *) clipView;
