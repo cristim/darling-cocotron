@@ -291,6 +291,11 @@ extern NSSize _NSToolbarIconSizeSmall;
     return _toolbar;
 }
 
+- (BOOL) isVisible {
+    return _toolbar != nil && [_toolbar isVisible] && ![self isHidden] &&
+           [[_toolbar visibleItems] containsObject: self];
+}
+
 - (NSString *) label {
     return _label;
 }
