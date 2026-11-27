@@ -70,6 +70,9 @@ int main(void)
         // Drawing background on an empty text storage must not raise NSRangeException.
         [manager drawBackgroundForGlyphRange:NSMakeRange(0, 1) atPoint:NSZeroPoint];
         [manager drawBackgroundForGlyphRange:NSMakeRange(0, 0) atPoint:NSZeroPoint];
+        [view setNeedsDisplay:NO];
+        [[view textContainer] setContainerSize:NSMakeSize(300, 1000)];
+        expect([view needsDisplay], @"textContainerChangedGeometry marks textView needsDisplay");
     }
     NSLog(@"appkit-layout-manager-text-view-support: all checks passed");
     return 0;

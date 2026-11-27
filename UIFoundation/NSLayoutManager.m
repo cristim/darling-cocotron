@@ -1185,6 +1185,10 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     [self invalidateLayoutForCharacterRange: range
                                      isSoft: NO
                        actualCharacterRange: NULL];
+    for (NSTextContainer *tc in _textContainers)
+        [[tc textView] setNeedsDisplay: YES];
+    if (![_textContainers containsObject: container])
+        [[container textView] setNeedsDisplay: YES];
 }
 
 - (void) ensureLayoutForTextContainer: (NSTextContainer *) container {
