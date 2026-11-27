@@ -94,7 +94,29 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
                     format: @"NSPopover %@ has no content view controller", self];
 
     NSView *content = [_contentViewController view];
-    NSSize size = NSEqualSizes(_contentSize, NSZeroSize) ? [content frame].size : _contentSize;
+    NSSize size = _contentSize;
+    if (size.width <= 0 || size.height <= 0) {
+        [content layoutSubtreeIfNeeded];
+        NSSize frameSize = [content frame].size;
+        NSSize intrinsic = [content intrinsicContentSize];
+        NSSize fitSize = [content fittingSize];
+        if (size.width <= 0) {
+            if (intrinsic.width > 0)
+                size.width = intrinsic.width;
+            else if (fitSize.width > 0)
+                size.width = fitSize.width;
+            else
+                size.width = frameSize.width > 0 ? frameSize.width : 1.0;
+        }
+        if (size.height <= 0) {
+            if (intrinsic.height > 0)
+                size.height = intrinsic.height;
+            else if (fitSize.height > 0)
+                size.height = fitSize.height;
+            else
+                size.height = frameSize.height > 0 ? frameSize.height : 1.0;
+        }
+    }
     if (NSIsEmptyRect(positioningRect))
         positioningRect = [positioningView bounds];
     _positioningRect = positioningRect;
