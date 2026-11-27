@@ -103,7 +103,11 @@ int main(void) {
     [(id<NSTextFieldDelegate>)[sv findBarView] controlTextDidChange: nil];
     expect(NSEqualRanges([tv selectedRange], NSMakeRange(0, 2)),
            "Incremental search stays anchored at first 'alpha' while typing");
-    [standalone performAction: NSTextFinderActionHideFindInterface];
+    BOOL cancelHandled = [(id<NSTextFieldDelegate>)[sv findBarView] control: searchField
+                                                                    textView: tv
+                                                         doCommandBySelector: @selector(cancel:)];
+    expect(cancelHandled && ![sv isFindBarVisible],
+           "Escape cancel: selector closes find bar");
     [sv setFindBarView: nil];
 
     // Out-of-bounds / NSNotFound selectedRange must not raise NSRangeException

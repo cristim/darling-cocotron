@@ -36,6 +36,19 @@ static char findBarAssocKey;
 
 @implementation _NSInlineFindBarView
 
+static NSButton *makeFindBarButton(NSRect frame, NSString *title, id target, SEL action) {
+    NSButton *btn = [[NSButton alloc] initWithFrame: frame];
+    [btn setButtonType: NSMomentaryPushInButton];
+    [btn setBezelStyle: NSRoundedBezelStyle];
+    [btn setBordered: YES];
+    [btn setTitle: title];
+    [btn setFont: [NSFont systemFontOfSize: 12.0]];
+    [btn setAutoresizingMask: NSViewMinXMargin];
+    [btn setTarget: target];
+    [btn setAction: action];
+    return btn;
+}
+
 - (instancetype) initWithFinder: (NSTextFinder *) finder width: (CGFloat) width {
     CGFloat w = MAX(width, 280.0);
     if ((self = [super initWithFrame: NSMakeRect(0, 0, w, 32.0)])) {
@@ -48,30 +61,15 @@ static char findBarAssocKey;
         CGFloat pad = 8.0;
         CGFloat rightX = w - pad - doneW;
 
-        _doneButton = [[NSButton alloc] initWithFrame: NSMakeRect(rightX, 5.0, doneW, 22.0)];
-        [_doneButton setTitle: @"Done"];
-        [_doneButton setBezelStyle: NSRoundedBezelStyle];
-        [_doneButton setAutoresizingMask: NSViewMinXMargin];
-        [_doneButton setTarget: self];
-        [_doneButton setAction: @selector(_doneClicked:)];
+        _doneButton = makeFindBarButton(NSMakeRect(rightX, 5.0, doneW, 22.0), @"Done", self, @selector(_doneClicked:));
         [self addSubview: _doneButton];
 
         rightX -= (navW + 4.0);
-        _nextButton = [[NSButton alloc] initWithFrame: NSMakeRect(rightX, 5.0, navW, 22.0)];
-        [_nextButton setTitle: @">"];
-        [_nextButton setBezelStyle: NSRoundedBezelStyle];
-        [_nextButton setAutoresizingMask: NSViewMinXMargin];
-        [_nextButton setTarget: self];
-        [_nextButton setAction: @selector(_nextClicked:)];
+        _nextButton = makeFindBarButton(NSMakeRect(rightX, 5.0, navW, 22.0), @">", self, @selector(_nextClicked:));
         [self addSubview: _nextButton];
 
         rightX -= (navW + 2.0);
-        _prevButton = [[NSButton alloc] initWithFrame: NSMakeRect(rightX, 5.0, navW, 22.0)];
-        [_prevButton setTitle: @"<"];
-        [_prevButton setBezelStyle: NSRoundedBezelStyle];
-        [_prevButton setAutoresizingMask: NSViewMinXMargin];
-        [_prevButton setTarget: self];
-        [_prevButton setAction: @selector(_prevClicked:)];
+        _prevButton = makeFindBarButton(NSMakeRect(rightX, 5.0, navW, 22.0), @"<", self, @selector(_prevClicked:));
         [self addSubview: _prevButton];
 
         rightX -= (statusW + 6.0);
@@ -91,7 +89,8 @@ static char findBarAssocKey;
         [_searchField setBezeled: YES];
         [_searchField setEditable: YES];
         [_searchField setSelectable: YES];
-        [_searchField setPlaceholderString: @"Find"];
+        if ([[_searchField cell] respondsToSelector: @selector(setPlaceholderString:)])
+            [[_searchField cell] setPlaceholderString: @"Find"];
         [_searchField setFont: [NSFont systemFontOfSize: 12.0]];
         [_searchField setAutoresizingMask: NSViewWidthSizable];
         [_searchField setDelegate: self];
@@ -149,7 +148,8 @@ static char findBarAssocKey;
 - (BOOL) control: (NSControl *) control
          textView: (NSTextView *) textView
         doCommandBySelector: (SEL) commandSelector {
-    if (commandSelector == @selector(cancelOperation:)) {
+    if (commandSelector == @selector(cancelOperation:) ||
+        commandSelector == @selector(cancel:)) {
         [_finder performAction: NSTextFinderActionHideFindInterface];
         return YES;
     }
