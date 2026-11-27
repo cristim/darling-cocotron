@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSCollectionView.h>
+#import <AppKit/NSNib.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSCollectionViewFlowLayout.h>
@@ -146,6 +147,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_collectionViewLayout release];
     [_selectionIndexPaths release];
     [_itemClasses release];
+    [_itemNibs release];
+    [_supplementaryClasses release];
+    [_supplementaryNibs release];
     [_loadedItems release];
     [_loadedPaths release];
     [super dealloc];
@@ -247,24 +251,122 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) registerClass: (Class) itemClass forItemWithIdentifier: (NSString *) identifier {
+    if (identifier == nil)
+        return;
     if (_itemClasses == nil)
         _itemClasses = [[NSMutableDictionary alloc] init];
-    if (itemClass != Nil)
+    if (itemClass != Nil) {
         [_itemClasses setObject: itemClass forKey: identifier];
-    else
+        [_itemNibs removeObjectForKey: identifier];
+    } else {
         [_itemClasses removeObjectForKey: identifier];
+    }
+}
+
+- (void) registerNib: (NSNib *) nib forItemWithIdentifier: (NSString *) identifier {
+    if (identifier == nil)
+        return;
+    if (_itemNibs == nil)
+        _itemNibs = [[NSMutableDictionary alloc] init];
+    if (nib != nil) {
+        [_itemNibs setObject: nib forKey: identifier];
+        [_itemClasses removeObjectForKey: identifier];
+    } else {
+        [_itemNibs removeObjectForKey: identifier];
+    }
+}
+
+static NSArray *_supplementaryKey(NSCollectionViewSupplementaryElementKind kind, NSString *identifier) {
+    return @[kind, identifier];
+}
+
+- (void) registerClass: (Class) viewClass
+        forSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                    withIdentifier: (NSString *) identifier {
+    if (kind == nil || identifier == nil)
+        return;
+    if (_supplementaryClasses == nil)
+        _supplementaryClasses = [[NSMutableDictionary alloc] init];
+    NSArray *key = _supplementaryKey(kind, identifier);
+    if (viewClass != Nil) {
+        [_supplementaryClasses setObject: viewClass forKey: key];
+        [_supplementaryNibs removeObjectForKey: key];
+    } else {
+        [_supplementaryClasses removeObjectForKey: key];
+    }
+}
+
+- (void) registerNib: (NSNib *) nib
+        forSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                    withIdentifier: (NSString *) identifier {
+    if (kind == nil || identifier == nil)
+        return;
+    if (_supplementaryNibs == nil)
+        _supplementaryNibs = [[NSMutableDictionary alloc] init];
+    NSArray *key = _supplementaryKey(kind, identifier);
+    if (nib != nil) {
+        [_supplementaryNibs setObject: nib forKey: key];
+        [_supplementaryClasses removeObjectForKey: key];
+    } else {
+        [_supplementaryNibs removeObjectForKey: key];
+    }
 }
 
 // Items aren't reused: nothing lays them out or recycles them yet.
 - (NSCollectionViewItem *) makeItemWithIdentifier: (NSString *) identifier
                                      forIndexPath: (NSIndexPath *) indexPath
 {
-    Class itemClass = [_itemClasses objectForKey: identifier];
+    NSNib *nib = identifier != nil ? [_itemNibs objectForKey: identifier] : nil;
+    if (nib != nil) {
+        NSArray *topLevel = nil;
+        if ([nib instantiateWithOwner: self topLevelObjects: &topLevel]) {
+            for (id obj in topLevel) {
+                if ([obj isKindOfClass: [NSCollectionViewItem class]])
+                    return obj;
+            }
+        }
+    }
+    Class itemClass = identifier != nil ? [_itemClasses objectForKey: identifier] : Nil;
     if (itemClass == Nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"-[%@ %s]: no item class registered for identifier %@",
                             [self class], sel_getName(_cmd), identifier];
     return [[[itemClass alloc] init] autorelease];
+}
+
+- (NSView *) makeSupplementaryViewOfKind: (NSCollectionViewSupplementaryElementKind) elementKind
+                          withIdentifier: (NSString *) identifier
+                            forIndexPath: (NSIndexPath *) indexPath
+{
+    if (elementKind == nil || identifier == nil)
+        return [[[NSView alloc] initWithFrame: NSZeroRect] autorelease];
+    NSArray *key = _supplementaryKey(elementKind, identifier);
+    NSNib *nib = [_supplementaryNibs objectForKey: key];
+    if (nib != nil) {
+        NSArray *topLevel = nil;
+        if ([nib instantiateWithOwner: self topLevelObjects: &topLevel]) {
+            for (id obj in topLevel) {
+                if ([obj isKindOfClass: [NSView class]])
+                    return obj;
+            }
+        }
+    }
+    Class viewClass = [_supplementaryClasses objectForKey: key];
+    if (viewClass != Nil)
+        return [[[viewClass alloc] initWithFrame: NSZeroRect] autorelease];
+    return [[[NSView alloc] initWithFrame: NSZeroRect] autorelease];
+}
+
+- (void) setDraggingSourceOperationMask: (NSDragOperation) dragOperationMask
+                               forLocal: (BOOL) localDestination {
+    if (localDestination)
+        _draggingSourceMaskLocal = dragOperationMask;
+    else
+        _draggingSourceMaskNonLocal = dragOperationMask;
+}
+
+- (NSDragOperation) draggingSourceOperationMaskForLocal: (BOOL) isLocal {
+    return isLocal ? _draggingSourceMaskLocal : _draggingSourceMaskNonLocal;
 }
 
 @end
