@@ -118,6 +118,13 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     }
 }
 
+// Private UIFoundation method seen sent by Notes (-[ICTableAttachmentViewController updateTiles])
+// to ICTableColumnTextStorage (rung 4). GUESS (rung 6): reports whether a beginEditing/endEditing
+// batch is open.
+- (BOOL) _isEditing {
+    return _beginEditing > 0;
+}
+
 - (NSRange) invalidatedRange {
     return _editedRange;
 }
