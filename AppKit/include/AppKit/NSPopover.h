@@ -18,6 +18,7 @@
 */
 
 #import <AppKit/AppKitExport.h>
+#import <AppKit/NSAppearance.h>
 #import <AppKit/NSResponder.h>
 #import <Foundation/NSGeometry.h>
 #import <Foundation/NSNotification.h>
@@ -36,7 +37,7 @@ typedef NS_ENUM(NSInteger, NSPopoverBehavior) {
     NSPopoverBehaviorSemitransient = 2,
 };
 
-@interface NSPopover : NSResponder <NSCoding> {
+@interface NSPopover : NSResponder <NSCoding, NSAppearanceCustomization> {
     NSPopoverBehavior _behavior;
     BOOL _animates;
     NSSize _contentSize;
@@ -44,6 +45,7 @@ typedef NS_ENUM(NSInteger, NSPopoverBehavior) {
     id<NSPopoverDelegate> _delegate;
     NSRect _positioningRect;
     NSPanel *_panel;
+    NSAppearance *_appearance;
 }
 
 @property NSPopoverBehavior behavior;
@@ -53,6 +55,8 @@ typedef NS_ENUM(NSInteger, NSPopoverBehavior) {
 @property(assign) id<NSPopoverDelegate> delegate;
 @property NSRect positioningRect;
 @property(readonly, getter=isShown) BOOL shown;
+@property(retain) NSAppearance *appearance;
+@property(readonly, strong) NSAppearance *effectiveAppearance;
 
 - (void) showRelativeToRect: (NSRect) positioningRect
                      ofView: (NSView *) positioningView

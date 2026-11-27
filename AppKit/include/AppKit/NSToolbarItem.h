@@ -101,6 +101,7 @@ APPKIT_EXPORT NSToolbarItemIdentifier NSToolbarToggleSidebarItemIdentifier;
 - (void) setBordered: (BOOL) bordered;
 - (BOOL) isHidden;
 - (void) setHidden: (BOOL) hidden;
+- (BOOL) isVisible;
 
 - (NSImage *) image;
 - target;

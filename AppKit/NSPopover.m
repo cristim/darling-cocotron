@@ -67,7 +67,29 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
     [_panel orderOut: nil];
     [_panel release];
     [_contentViewController release];
+    [_appearance release];
     [super dealloc];
+}
+
+- (NSAppearance *) appearance {
+    return [[_appearance retain] autorelease];
+}
+
+- (void) setAppearance: (NSAppearance *) appearance {
+    if (_appearance != appearance) {
+        [_appearance release];
+        _appearance = [appearance retain];
+    }
+    [_panel setAppearance: [self effectiveAppearance]];
+}
+
+- (NSAppearance *) effectiveAppearance {
+    if (_appearance != nil)
+        return _appearance;
+    NSWindow *parent = [_panel parentWindow];
+    if (parent != nil)
+        return [parent effectiveAppearance];
+    return [NSAppearance currentDrawingAppearance];
 }
 
 - (BOOL) isShown {
@@ -156,6 +178,7 @@ NSNotificationName const NSPopoverDidShowNotification = @"NSPopoverDidShowNotifi
     }
     [_panel setContentView: content];
     [_panel setParentWindow: window];
+    [_panel setAppearance: [self effectiveAppearance]];
     [_panel setFrame: NSMakeRect(origin.x, origin.y, size.width, size.height) display: NO];
 
     [self _notify: NSPopoverWillShowNotification delegateSelector: @selector(popoverWillShow:)];

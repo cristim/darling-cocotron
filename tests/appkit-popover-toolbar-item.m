@@ -200,6 +200,39 @@ int main(void) {
            "zero-frame with no intrinsic size clamps to >= 1.0");
     [zeroPop close];
 
+    // NSToolbarItem isVisible and NSPopover appearance / effectiveAppearance
+    expect([installed isVisible], "installed toolbar item in visible toolbar isVisible == YES");
+    [installed setHidden:YES];
+    expect(![installed isVisible], "hidden toolbar item isVisible == NO");
+    [installed setHidden:NO];
+    expect(![detached isVisible], "detached toolbar item isVisible == NO");
+    [toolbar setVisible:NO];
+    expect(![installed isVisible], "toolbar item isVisible == NO when toolbar is hidden");
+    [toolbar setVisible:YES];
+    expect([installed isVisible], "toolbar item isVisible == YES when toolbar is visible again");
+
+    NSPopover *unshownPop = [[[NSPopover alloc] init] autorelease];
+    expect([unshownPop effectiveAppearance] != nil,
+           "unshown popover effectiveAppearance falls back to non-nil drawing appearance");
+
+    NSAppearance *dark = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    [win setAppearance:dark];
+    [popover showRelativeToToolbarItem:installed];
+    expect([[[popover effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua] &&
+           [[[[content window] effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua] &&
+           [[[content effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua],
+           "popover, panel, and content view inherit parent window DarkAqua");
+    NSAppearance *aqua = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    [popover setAppearance:aqua];
+    expect([[[popover effectiveAppearance] name] isEqualToString:NSAppearanceNameAqua] &&
+           [[[[content window] effectiveAppearance] name] isEqualToString:NSAppearanceNameAqua],
+           "popover explicit appearance overrides parent window appearance and updates panel");
+    [popover setAppearance:nil];
+    expect([[[popover effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua] &&
+           [[[[content window] effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua],
+           "resetting popover appearance to nil reverts to parent window DarkAqua");
+    [popover close];
+
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);
     _exit(failures ? 1 : 0);
