@@ -39,14 +39,37 @@ static char findBarAssocKey;
 static NSButton *makeFindBarButton(NSRect frame, NSString *title, id target, SEL action) {
     NSButton *btn = [[NSButton alloc] initWithFrame: frame];
     [btn setButtonType: NSMomentaryPushInButton];
-    [btn setBezelStyle: NSRoundedBezelStyle];
+    [btn setBezelStyle: NSRegularSquareBezelStyle];
     [btn setBordered: YES];
     [btn setTitle: title];
     [btn setFont: [NSFont systemFontOfSize: 12.0]];
-    [btn setAutoresizingMask: NSViewMinXMargin];
     [btn setTarget: target];
     [btn setAction: action];
     return btn;
+}
+
+- (void) _layoutSubviewsForWidth: (CGFloat) width {
+    CGFloat w = MAX(width, 280.0);
+    CGFloat doneW = 54.0;
+    CGFloat navW = 26.0;
+    CGFloat statusW = 72.0;
+    CGFloat pad = 8.0;
+    CGFloat rightX = w - pad - doneW;
+
+    [_doneButton setFrame: NSMakeRect(rightX, 5.0, doneW, 22.0)];
+    rightX -= (navW + 4.0);
+    [_nextButton setFrame: NSMakeRect(rightX, 5.0, navW, 22.0)];
+    rightX -= (navW + 2.0);
+    [_prevButton setFrame: NSMakeRect(rightX, 5.0, navW, 22.0)];
+    rightX -= (statusW + 6.0);
+    [_statusField setFrame: NSMakeRect(rightX, 7.0, statusW, 18.0)];
+    CGFloat fieldW = MAX(80.0, rightX - pad - 6.0);
+    [_searchField setFrame: NSMakeRect(pad, 5.0, fieldW, 22.0)];
+}
+
+- (void) setFrameSize: (NSSize) newSize {
+    [super setFrameSize: newSize];
+    [self _layoutSubviewsForWidth: newSize.width];
 }
 
 - (instancetype) initWithFinder: (NSTextFinder *) finder width: (CGFloat) width {
@@ -55,25 +78,16 @@ static NSButton *makeFindBarButton(NSRect frame, NSString *title, id target, SEL
         _finder = finder;
         [self setAutoresizingMask: NSViewWidthSizable | NSViewMaxYMargin];
 
-        CGFloat doneW = 54.0;
-        CGFloat navW = 26.0;
-        CGFloat statusW = 72.0;
-        CGFloat pad = 8.0;
-        CGFloat rightX = w - pad - doneW;
-
-        _doneButton = makeFindBarButton(NSMakeRect(rightX, 5.0, doneW, 22.0), @"Done", self, @selector(_doneClicked:));
+        _doneButton = makeFindBarButton(NSZeroRect, @"Done", self, @selector(_doneClicked:));
         [self addSubview: _doneButton];
 
-        rightX -= (navW + 4.0);
-        _nextButton = makeFindBarButton(NSMakeRect(rightX, 5.0, navW, 22.0), @">", self, @selector(_nextClicked:));
+        _nextButton = makeFindBarButton(NSZeroRect, @">", self, @selector(_nextClicked:));
         [self addSubview: _nextButton];
 
-        rightX -= (navW + 2.0);
-        _prevButton = makeFindBarButton(NSMakeRect(rightX, 5.0, navW, 22.0), @"<", self, @selector(_prevClicked:));
+        _prevButton = makeFindBarButton(NSZeroRect, @"<", self, @selector(_prevClicked:));
         [self addSubview: _prevButton];
 
-        rightX -= (statusW + 6.0);
-        _statusField = [[NSTextField alloc] initWithFrame: NSMakeRect(rightX, 7.0, statusW, 18.0)];
+        _statusField = [[NSTextField alloc] initWithFrame: NSZeroRect];
         [_statusField setEditable: NO];
         [_statusField setSelectable: NO];
         [_statusField setBordered: NO];
@@ -81,22 +95,21 @@ static NSButton *makeFindBarButton(NSRect frame, NSString *title, id target, SEL
         [_statusField setAlignment: NSTextAlignmentRight];
         [_statusField setFont: [NSFont systemFontOfSize: 11.0]];
         [_statusField setTextColor: [NSColor secondaryLabelColor]];
-        [_statusField setAutoresizingMask: NSViewMinXMargin];
         [self addSubview: _statusField];
 
-        CGFloat fieldW = MAX(80.0, rightX - pad - 6.0);
-        _searchField = [[NSTextField alloc] initWithFrame: NSMakeRect(pad, 5.0, fieldW, 22.0)];
+        _searchField = [[NSTextField alloc] initWithFrame: NSZeroRect];
         [_searchField setBezeled: YES];
         [_searchField setEditable: YES];
         [_searchField setSelectable: YES];
         if ([[_searchField cell] respondsToSelector: @selector(setPlaceholderString:)])
             [[_searchField cell] setPlaceholderString: @"Find"];
         [_searchField setFont: [NSFont systemFontOfSize: 12.0]];
-        [_searchField setAutoresizingMask: NSViewWidthSizable];
         [_searchField setDelegate: self];
         [_searchField setTarget: self];
         [_searchField setAction: @selector(_nextClicked:)];
         [self addSubview: _searchField];
+
+        [self _layoutSubviewsForWidth: w];
     }
     return self;
 }
