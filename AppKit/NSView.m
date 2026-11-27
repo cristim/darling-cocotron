@@ -2678,8 +2678,27 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     return YES;
 }
 
+- (BOOL) _hasOverlappingLaterSiblingInTree {
+    for (NSView *v = self; v != nil; v = [v superview]) {
+        NSView *parent = [v superview];
+        if (parent == nil)
+            return NO;
+        NSArray *siblings = [parent subviews];
+        NSUInteger idx = [siblings indexOfObjectIdenticalTo: v];
+        if (idx != NSNotFound && idx + 1 < [siblings count]) {
+            NSRect vFrame = [v frame];
+            for (NSUInteger i = idx + 1; i < [siblings count]; i++) {
+                NSView *sib = [siblings objectAtIndex: i];
+                if (![sib isHidden] && NSIntersectsRect(vFrame, [sib frame]))
+                    return YES;
+            }
+        }
+    }
+    return NO;
+}
+
 - (NSView *) opaqueAncestor {
-    if ([self isOpaque])
+    if ([self isOpaque] && ![self _hasOverlappingLaterSiblingInTree])
         return self;
 
     // Compatibility quirk: GrandPerspective's DirectoryView hardcodes -isOpaque returning NO
