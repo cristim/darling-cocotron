@@ -750,9 +750,6 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (void) setRowHeight: (CGFloat) height {
-    NSInteger numberOfRows = [self numberOfRows];
-    NSInteger i;
-
     if (height > 0.)
         _standardRowHeight = height;
     else
@@ -2693,6 +2690,14 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
 
 - (void)_readPersistentTableColumns {
     NSUnimplementedMethod();
+}
+
+- (NSTableViewDraggingDestinationFeedbackStyle) draggingDestinationFeedbackStyle {
+    return _draggingDestinationFeedbackStyle;
+}
+
+- (void) setDraggingDestinationFeedbackStyle: (NSTableViewDraggingDestinationFeedbackStyle) style {
+    _draggingDestinationFeedbackStyle = style;
 }
 
 @end

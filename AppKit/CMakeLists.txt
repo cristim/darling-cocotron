@@ -490,6 +490,8 @@ set(AppKit_sources
 	NSSwitch.m
 	NSTextFinder.m
 	NSScrollViewFindBar.m
+	NSTextCheckingController.m
+	NSTableViewRowViews.m
 	NSImagePrivateSymbols.m
 	NSScrubber.m
 	NSScrubberItemView.m

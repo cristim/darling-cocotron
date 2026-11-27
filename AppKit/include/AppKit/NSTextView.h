@@ -326,6 +326,9 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 - (void) setAutomaticDataDetectionEnabled: (BOOL) value;
 - (void) setAutomaticTextReplacementEnabled: (BOOL) value;
 
+// Private AppKit query (macOS 15+); Writing Tools are unsupported.
++ (BOOL) _supportsWritingTools;
+
 @end
 
 @interface NSObject (NSTextView_undoManager)

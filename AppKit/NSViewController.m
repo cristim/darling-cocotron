@@ -210,6 +210,8 @@
     NSBundle *bundle = [self nibBundle];
 
     if (bundle == nil)
+        bundle = [NSBundle bundleForClass: [self class]];
+    if (bundle == nil)
         bundle = [NSBundle mainBundle];
 
     // Since OS X 10.10 a nil nibName means the nib named after the class.
@@ -221,10 +223,13 @@
     NSString *path = [_storyboard _pathForNibNamed: name];
     if (path == nil)
         path = [bundle pathForResource: name ofType: @"nib"];
-    if (path == nil && !named)
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %@] nibName is nil and %@ has no nib named %@",
-                            [self class], NSStringFromSelector(_cmd), bundle, name];
+    if (path == nil && bundle != [NSBundle mainBundle])
+        path = [[NSBundle mainBundle] pathForResource: name ofType: @"nib"];
+    if (path == nil && !named) {
+        // macOS 14+: a nib-less NSViewController defaults to an empty NSView.
+        [self setView: [[[NSView alloc] initWithFrame: NSZeroRect] autorelease]];
+        return;
+    }
 
     NSMutableDictionary *nameTable = [NSMutableDictionary dictionaryWithObject: self forKey: NSNibOwner];
 

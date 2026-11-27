@@ -38,13 +38,9 @@ int main(int argc, char **argv) {
                "view loads from DefaultNibViewController.nib");
 
         NoNibViewController *missing = [[NoNibViewController alloc] initWithNibName: nil bundle: bundle];
-        NSString *raised = nil;
-        @try {
-            [missing view];
-        } @catch (NSException *exception) {
-            raised = [exception name];
-        }
-        expect([raised isEqual: NSInvalidArgumentException], "no class-named nib raises");
+        NSView *fallbackView = [missing view];
+        expect(fallbackView != nil && [fallbackView isKindOfClass: [NSView class]],
+               "no class-named nib defaults to an empty NSView");
 
         printf("default nib checks=%d failures=%d\n", checks, failures);
         return failures != 0;

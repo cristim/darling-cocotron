@@ -91,6 +91,13 @@ typedef enum {
     NSTableViewDropAbove
 } NSTableViewDropOperation;
 
+typedef NS_ENUM(NSInteger, NSTableViewDraggingDestinationFeedbackStyle) {
+    NSTableViewDraggingDestinationFeedbackStyleNone = -1,
+    NSTableViewDraggingDestinationFeedbackStyleRegular = 0,
+    NSTableViewDraggingDestinationFeedbackStyleSourceList = 1,
+    NSTableViewDraggingDestinationFeedbackStyleFeedback = 2,
+};
+
 @interface NSTableView : NSControl {
     id _target;
     SEL _action;
@@ -145,6 +152,7 @@ typedef enum {
     NSMutableDictionary *_reusableViews;
     NSMutableArray *_activeRowViews;
     BOOL _verticalMotionCanBeginDrag;
+    NSTableViewDraggingDestinationFeedbackStyle _draggingDestinationFeedbackStyle;
 }
 
 - (NSView *) makeViewWithIdentifier: (NSString *) identifier owner: (id) owner;
@@ -320,6 +328,9 @@ typedef NS_OPTIONS(NSUInteger, NSTableViewAnimationOptions) {
 
 - (NSArray *) sortDescriptors;
 - (void) setSortDescriptors: (NSArray *) value;
+- (NSTableViewDraggingDestinationFeedbackStyle) draggingDestinationFeedbackStyle;
+- (void) setDraggingDestinationFeedbackStyle: (NSTableViewDraggingDestinationFeedbackStyle) style;
+- (NSTableRowView *) rowViewAtRow: (NSInteger) row makeIfNecessary: (BOOL) makeIfNecessary;
 @end
 
 @protocol NSTableViewDataSource <NSObject>
