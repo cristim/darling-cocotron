@@ -19,6 +19,20 @@
 - (BOOL) isFlipped { return YES; }
 @end
 
+@interface IntrinsicPopoverView : NSView {
+@public
+    NSSize _intrinsic;
+}
+@end
+@implementation IntrinsicPopoverView
+- (instancetype) initWithFrame: (NSRect) frame {
+    if ((self = [super initWithFrame: frame]))
+        _intrinsic = NSMakeSize(180, 120);
+    return self;
+}
+- (NSSize) intrinsicContentSize { return _intrinsic; }
+@end
+
 static int failures;
 static void expect(BOOL pass, const char *name) {
     fprintf(stderr, "%s %s\n", pass ? "PASS" : "FAIL", name);
@@ -118,6 +132,73 @@ int main(void) {
         threwDetached = [[ex name] isEqualToString:NSInternalInconsistencyException];
     }
     expect(threwDetached, "showRelativeToToolbarItem:detached raises NSInternalInconsistencyException");
+
+    // Zero-frame content view falls back to fittingSize/intrinsicContentSize
+    NSViewController *intrinsicVC = [[[NSViewController alloc] init] autorelease];
+    IntrinsicPopoverView *intrinsicContent = [[[IntrinsicPopoverView alloc] initWithFrame:NSZeroRect] autorelease];
+    [intrinsicVC setView:intrinsicContent];
+    NSPopover *intrinsicPop = [[[NSPopover alloc] init] autorelease];
+    [intrinsicPop setContentViewController:intrinsicVC];
+    [intrinsicPop showRelativeToToolbarItem:installed];
+    NSRect intrinsicFrame = [[intrinsicContent window] frame];
+    expect([intrinsicPop isShown] &&
+           fabs(NSWidth(intrinsicFrame) - 180.0) <= 1.0 &&
+           fabs(NSHeight(intrinsicFrame) - 120.0) <= 1.0,
+           "showRelativeToToolbarItem: falls back to fittingSize when contentSize and frame are zero");
+    [intrinsicPop close];
+
+    // Re-show after intrinsicContentSize changes
+    intrinsicContent->_intrinsic = NSMakeSize(220, 150);
+    [intrinsicPop showRelativeToToolbarItem:installed];
+    NSRect reshowFrame = [[intrinsicContent window] frame];
+    expect(fabs(NSWidth(reshowFrame) - 220.0) <= 1.0 &&
+           fabs(NSHeight(reshowFrame) - 150.0) <= 1.0,
+           "re-show picks up updated intrinsicContentSize");
+    [intrinsicPop close];
+
+    // Partial contentSize overrides only the specified axis
+    [intrinsicPop setContentSize:NSMakeSize(260, 0)];
+    [intrinsicPop showRelativeToToolbarItem:installed];
+    NSRect partialFrame = [[intrinsicContent window] frame];
+    expect(fabs(NSWidth(partialFrame) - 260.0) <= 1.0 &&
+           fabs(NSHeight(partialFrame) - 150.0) <= 1.0,
+           "partial contentSize preserves intrinsic height");
+    [intrinsicPop close];
+
+    // Explicit contentSize overrides both frame and intrinsicContentSize
+    [intrinsicPop setContentSize:NSMakeSize(300, 160)];
+    [intrinsicPop showRelativeToToolbarItem:installed];
+    NSRect explicitFrame = [[intrinsicContent window] frame];
+    expect(fabs(NSWidth(explicitFrame) - 300.0) <= 1.0 &&
+           fabs(NSHeight(explicitFrame) - 160.0) <= 1.0,
+           "explicit contentSize overrides frame and intrinsicContentSize");
+    [intrinsicPop close];
+
+    // Single-axis NSViewNoIntrinsicMetric uses frame for the unspecified axis
+    NSViewController *singleAxisVC = [[[NSViewController alloc] init] autorelease];
+    IntrinsicPopoverView *singleAxisView = [[[IntrinsicPopoverView alloc] initWithFrame:NSMakeRect(0, 0, 50, 90)] autorelease];
+    singleAxisView->_intrinsic = NSMakeSize(160, NSViewNoIntrinsicMetric);
+    [singleAxisVC setView:singleAxisView];
+    NSPopover *singleAxisPop = [[[NSPopover alloc] init] autorelease];
+    [singleAxisPop setContentViewController:singleAxisVC];
+    [singleAxisPop showRelativeToToolbarItem:installed];
+    NSRect singleAxisFrame = [[singleAxisView window] frame];
+    expect(fabs(NSWidth(singleAxisFrame) - 160.0) <= 1.0 &&
+           fabs(NSHeight(singleAxisFrame) - 90.0) <= 1.0,
+           "single-axis NSViewNoIntrinsicMetric falls back to frame height");
+    [singleAxisPop close];
+
+    // Zero-frame with NSViewNoIntrinsicMetric clamps to >= 1.0
+    NSViewController *zeroVC = [[[NSViewController alloc] init] autorelease];
+    NSView *zeroView = [[[NSView alloc] initWithFrame:NSZeroRect] autorelease];
+    [zeroVC setView:zeroView];
+    NSPopover *zeroPop = [[[NSPopover alloc] init] autorelease];
+    [zeroPop setContentViewController:zeroVC];
+    [zeroPop showRelativeToToolbarItem:installed];
+    NSRect zeroFrame = [[zeroView window] frame];
+    expect(NSWidth(zeroFrame) >= 1.0 && NSHeight(zeroFrame) >= 1.0,
+           "zero-frame with no intrinsic size clamps to >= 1.0");
+    [zeroPop close];
 
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);
