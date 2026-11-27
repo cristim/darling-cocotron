@@ -441,6 +441,17 @@ static NSTimer *_periodicTimer = nil;
     return monitor;
 }
 
++ (id) addGlobalMonitorForEventsMatchingMask: (NSEventMask) mask
+                                     handler: (void (^)(NSEvent *event)) block
+{
+    (void) mask;
+    if (!block)
+        return nil;
+    // Wayland/Darling has no cross-app global event stream; return an opaque
+    // token that removeMonitor: safely ignores.
+    return [[NSObject new] autorelease];
+}
+
 + (void) removeMonitor: (id) eventMonitor {
     if (eventMonitor && s_localMonitors)
         [s_localMonitors removeObjectIdenticalTo: eventMonitor];

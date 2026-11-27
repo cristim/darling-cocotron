@@ -53,6 +53,19 @@ int main(void) {
     expect(fabs(overridden - 0.25) < 1e-9,
            "+[NSEvent doubleClickInterval] reflects NSDisplay override");
 
+    id nilGlobal = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+                                                          handler:nil];
+    expect(nilGlobal == nil,
+           "+[NSEvent addGlobalMonitorForEventsMatchingMask:handler:] returns nil for nil block");
+
+    id globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+                                                              handler:^(NSEvent *event) {
+                                                                  (void)event;
+                                                              }];
+    expect(globalMonitor != nil,
+           "+[NSEvent addGlobalMonitorForEventsMatchingMask:handler:] returns token for non-nil block");
+    [NSEvent removeMonitor:globalMonitor];
+
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);
     _exit(failures ? 1 : 0);
