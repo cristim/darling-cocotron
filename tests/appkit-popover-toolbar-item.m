@@ -87,6 +87,8 @@ int main(void) {
         fprintf(stderr, "unexpected exception: %s\n", [[ex description] UTF8String]);
     }
     NSView *enclosing = [installed _enclosingView];
+    expect([installed performSelector:@selector(_view)] == enclosing && enclosing != nil,
+           "standard toolbar item _view returns _enclosingView");
     NSRect stdAnchor = [win convertRectToScreen:[enclosing convertRect:[enclosing bounds] toView:nil]];
     NSRect popFrame = [[content window] frame];
     expect(!threw && [popover isShown] && anchoredBelow(popFrame, stdAnchor),
@@ -232,6 +234,25 @@ int main(void) {
            [[[[content window] effectiveAppearance] name] isEqualToString:NSAppearanceNameDarkAqua],
            "resetting popover appearance to nil reverts to parent window DarkAqua");
     [popover close];
+
+    // Popover extending above screen visibleFrame flips below anchor
+    NSScreen *scr = [win screen] ?: [NSScreen mainScreen];
+    if (scr != nil && NSHeight([scr visibleFrame]) > 200.0) {
+        NSRect vis = [scr visibleFrame];
+        NSWindow *topWin = [[[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(vis) + 100, NSMaxY(vis) - 60, 200, 60)
+                                                        styleMask:NSWindowStyleMaskBorderless
+                                                          backing:NSBackingStoreBuffered
+                                                            defer:NO] autorelease];
+        [topWin orderFront:nil];
+        NSView *anchorView = [[[NSView alloc] initWithFrame:NSMakeRect(50, 10, 40, 40)] autorelease];
+        [[topWin contentView] addSubview:anchorView];
+        [popover showRelativeToRect:[anchorView bounds] ofView:anchorView preferredEdge:NSRectEdgeMaxY];
+        NSRect topPop = [[content window] frame];
+        expect(NSMaxY(topPop) <= NSMaxY(vis) + 1.0,
+               "popover extending above visibleFrame flips/clamps inside screen bounds");
+        [popover close];
+        [topWin close];
+    }
 
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);

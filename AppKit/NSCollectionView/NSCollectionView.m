@@ -181,33 +181,60 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void)_layoutLoadedItems {
     if (_loadedPaths == nil) return;
-    if (![_collectionViewLayout isKindOfClass:[NSCollectionViewFlowLayout class]])
-        [NSException raise:NSInvalidArgumentException format:@"collection reload requires a flow layout"];
-    NSCollectionViewFlowLayout *layout = (NSCollectionViewFlowLayout *)_collectionViewLayout;
-    NSSize size = [layout itemSize];
-    NSEdgeInsets inset = [layout sectionInset];
-    CGFloat line = [layout minimumLineSpacing], gap = [layout minimumInteritemSpacing];
-    if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0
-        || !isfinite(line) || !isfinite(gap) || line < 0 || gap < 0
-        || !isfinite(inset.top) || !isfinite(inset.left) || !isfinite(inset.bottom) || !isfinite(inset.right)
-        || inset.top < 0 || inset.left < 0 || inset.bottom < 0 || inset.right < 0)
-        [NSException raise:NSInvalidArgumentException format:@"invalid collection flow geometry"];
-    CGFloat available = NSWidth([self bounds]) - inset.left - inset.right;
-    if (!isfinite(available))
-        [NSException raise:NSInvalidArgumentException format:@"invalid collection width"];
-    NSUInteger columns = MAX(1, (NSUInteger)MAX(0, floor((available + gap) / (size.width + gap))));
-    CGFloat y = 0; NSInteger section = -1; NSUInteger index = 0;
-    for (NSIndexPath *path in _loadedPaths) {
-        if ([path section] != section) {
-            if (section >= 0) y += ((index + columns - 1) / columns) * (size.height + line) - line + inset.bottom;
-            section = [path section]; index = 0; y += inset.top;
+    if ([_collectionViewLayout isKindOfClass:[NSCollectionViewFlowLayout class]]) {
+        NSCollectionViewFlowLayout *layout = (NSCollectionViewFlowLayout *)_collectionViewLayout;
+        NSSize size = [layout itemSize];
+        NSEdgeInsets inset = [layout sectionInset];
+        CGFloat line = [layout minimumLineSpacing], gap = [layout minimumInteritemSpacing];
+        if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0
+            || !isfinite(line) || !isfinite(gap) || line < 0 || gap < 0
+            || !isfinite(inset.top) || !isfinite(inset.left) || !isfinite(inset.bottom) || !isfinite(inset.right)
+            || inset.top < 0 || inset.left < 0 || inset.bottom < 0 || inset.right < 0)
+            [NSException raise:NSInvalidArgumentException format:@"invalid collection flow geometry"];
+        CGFloat available = NSWidth([self bounds]) - inset.left - inset.right;
+        if (!isfinite(available))
+            [NSException raise:NSInvalidArgumentException format:@"invalid collection width"];
+        NSUInteger columns = MAX(1, (NSUInteger)MAX(0, floor((available + gap) / (size.width + gap))));
+        CGFloat y = 0; NSInteger section = -1; NSUInteger index = 0;
+        for (NSIndexPath *path in _loadedPaths) {
+            if ([path section] != section) {
+                if (section >= 0) y += ((index + columns - 1) / columns) * (size.height + line) - line + inset.bottom;
+                section = [path section]; index = 0; y += inset.top;
+            }
+            NSRect frame = NSMakeRect(inset.left + (index % columns) * (size.width + gap),
+                y + (index / columns) * (size.height + line), size.width, size.height);
+            [[[_loadedItems objectForKey:path] view] setFrame:frame]; index++;
         }
-        NSRect frame = NSMakeRect(inset.left + (index % columns) * (size.width + gap),
-            y + (index / columns) * (size.height + line), size.width, size.height);
-        [[[_loadedItems objectForKey:path] view] setFrame:frame]; index++;
+        CGFloat height = section < 0 ? 0 : y + ((index + columns - 1) / columns) * (size.height + line) - line + inset.bottom;
+        NSRect frame = [self frame]; frame.size.height = MAX(0, height);
+        [super setFrame:frame];
+        [self setNeedsDisplay:YES];
+        return;
     }
-    CGFloat height = section < 0 ? 0 : y + ((index + columns - 1) / columns) * (size.height + line) - line + inset.bottom;
-    NSRect frame = [self frame]; frame.size.height = MAX(0, height);
+
+    // Fallback layout for compositional / custom NSCollectionViewLayout subclasses.
+    CGFloat boundsW = NSWidth([self bounds]);
+    CGFloat maxW = (isfinite(boundsW) && boundsW > 100.0) ? boundsW : 100.0;
+    CGFloat x = 0, y = 0, rowH = 0;
+    for (NSIndexPath *path in _loadedPaths) {
+        NSView *itemView = [[_loadedItems objectForKey:path] view];
+        NSSize sz = [itemView frame].size;
+        if (sz.width <= 0 || sz.height <= 0)
+            sz = [itemView fittingSize];
+        if (sz.width <= 0) sz.width = maxW;
+        if (sz.height <= 0) sz.height = 28.0;
+        if (x > 0 && x + sz.width > maxW) {
+            x = 0;
+            y += rowH + 4.0;
+            rowH = 0;
+        }
+        [itemView setFrame:NSMakeRect(x, y, sz.width, sz.height)];
+        x += sz.width + 4.0;
+        rowH = MAX(rowH, sz.height);
+    }
+    CGFloat totalH = y + rowH;
+    NSRect frame = [self frame];
+    frame.size.height = MAX(0, totalH);
     [super setFrame:frame];
     [self setNeedsDisplay:YES];
 }

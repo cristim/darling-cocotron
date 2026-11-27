@@ -58,7 +58,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     while ([[self subviews] count])
         [[[self subviews] lastObject] removeFromSuperview];
 
-    if (view != nil)
+    if (view != nil && view != self)
         [self addSubview: view];
 }
 
@@ -74,9 +74,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setFrame: (NSRect) frame {
     [super setFrame: frame];
-    if ([_toolbarItem view] != nil) {
-        // Fix up the item viewWe
-        NSView *view = [_toolbarItem view];
+    NSView *view = [self view];
+    if (view != nil && view != self) {
+        // Fix up the item view
         // Center the subview within the bounds
         NSRect availableRect = [self availableRectForSubview];
         NSRect viewRect = [view frame];

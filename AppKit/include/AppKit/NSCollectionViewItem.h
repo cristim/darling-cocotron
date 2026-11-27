@@ -18,12 +18,17 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSViewController.h>
 
-@class NSCollectionView;
+@class NSCollectionView, NSImageView, NSTextField;
 
 @interface NSCollectionViewItem : NSViewController <NSCoding, NSCopying> {
     NSCollectionView *_collectionView;
+    NSImageView *_imageView;
+    NSTextField *_textField;
     BOOL _isSelected;
 }
+
+@property(assign) IBOutlet NSImageView *imageView;
+@property(assign) IBOutlet NSTextField *textField;
 
 - (NSCollectionView *) collectionView;
 
