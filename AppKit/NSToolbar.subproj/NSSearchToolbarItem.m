@@ -3,6 +3,10 @@
 #import <AppKit/NSSearchFieldCell.h>
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSEvent.h>
+#import <Foundation/NSValue.h>
+#import <objc/runtime.h>
+
+static char kAllowsButtonRepresentationKey;
 
 @interface NSSearchFieldCell (NSSearchToolbarItem)
 - (void) _setResignsFirstResponderWithCancel: (BOOL) value;
@@ -104,6 +108,19 @@
 - (void) setResignsFirstResponderWithCancel: (BOOL) value {
     _resignsFirstResponderWithCancel = value;
     [[_searchField cell] _setResignsFirstResponderWithCancel: value];
+}
+
+// Selector observed as an unrecognized selector on ICMSearchToolbarItem during search (rung 4);
+// BOOL property semantics and default YES are GUESS (rung 6). Associated object preserves ivar layout for guest subclasses.
+- (BOOL) allowsButtonRepresentation {
+    NSNumber *val = objc_getAssociatedObject(self, &kAllowsButtonRepresentationKey);
+    return val != nil ? [val boolValue] : YES;
+}
+
+- (void) setAllowsButtonRepresentation: (BOOL) value {
+    objc_setAssociatedObject(self, &kAllowsButtonRepresentationKey,
+                             [NSNumber numberWithBool: value],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (void) beginSearchInteraction {

@@ -10,6 +10,7 @@
 
 @property CGFloat preferredWidthForSearchField;
 @property BOOL resignsFirstResponderWithCancel;
+@property BOOL allowsButtonRepresentation;
 @property (retain) NSSearchField *searchField;
 
 - (void) beginSearchInteraction;

@@ -94,8 +94,21 @@ int main(void) {
 
     NSSearchToolbarItem *fresh = [[NSSearchToolbarItem alloc] initWithItemIdentifier:@"search"];
     if (![[fresh searchField] isKindOfClass:[NSSearchField class]] || [fresh view] != [fresh searchField] ||
-        ![fresh resignsFirstResponderWithCancel] || [fresh preferredWidthForSearchField] != 180)
+        ![fresh resignsFirstResponderWithCancel] || ![fresh allowsButtonRepresentation] ||
+        [fresh preferredWidthForSearchField] != 180)
         return 8;
+    [fresh setAllowsButtonRepresentation:NO];
+    if ([fresh allowsButtonRepresentation]) return 15;
+    [fresh setAllowsButtonRepresentation:YES];
+    if (![fresh allowsButtonRepresentation]) return 16;
+
+    NSImage *searchGlass = [NSImage imageNamed:@"NSSearchGlass"];
+    NSImage *stopTemplate = [NSImage imageNamed:NSImageNameStopProgressFreestandingTemplate];
+    if (searchGlass == nil || ![searchGlass isTemplate] || [searchGlass size].width <= 0)
+        return 17;
+    if (stopTemplate == nil || ![stopTemplate isTemplate] || [stopTemplate size].width <= 0)
+        return 18;
+
     NSSearchField *tiny = [[[NSSearchField alloc] initWithFrame:NSMakeRect(0, 0, 1, 1)] autorelease];
     [fresh setSearchField:tiny];
     if ([tiny frame].size.width != 180 || [tiny frame].size.height < 20 ||
@@ -109,6 +122,11 @@ int main(void) {
                                                      defer:NO] autorelease];
     [[win contentView] addSubview:tiny];
     [tiny setStringValue:@"query"];
+    __block int changeNotifs = 0;
+    id obs = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidChangeNotification
+                                                               object:tiny
+                                                                queue:nil
+                                                           usingBlock:^(NSNotification *n) { changeNotifs++; }];
     NSEvent *upInText = [NSEvent mouseEventWithType:NSLeftMouseUp
                                            location:[tiny convertPoint:NSMakePoint(20, 10) toView:nil]
                                       modifierFlags:0
@@ -119,7 +137,7 @@ int main(void) {
                                          clickCount:1
                                            pressure:1.0];
     [[tiny cell] trackMouse:upInText inRect:[tiny bounds] ofView:tiny untilMouseUp:NO];
-    if (![[tiny stringValue] isEqualToString:@"query"]) return 13;
+    if (![[tiny stringValue] isEqualToString:@"query"] || changeNotifs != 0) return 13;
     NSRect cancelRect = [[tiny cell] cancelButtonRectForBounds:[tiny bounds]];
     NSEvent *upInCancel = [NSEvent mouseEventWithType:NSLeftMouseUp
                                              location:[tiny convertPoint:NSMakePoint(NSMidX(cancelRect), NSMidY(cancelRect)) toView:nil]
@@ -131,8 +149,31 @@ int main(void) {
                                            clickCount:1
                                              pressure:1.0];
     [[tiny cell] trackMouse:upInCancel inRect:[tiny bounds] ofView:tiny untilMouseUp:NO];
-    if ([[tiny stringValue] length] != 0) return 14;
+    if ([[tiny stringValue] length] != 0 || changeNotifs != 1) return 14;
+
+    [win makeFirstResponder:tiny];
+    [tiny setStringValue:@"esc"];
+    NSEvent *escKey = [NSEvent keyEventWithType:NSKeyDown
+                                       location:NSZeroPoint
+                                  modifierFlags:0
+                                      timestamp:0
+                                   windowNumber:[win windowNumber]
+                                        context:nil
+                                     characters:@"\x1b"
+                    charactersIgnoringModifiers:@"\x1b"
+                                      isARepeat:NO
+                                        keyCode:53];
+    [[tiny currentEditor] interpretKeyEvents:@[escKey]];
+    if ([[tiny stringValue] length] != 0 || changeNotifs != 2) return 19;
+    [[NSNotificationCenter defaultCenter] removeObserver:obs];
     [fresh release];
+
+    // Escape is bound to cancelOperation:; every class that handled the old cancel: binding must still answer it.
+    NSString *escapeHandlers[] = {@"NSApplication", @"NSPopUpView", @"NSComboBoxView"};
+    for (int i = 0; i < 3; i++) {
+        Class c = NSClassFromString(escapeHandlers[i]);
+        if (c == Nil || ![c instancesRespondToSelector:@selector(cancelOperation:)]) return 20;
+    }
 
     @try {
         decodeItem(@"DecodedPlainView");

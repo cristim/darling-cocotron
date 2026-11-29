@@ -25,6 +25,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSSearchFieldCell.h>
 #import <AppKit/NSTextField.h>
 #import <AppKit/NSWindow.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSNotification.h>
 
 @implementation NSSearchFieldCell
 
@@ -156,6 +158,26 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return result;
 }
 
+// Shared by the cancel button and Escape: clear, report the change, send the cancel action, then resign or reselect.
+- (void) _cancelSearchInView: (NSControl *) view {
+    [view setStringValue: @""];
+    NSText *editor = [view currentEditor];
+    NSDictionary *userInfo = editor != nil
+            ? [NSDictionary dictionaryWithObject: editor forKey: @"NSFieldEditor"]
+            : nil;
+    [[NSNotificationCenter defaultCenter]
+            postNotificationName: NSControlTextDidChangeNotification
+                          object: view
+                        userInfo: userInfo];
+    if ([_cancelButtonCell action] != NULL)
+        [view sendAction: [_cancelButtonCell action] to: [_cancelButtonCell target]];
+
+    if (_resignsFirstResponderWithCancel)
+        [[view window] makeFirstResponder: nil];
+    else if ([view respondsToSelector: @selector(selectText:)])
+        [(NSTextField *) view selectText: nil];
+}
+
 - (void) _setResignsFirstResponderWithCancel: (BOOL) value {
     _resignsFirstResponderWithCancel = value;
 }
@@ -191,12 +213,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                inRect: cancelRect
                                ofView: view
                          untilMouseUp: YES]) {
-        [(NSControl *) view setStringValue: @""];
-
-        if (_resignsFirstResponderWithCancel)
-            [[view window] makeFirstResponder: nil];
-        else if ([view respondsToSelector: @selector(selectText:)])
-            [(NSTextField *) view selectText: nil];
+        [self _cancelSearchInView: (NSControl *) view];
         return YES;
     }
 

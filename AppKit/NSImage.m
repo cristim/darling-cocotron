@@ -449,6 +449,33 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 // The Add and Remove template artwork is not installed with AppKit, so the named images are drawn
 // instead: a plus and a minus in a 12 point square, as template images.
 + (NSImage *) _drawnTemplateNamed: (NSString *) name {
+    if ([name isEqualToString: @"NSSearchGlass"]) {
+        NSImage *image = [self imageWithSystemSymbolName: @"magnifyingglass"
+                                accessibilityDescription: nil];
+        [image setName: name];
+        return image;
+    }
+    if ([name isEqualToString: NSImageNameStopProgressFreestandingTemplate] ||
+        [name isEqualToString: NSImageNameStopProgressTemplate]) {
+        NSSize size = NSMakeSize(12, 12);
+        NSImage *image = [self imageWithSize: size
+                                     flipped: NO
+                              drawingHandler: ^BOOL(NSRect rect) {
+            NSBezierPath *path = [NSBezierPath bezierPath];
+            [path setLineWidth: 1.5];
+            [path moveToPoint: NSMakePoint(2.5, 2.5)];
+            [path lineToPoint: NSMakePoint(9.5, 9.5)];
+            [path moveToPoint: NSMakePoint(2.5, 9.5)];
+            [path lineToPoint: NSMakePoint(9.5, 2.5)];
+            [[NSColor blackColor] setStroke];
+            [path stroke];
+            return YES;
+        }];
+        [image setTemplate: YES];
+        [image setName: name];
+        return image;
+    }
+
     BOOL add = [name isEqualToString: NSImageNameAddTemplate];
 
     if (!add && ![name isEqualToString: NSImageNameRemoveTemplate])
