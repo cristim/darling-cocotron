@@ -60,6 +60,37 @@ int main(void) {
            "makeFirstResponder:refuser succeeds");
     expect(![win makeFirstResponder:nil] && [win firstResponder] == refuser && refuser.resignCount == 1,
            "makeFirstResponder:nil returns NO when current responder refuses resign");
+    refuser.allowResign = YES;
+
+    NSTextField *tf = [[[NSTextField alloc] initWithFrame:NSMakeRect(10, 10, 120, 24)] autorelease];
+    [[win contentView] addSubview:tf];
+    expect([win makeFirstResponder:tf] && [tf currentEditor] != nil && [win firstResponder] == [tf currentEditor],
+           "makeFirstResponder: on editable NSTextField activates field editor");
+    [tf setStringValue:@"hello"];
+    expect([tf currentEditor] != nil && [win firstResponder] == [tf currentEditor] &&
+           [[[tf currentEditor] string] isEqualToString:@"hello"],
+           "setStringValue: on active NSTextField updates field editor without abortEditing");
+    NSAttributedString *attr = [[[NSAttributedString alloc] initWithString:@"world"] autorelease];
+    [tf setAttributedStringValue:attr];
+    NSTextView *editorView = (NSTextView *)[tf currentEditor];
+    expect(editorView != nil && [win firstResponder] == editorView &&
+           [[editorView string] isEqualToString:@"world"] &&
+           [[[editorView textStorage] attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] isEqual:[tf font]],
+           "setAttributedStringValue: on active NSTextField updates field editor and preserves font without abortEditing");
+    [tf setObjectValue:@"obj"];
+    expect([tf currentEditor] != nil && [win firstResponder] == [tf currentEditor] &&
+           [[[tf currentEditor] string] isEqualToString:@"obj"],
+           "setObjectValue: on active NSTextField updates field editor without abortEditing");
+
+    NSRect contentRect = NSMakeRect(0, 0, 200, 100);
+    NSRect chromelessFullSize = [NSWindow frameRectForContentRect:contentRect
+                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView];
+    NSRect titledFullSize = [NSWindow frameRectForContentRect:contentRect
+                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView];
+    expect(NSEqualSizes(chromelessFullSize.size, contentRect.size),
+           "NSWindowStyleMaskTitled|NSWindowStyleMaskFullSizeContentView without buttons adds no title bar height");
+    expect(titledFullSize.size.height > contentRect.size.height,
+           "NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskFullSizeContentView keeps title bar height");
 
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);

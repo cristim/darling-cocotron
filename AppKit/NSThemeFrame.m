@@ -63,7 +63,10 @@ static const CGFloat kTitleBarHeight = 28.0;
 @implementation NSThemeFrame
 
 + (CGFloat) titleBarHeightForStyleMask: (NSUInteger) styleMask {
-    if (styleMask & NSWindowStyleMaskTitled)
+    if ((styleMask & NSWindowStyleMaskTitled) &&
+        !((styleMask & NSWindowStyleMaskFullSizeContentView) &&
+          !(styleMask & (NSWindowStyleMaskClosable |
+                         NSWindowStyleMaskMiniaturizable))))
         return kTitleBarHeight;
     return 0.0;
 }
@@ -241,6 +244,9 @@ static const CGFloat kTitleBarHeight = 28.0;
     NSRectFill(bar);
     [[NSColor colorWithCalibratedWhite: 0.78 alpha: 1.0] setFill];
     NSRectFill(NSMakeRect(NSMinX(bar), NSMinY(bar), NSWidth(bar), 1.0));
+
+    if ([[self window] titleVisibility] == NSWindowTitleHidden)
+        return;
 
     NSString *title = [[self window] title];
     if ([title length] == 0)
