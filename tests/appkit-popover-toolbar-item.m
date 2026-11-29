@@ -6,6 +6,7 @@
  */
 #import <AppKit/AppKit.h>
 #include <math.h>
+#include <objc/runtime.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -17,6 +18,18 @@
 @end
 @implementation FlippedToolbarView
 - (BOOL) isFlipped { return YES; }
+@end
+
+@interface NonKeyChildPanel : NSPanel
+@end
+@implementation NonKeyChildPanel
+- (BOOL) canBecomeKeyWindow { return NO; }
+@end
+
+@interface NSObject (WaylandPopupTestHooks)
+- (id) platformWindow;
+- (BOOL) isPopoverPanel;
+- (id) _keyboardTargetWindow;
 @end
 
 @interface IntrinsicPopoverView : NSView {
@@ -284,6 +297,33 @@ int main(void) {
                                            keyCode:53];
     [NSApp sendEvent:escapeKey];
     expect(![popover isShown], "transient popover closes on Escape");
+
+    [win makeKeyAndOrderFront:nil];
+    NonKeyChildPanel *childPanel = [[[NonKeyChildPanel alloc]
+            initWithContentRect:NSMakeRect(120, 120, 200, 140)
+                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView
+                        backing:NSBackingStoreBuffered
+                          defer:NO] autorelease];
+    [win addChildWindow:childPanel ordered:NSWindowAbove];
+    id childPlatform = [childPanel respondsToSelector:@selector(platformWindow)]
+                               ? [childPanel platformWindow]
+                               : nil;
+    if ([childPlatform respondsToSelector:@selector(isPopoverPanel)]) {
+        expect([childPlatform isPopoverPanel],
+               "non-key child NSPanel attached to parentWindow is classified as isPopoverPanel");
+    }
+    id display = [NSClassFromString(@"NSDisplay") performSelector:@selector(currentDisplay)];
+    if ([display respondsToSelector:@selector(_keyboardTargetWindow)] && childPlatform != nil) {
+        Ivar kbIvar = class_getInstanceVariable(object_getClass(display), "_keyboardWindow");
+        id prevKb = kbIvar ? object_getIvar(display, kbIvar) : nil;
+        if (kbIvar)
+            object_setIvar(display, kbIvar, childPlatform);
+        expect([display _keyboardTargetWindow] == [win platformWindow],
+               "_keyboardTargetWindow routes keyboard input to keyWindow when non-key child panel has keyboard focus");
+        if (kbIvar)
+            object_setIvar(display, kbIvar, prevKb);
+    }
+    [win removeChildWindow:childPanel];
 
     [pool drain];
     fprintf(stderr, "RESULT failures=%d\n", failures);

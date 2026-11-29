@@ -1455,7 +1455,9 @@ static NSUInteger modifierDeviceMask(int code) {
     NSWindow *keyNSWindow = [NSApp keyWindow];
     id keyPlatform = [keyNSWindow platformWindow];
     if ([keyPlatform isKindOfClass: [WaylandWindow class]] &&
-        (window == nil || [[window delegate] attachedSheet] == keyNSWindow))
+        (window == nil ||
+         [[window delegate] attachedSheet] == keyNSWindow ||
+         ![[window delegate] canBecomeKeyWindow]))
         window = keyPlatform;
     return window;
 }

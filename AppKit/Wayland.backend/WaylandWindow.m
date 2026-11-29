@@ -224,12 +224,15 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 }
 
 - (BOOL) isPopoverPanel {
-    if ([self isMenuWindow])
+    if ([self isMenuWindow] || [self isTooltip])
         return NO;
-    return [_delegate isKindOfClass: NSClassFromString(@"NSPanel")] &&
-           (_styleMask & NSWindowStyleMaskTitled) == 0 &&
-           _level >= NSPopUpMenuWindowLevel &&
-           ![self isTooltip];
+    if (![_delegate isKindOfClass: NSClassFromString(@"NSPanel")])
+        return NO;
+    if ((_styleMask & NSWindowStyleMaskTitled) == 0 &&
+        _level >= NSPopUpMenuWindowLevel)
+        return YES;
+    return [_delegate parentWindow] != nil &&
+           ![_delegate canBecomeKeyWindow];
 }
 
 - (BOOL) isMenuOrPopover {
