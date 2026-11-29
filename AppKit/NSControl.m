@@ -41,6 +41,10 @@ NSString *const NSControlTextDidChangeNotification =
 NSString *const NSControlTextDidEndEditingNotification =
         @"NSControlTextDidEndEditingNotification";
 
+@interface NSCell (EditorDirty)
+- (void) _setEditorDirty: (BOOL) dirty;
+@end
+
 @implementation NSControl
 
 @synthesize allowsExpansionToolTips = _allowsExpansionToolTips;
@@ -622,6 +626,7 @@ static NSMutableDictionary *cellClassDictionary = nil;
 - (void) textDidBeginEditing: (NSNotification *) note {
     if ([note object] != _currentEditor)
         return;
+    [[self selectedCell] _setEditorDirty: YES];
 
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSControlTextDidBeginEditingNotification
@@ -646,6 +651,7 @@ static NSMutableDictionary *cellClassDictionary = nil;
     if ([note object] != _currentEditor)
         return;
 
+    [[self selectedCell] _setEditorDirty: YES];
     // FIX, Add formatter logic here
     [[self selectedCell] setStringValue: [[note object] string]];
 

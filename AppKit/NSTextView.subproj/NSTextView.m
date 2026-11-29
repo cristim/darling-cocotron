@@ -2629,12 +2629,13 @@ static NSTextView *s_targetTextView = nil;
                 [[[NSParagraphStyle defaultParagraphStyle] mutableCopy]
                         autorelease];
         [style setAlignment: _textAlignment];
-        NSDictionary *attributes = [NSDictionary
-                dictionaryWithObjectsAndKeys: _font, NSFontAttributeName, style,
-                                              NSParagraphStyleAttributeName,
-                                              nil];
-        if (attributes &&
-            [attributes isEqualToDictionary: [self typingAttributes]] == NO) {
+        NSFont *font = _font ?: [NSFont userFontOfSize: 0];
+        NSMutableDictionary *attributes =
+                [NSMutableDictionary dictionaryWithObject: style
+                                                   forKey: NSParagraphStyleAttributeName];
+        if (font != nil)
+            [attributes setObject: font forKey: NSFontAttributeName];
+        if ([attributes isEqualToDictionary: [self typingAttributes]] == NO) {
             [self setTypingAttributes: attributes];
         }
         return;
@@ -2677,9 +2678,11 @@ static NSTextView *s_targetTextView = nil;
 // Should this be related to typingAttributes somehow?
 - (NSDictionary *) _stringAttributes {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
-
-    [result setObject: _font forKey: NSFontAttributeName];
-    [result setObject: _textColor forKey: NSForegroundColorAttributeName];
+    NSFont *font = _font ?: [NSFont userFontOfSize: 0];
+    if (font != nil)
+        [result setObject: font forKey: NSFontAttributeName];
+    if (_textColor != nil)
+        [result setObject: _textColor forKey: NSForegroundColorAttributeName];
     return result;
 }
 
@@ -2927,9 +2930,11 @@ static NSTextView *s_targetTextView = nil;
     [font retain];
     [_font release];
     _font = font;
-    [self _addAttribute: NSFontAttributeName
-                  value: _font
-                  range: NSMakeRange(0, [[self textStorage] length])];
+    NSRange allRange = NSMakeRange(0, [[self textStorage] length]);
+    if (_font != nil)
+        [self _addAttribute: NSFontAttributeName value: _font range: allRange];
+    else
+        [self _removeAttribute: NSFontAttributeName range: allRange];
     [self _updateTypingAttributes];
 }
 
@@ -2939,7 +2944,10 @@ static NSTextView *s_targetTextView = nil;
         [_font release];
         _font = font;
     }
-    [self _addAttribute: NSFontAttributeName value: font range: range];
+    if (font != nil)
+        [self _addAttribute: NSFontAttributeName value: font range: range];
+    else
+        [self _removeAttribute: NSFontAttributeName range: range];
     [self _updateTypingAttributes];
 }
 

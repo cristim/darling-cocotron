@@ -31,6 +31,26 @@ static void expect(BOOL pass, const char *name) {
 - (BOOL)resignFirstResponder { _resignCount++; return _allowResign; }
 @end
 
+@interface KVOTextFieldObserver : NSObject
+@property (nonatomic, retain) id lastOldValue;
+@property (nonatomic, retain) id lastNewValue;
+@end
+@implementation KVOTextFieldObserver
+- (void)dealloc {
+    [_lastOldValue release];
+    [_lastNewValue release];
+    [super dealloc];
+}
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context
+{
+    self.lastOldValue = [change objectForKey:NSKeyValueChangeOldKey];
+    self.lastNewValue = [change objectForKey:NSKeyValueChangeNewKey];
+}
+@end
+
 int main(void) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     [NSApplication sharedApplication];
@@ -63,29 +83,45 @@ int main(void) {
     refuser.allowResign = YES;
 
     NSTextField *tf = [[[NSTextField alloc] initWithFrame:NSMakeRect(10, 10, 120, 24)] autorelease];
+    [tf setAlignment:NSTextAlignmentRight];
     [[win contentView] addSubview:tf];
+    KVOTextFieldObserver *kvoObs = [[[KVOTextFieldObserver alloc] init] autorelease];
+    [tf addObserver:kvoObs
+         forKeyPath:@"objectValue"
+            options:NSKeyValueObservingOptionOld | NSKeyValueObservingOptionNew
+            context:NULL];
     expect([win makeFirstResponder:tf] && [tf currentEditor] != nil && [win firstResponder] == [tf currentEditor],
            "makeFirstResponder: on editable NSTextField activates field editor");
     [tf setStringValue:@"hello"];
+    NSTextView *editorView = (NSTextView *)[tf currentEditor];
+    NSParagraphStyle *pStyle = [[editorView textStorage] attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
     expect([tf currentEditor] != nil && [win firstResponder] == [tf currentEditor] &&
-           [[[tf currentEditor] string] isEqualToString:@"hello"],
-           "setStringValue: on active NSTextField updates field editor without abortEditing");
+           [[tf stringValue] isEqualToString:@"hello"] &&
+           [[[tf currentEditor] string] isEqualToString:@"hello"] &&
+           [kvoObs.lastNewValue isEqual:@"hello"] &&
+           pStyle != nil && [pStyle alignment] == NSTextAlignmentRight,
+           "setStringValue: on active NSTextField updates field editor, KVO, and paragraph alignment without abortEditing");
     NSAttributedString *attr = [[[NSAttributedString alloc] initWithString:@"world"] autorelease];
     [tf setAttributedStringValue:attr];
-    NSTextView *editorView = (NSTextView *)[tf currentEditor];
     expect(editorView != nil && [win firstResponder] == editorView &&
+           [[tf objectValue] isKindOfClass:[NSAttributedString class]] &&
            [[editorView string] isEqualToString:@"world"] &&
+           [kvoObs.lastOldValue isEqual:@"hello"] &&
            [[[editorView textStorage] attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] isEqual:[tf font]],
-           "setAttributedStringValue: on active NSTextField updates field editor and preserves font without abortEditing");
+           "setAttributedStringValue: on active NSTextField updates field editor, KVO old value, and preserves font without abortEditing");
     [tf setObjectValue:@"obj"];
     expect([tf currentEditor] != nil && [win firstResponder] == [tf currentEditor] &&
-           [[[tf currentEditor] string] isEqualToString:@"obj"],
-           "setObjectValue: on active NSTextField updates field editor without abortEditing");
+           [[tf stringValue] isEqualToString:@"obj"] &&
+           [[[tf currentEditor] string] isEqualToString:@"obj"] &&
+           [kvoObs.lastOldValue isEqual:attr] &&
+           [kvoObs.lastNewValue isEqual:@"obj"],
+           "setObjectValue: on active NSTextField updates field editor and KVO without abortEditing");
+    [tf removeObserver:kvoObs forKeyPath:@"objectValue"];
 
     NSRect contentRect = NSMakeRect(0, 0, 200, 100);
-    NSRect chromelessFullSize = [NSWindow frameRectForContentRect:contentRect
+    NSRect chromelessFullSize = [NSPanel frameRectForContentRect:contentRect
                                                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView];
-    NSRect titledFullSize = [NSWindow frameRectForContentRect:contentRect
+    NSRect titledFullSize = [NSPanel frameRectForContentRect:contentRect
                                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView];
     expect(NSEqualSizes(chromelessFullSize.size, contentRect.size),
            "NSWindowStyleMaskTitled|NSWindowStyleMaskFullSizeContentView without buttons adds no title bar height");
