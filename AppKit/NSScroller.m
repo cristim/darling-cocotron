@@ -208,6 +208,13 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
 
 - (void) setFrame: (NSRect) frame {
     [super setFrame: frame];
+    sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
+    [self checkSpaceForParts];
+}
+
+- (void) setFrameSize: (NSSize) size {
+    [super setFrameSize: size];
+    sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
     [self checkSpaceForParts];
 }
 
@@ -543,6 +550,9 @@ static inline CGFloat roundFloat(CGFloat value) {
 }
 
 - (void) drawRect: (NSRect) rect {
+    if (![self isEnabled]) {
+        return;
+    }
     NSRect decPage = [self rectForPart: NSScrollerDecrementPage];
     NSRect incPage = [self rectForPart: NSScrollerIncrementPage];
     NSRect slot = [self rectForPart: NSScrollerKnobSlot];

@@ -594,7 +594,10 @@ static NSMutableDictionary *cellClassDictionary = nil;
 }
 
 - (NSSize) intrinsicContentSize {
-    return [[self cell] cellSize];
+    NSCell *cell = [self cell];
+    if (cell == nil)
+        return [super intrinsicContentSize];
+    return [cell cellSize];
 }
 
 - (void) sizeToFit {
