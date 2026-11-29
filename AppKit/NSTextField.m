@@ -31,6 +31,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextView.h>
 #import <AppKit/NSWindow.h>
 
+@interface NSTextView (TypingAttributesPrivate)
+- (void) _updateTypingAttributes;
+@end
+
 @interface NSTextFieldCell (Private)
 
 - (CGFloat) _fontSize;
@@ -361,9 +365,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 if ([_currentEditor isKindOfClass: [NSTextView class]]) {
                     NSTextView *textview = (NSTextView *) _currentEditor;
                     NSAttributedString *text = [textview textStorage];
-                    NSAttributedString *string = [[[NSAttributedString alloc]
+                    NSAttributedString *attrStr = [[[NSAttributedString alloc]
                             initWithAttributedString: text] autorelease];
-                    [[self selectedCell] setAttributedStringValue: string];
+                    [[self selectedCell] setAttributedStringValue: attrStr];
                 } else {
                     [[self selectedCell] setStringValue: string];
                 }
@@ -515,41 +519,97 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_currentEditor setSelectable: [self isSelectable]];
 }
 
+- (NSString *) _stringForTargetValue: (id) targetValue {
+    NSString *str = nil;
+    if ([self formatter] != nil)
+        str = [[self formatter] editingStringForObjectValue: targetValue]
+                      ?: [[self formatter] stringForObjectValue: targetValue];
+    if (str == nil) {
+        if ([targetValue isKindOfClass: [NSString class]])
+            str = (NSString *) targetValue;
+        else if ([targetValue isKindOfClass: [NSAttributedString class]])
+            str = [(NSAttributedString *) targetValue string];
+        else if ([targetValue respondsToSelector: @selector(descriptionWithLocale:)])
+            str = [targetValue descriptionWithLocale: [NSLocale currentLocale]];
+        else if ([targetValue respondsToSelector: @selector(description)])
+            str = [targetValue description];
+    }
+    return str ?: @"";
+}
+
 - (void) _syncCurrentEditorSelectingEntireString: (BOOL) isEntireString
                                    previousRange: (NSRange) selectedRange
                                       attributed: (BOOL) useAttributed
+                                     targetValue: (id) targetValue
 {
-    [self invalidateIntrinsicContentSize];
-    [self setNeedsDisplay: YES];
-    NSAttributedString *attrValue = useAttributed ? [self attributedStringValue] : nil;
-    if (useAttributed &&
-        [_currentEditor isKindOfClass: [NSTextView class]] &&
-        [attrValue length] > 0) {
-        NSMutableAttributedString *mutableAttr =
-                [[attrValue mutableCopy] autorelease];
-        NSFont *defaultFont = [self font] ?: [_currentEditor font];
-        if (defaultFont != nil) {
+    NSAttributedString *attrValue = [targetValue isKindOfClass: [NSAttributedString class]]
+                                            ? (NSAttributedString *) targetValue
+                                            : nil;
+    if ([_currentEditor isKindOfClass: [NSTextView class]]) {
+        NSTextView *editorView = (NSTextView *) _currentEditor;
+        NSTextStorage *storage = [editorView textStorage];
+        NSMutableParagraphStyle *paraStyle =
+                [[[NSParagraphStyle defaultParagraphStyle] mutableCopy]
+                        autorelease];
+        [paraStyle setAlignment: [self alignment]];
+        [paraStyle setLineBreakMode: [self lineBreakMode]];
+        if (useAttributed && [attrValue length] > 0) {
+            NSMutableAttributedString *mutableAttr =
+                    [[attrValue mutableCopy] autorelease];
+            NSFont *defaultFont = [self font] ?: [_currentEditor font];
+            if (defaultFont != nil) {
+                NSUInteger length = [mutableAttr length];
+                NSUInteger index = 0;
+                while (index < length) {
+                    NSRange effRange = NSMakeRange(0, 0);
+                    id fontAttr = [mutableAttr attribute: NSFontAttributeName
+                                                 atIndex: index
+                                          effectiveRange: &effRange];
+                    if (fontAttr == nil && effRange.length > 0) {
+                        [mutableAttr addAttribute: NSFontAttributeName
+                                            value: defaultFont
+                                            range: effRange];
+                    }
+                    if (effRange.length == 0)
+                        break;
+                    index = NSMaxRange(effRange);
+                }
+            }
             NSUInteger length = [mutableAttr length];
             NSUInteger index = 0;
             while (index < length) {
                 NSRange effRange = NSMakeRange(0, 0);
-                id fontAttr = [mutableAttr attribute: NSFontAttributeName
-                                             atIndex: index
-                                      effectiveRange: &effRange];
-                if (fontAttr == nil && effRange.length > 0) {
-                    [mutableAttr addAttribute: NSFontAttributeName
-                                        value: defaultFont
+                id styleAttr = [mutableAttr attribute: NSParagraphStyleAttributeName
+                                              atIndex: index
+                                       effectiveRange: &effRange];
+                if (styleAttr == nil && effRange.length > 0) {
+                    [mutableAttr addAttribute: NSParagraphStyleAttributeName
+                                        value: paraStyle
                                         range: effRange];
                 }
                 if (effRange.length == 0)
                     break;
                 index = NSMaxRange(effRange);
             }
+            [storage setAttributedString: mutableAttr];
+        } else {
+            NSString *str = [self _stringForTargetValue: targetValue];
+            NSMutableDictionary *attrs = [NSMutableDictionary
+                    dictionaryWithObject: paraStyle
+                                  forKey: NSParagraphStyleAttributeName];
+            NSFont *defaultFont = [self font] ?: [_currentEditor font];
+            if (defaultFont != nil)
+                [attrs setObject: defaultFont forKey: NSFontAttributeName];
+            NSColor *color = [self textColor] ?: [_currentEditor textColor];
+            if (color != nil)
+                [attrs setObject: color forKey: NSForegroundColorAttributeName];
+            NSAttributedString *plainAttr = [[[NSAttributedString alloc]
+                    initWithString: str
+                        attributes: attrs] autorelease];
+            [storage setAttributedString: plainAttr];
         }
-        [[(NSTextView *) _currentEditor textStorage]
-                setAttributedString: mutableAttr];
     } else {
-        [_currentEditor setString: [self stringValue]];
+        [_currentEditor setString: [self _stringForTargetValue: targetValue]];
     }
 
     NSRange entireString = NSMakeRange(0, [[_currentEditor string] length]);
@@ -562,6 +622,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             selectedRange.length = entireString.length - selectedRange.location;
         [_currentEditor setSelectedRange: selectedRange];
     }
+    if ([_currentEditor isKindOfClass: [NSTextView class]])
+        [(NSTextView *) _currentEditor _updateTypingAttributes];
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsDisplay: YES];
 }
 
 - (void) setObjectValue: (id<NSCopying>) object {
@@ -572,11 +636,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         BOOL isEntireString =
                 NSEqualRanges(selectedRange,
                               NSMakeRange(0, [[_currentEditor string] length]));
-        [[self selectedCell] setObjectValue: object];
         BOOL isAttr = [(id) object isKindOfClass: [NSAttributedString class]];
+        [[self selectedCell] setObjectValue: object];
         [self _syncCurrentEditorSelectingEntireString: isEntireString
                                         previousRange: selectedRange
-                                           attributed: isAttr];
+                                           attributed: isAttr
+                                          targetValue: [[self selectedCell] objectValue]];
     }
 }
 
@@ -591,7 +656,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         [[self selectedCell] setStringValue: value];
         [self _syncCurrentEditorSelectingEntireString: isEntireString
                                         previousRange: selectedRange
-                                           attributed: NO];
+                                           attributed: NO
+                                          targetValue: [[self selectedCell] objectValue]];
     }
 }
 
@@ -606,7 +672,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         [[self selectedCell] setAttributedStringValue: value];
         [self _syncCurrentEditorSelectingEntireString: isEntireString
                                         previousRange: selectedRange
-                                           attributed: YES];
+                                           attributed: YES
+                                          targetValue: [[self selectedCell] objectValue]];
     }
 }
 
