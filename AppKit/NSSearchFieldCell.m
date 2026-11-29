@@ -182,8 +182,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
               ofView: (NSView *) view
         untilMouseUp: (BOOL) untilMouseUp
 {
-    if ([_cancelButtonCell trackMouse: event
-                               inRect: [self cancelButtonRectForBounds: frame]
+    NSPoint point = [view convertPoint: [event locationInWindow] fromView: nil];
+    NSRect cancelRect = [self cancelButtonRectForBounds: frame];
+
+    if ([[self attributedStringValue] length] > 0 &&
+        NSMouseInRect(point, cancelRect, [view isFlipped]) &&
+        [_cancelButtonCell trackMouse: event
+                               inRect: cancelRect
                                ofView: view
                          untilMouseUp: YES]) {
         [(NSControl *) view setStringValue: @""];

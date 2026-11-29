@@ -103,6 +103,35 @@ int main(void) {
         return 11;
     [[tiny cell] setAccessibilitySharedFocusElements:@[tiny]];
     if ([[tiny cell] accessibilitySharedFocusElements] != nil) return 12;
+    NSWindow *win = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 40)
+                                                 styleMask:NSWindowStyleMaskBorderless
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO] autorelease];
+    [[win contentView] addSubview:tiny];
+    [tiny setStringValue:@"query"];
+    NSEvent *upInText = [NSEvent mouseEventWithType:NSLeftMouseUp
+                                           location:[tiny convertPoint:NSMakePoint(20, 10) toView:nil]
+                                      modifierFlags:0
+                                          timestamp:0
+                                       windowNumber:[win windowNumber]
+                                            context:nil
+                                        eventNumber:1
+                                         clickCount:1
+                                           pressure:1.0];
+    [[tiny cell] trackMouse:upInText inRect:[tiny bounds] ofView:tiny untilMouseUp:NO];
+    if (![[tiny stringValue] isEqualToString:@"query"]) return 13;
+    NSRect cancelRect = [[tiny cell] cancelButtonRectForBounds:[tiny bounds]];
+    NSEvent *upInCancel = [NSEvent mouseEventWithType:NSLeftMouseUp
+                                             location:[tiny convertPoint:NSMakePoint(NSMidX(cancelRect), NSMidY(cancelRect)) toView:nil]
+                                        modifierFlags:0
+                                            timestamp:0
+                                         windowNumber:[win windowNumber]
+                                              context:nil
+                                          eventNumber:2
+                                           clickCount:1
+                                             pressure:1.0];
+    [[tiny cell] trackMouse:upInCancel inRect:[tiny bounds] ofView:tiny untilMouseUp:NO];
+    if ([[tiny stringValue] length] != 0) return 14;
     [fresh release];
 
     @try {
