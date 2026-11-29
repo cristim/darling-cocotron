@@ -127,6 +127,35 @@ int main(void) {
     expect([[emptyTable selectedRowIndexes] count] == 0 && [emptyTable selectedRow] == -1,
            "empty table with allowsEmptySelection=NO does not select out-of-bounds row 0");
 
+    // NSControl with nil cell returns NSViewNoIntrinsicMetric; NSTableView intrinsicContentSize sums columns and rows
+    NSControl *celllessControl = [[[NSControl alloc] initWithFrame:NSMakeRect(0, 0, 50, 50)] autorelease];
+    [celllessControl setCell:nil];
+    NSSize celllessIntrinsic = [celllessControl intrinsicContentSize];
+    expect(celllessIntrinsic.width == NSViewNoIntrinsicMetric && celllessIntrinsic.height == NSViewNoIntrinsicMetric,
+           "NSControl without cell returns NSViewNoIntrinsicMetric instead of {0, 0}");
+
+    [col setWidth:120];
+    [table setRowHeight:20];
+    [table setIntercellSpacing:NSMakeSize(2, 4)];
+    NSSize tableIntrinsic = [table intrinsicContentSize];
+    expect(tableIntrinsic.width == 122 && tableIntrinsic.height == 3 * 24,
+           "NSTableView intrinsicContentSize sums column widths and row heights");
+
+    // NSScroller updates isVertical when resized from horizontal/square nib bounds to vertical
+    NSScroller *scroller = [[[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 100, 15)] autorelease];
+    expect(![scroller isVertical], "horizontal scroller reports isVertical == NO");
+    [scroller setFrame:NSMakeRect(0, 0, 15, 200)];
+    expect([scroller isVertical], "scroller resized to vertical frame updates isVertical == YES");
+
+    // NSScrollView setAutohidesScrollers:YES re-tiles and hides unneeded scrollers
+    NSScrollView *sv = [[[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)] autorelease];
+    NSView *doc = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+    [sv setDocumentView:doc];
+    [sv setHasVerticalScroller:YES];
+    [sv setAutohidesScrollers:YES];
+    expect([[sv verticalScroller] isHidden],
+           "setAutohidesScrollers:YES immediately tiles and hides vertical scroller when document fits");
+
     [table removeObserver:obs forKeyPath:@"selectedRowIndexes"];
     [table unbind:@"selectionIndexes"];
     [table unbind:@"content"];

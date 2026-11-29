@@ -2,6 +2,7 @@
 #import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSLayoutGuide.h>
 #import <AppKit/NSStackView.h>
+#import <AppKit/NSWindow.h>
 #import <Foundation/NSException.h>
 #include "third_party/kiwi/kiwi.h"
 #include <map>
@@ -68,7 +69,8 @@ class Layout {
         // Auto Layout y values increase downwards in AppKit too, so an unflipped
         // root's y is measured from its top edge.
         bool flipped = [root isFlipped];
-        double top = NSMaxY([root bounds]);
+        Geometry &rootGeom = geometry.at(root);
+        kiwi::Expression top = rootGeom.y + rootGeom.height;
         switch (attr) {
         case NSLayoutAttributeLeft: return kiwi::Term(g.x);
         case NSLayoutAttributeRight: return g.x + g.width;
@@ -156,7 +158,16 @@ public:
             NSRect frame = view == root ? [root bounds] : [view convertRect:[view bounds] toView:root];
             if (view == root) {
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
-                add(g.width == frame.size.width); add(g.height == frame.size.height);
+                if ([root window] != nil && [[root window] contentView] == root) {
+                    add(g.width >= 0.0); add(g.height >= 0.0);
+                    // Anchors below every tier so the root size cannot drift while higher tiers freeze their residuals.
+                    solver.addConstraint((g.width == frame.size.width) | 0.5);
+                    solver.addConstraint((g.height == frame.size.height) | 0.5);
+                    add((g.width == frame.size.width) | 500.0);
+                    add((g.height == frame.size.height) | 500.0);
+                } else {
+                    add(g.width == frame.size.width); add(g.height == frame.size.height);
+                }
             } else if ([[view superview] isKindOfClass: NSClassFromString(@"NSStackView")]) {
                 // NSStackView arranges its subviews along its stacking axis; pin that axis strongly
                 // so unconstrained stack items don't collapse, while keeping the perpendicular axis
@@ -241,6 +252,9 @@ public:
         for (NSView *view : traversal) {
             if (view == root) continue;
             if ([view translatesAutoresizingMaskIntoConstraints]) {
+                if ([[view superview] isKindOfClass: NSClassFromString(@"NSScrollView")] ||
+                    [[view superview] isKindOfClass: NSClassFromString(@"NSClipView")])
+                    continue;
                 NSUInteger mask = [view autoresizingMask];
                 if ((mask & (NSViewWidthSizable | NSViewHeightSizable)) != (NSViewWidthSizable | NSViewHeightSizable))
                     continue;
@@ -274,14 +288,39 @@ public:
             relative.origin.y += [owner bounds].origin.y;
             guideFrames.push_back({guide, relative});
         }
+        if ([root window] != nil && [[root window] contentView] == root) {
+            Geometry &rootG = geometry.at(root);
+            NSSize solvedSize = NSMakeSize(rootG.width.value(), rootG.height.value());
+            NSSize currentSize = [root bounds].size;
+            if (std::abs(solvedSize.width - currentSize.width) > 0.5 ||
+                std::abs(solvedSize.height - currentSize.height) > 0.5) {
+                NSWindow *win = [root window];
+                NSRect oldFrame = [win frame];
+                NSRect oldContent = [win contentRectForFrameRect:oldFrame];
+                NSRect newContent = NSMakeRect(oldContent.origin.x,
+                                               NSMaxY(oldContent) - solvedSize.height,
+                                               solvedSize.width,
+                                               solvedSize.height);
+                NSRect newWinFrame = [win frameRectForContentRect:newContent];
+                resizingWindowFromLayout = true;
+                @try {
+                    [win setFrame:newWinFrame display:NO];
+                } @finally {
+                    resizingWindowFromLayout = false;
+                }
+            }
+        }
         for (NSUInteger i = 0; i < [views count]; ++i)
             [[views objectAtIndex:i] setFrame:[[frames objectAtIndex:i] rectValue]];
         for (auto &entry : guideFrames) [entry.first setFrame:entry.second];
     }
+    static bool resizingWindowFromLayout;
 };
+bool Layout::resizingWindowFromLayout = false;
 }
 
 void DarlingLayoutSubtree(NSView *root) {
+    if (Layout::resizingWindowFromLayout) return;
     try { Layout(root).run(); }
     catch (const std::exception &error) {
         NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());

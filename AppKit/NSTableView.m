@@ -523,6 +523,18 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     return [self _effectiveRowHeight];
 }
 
+- (NSSize) intrinsicContentSize {
+    NSInteger numberOfRows = [self numberOfRows];
+    CGFloat width = 0.;
+    NSInteger i, count = [_tableColumns count];
+    for (i = 0; i < count; i++)
+        width += [[_tableColumns objectAtIndex: i] width] + _intercellSpacing.width;
+    CGFloat height = 0.;
+    for (i = 0; i < numberOfRows; i++)
+        height += rowHeightAtIndex(self, i) + _intercellSpacing.height;
+    return NSMakeSize(width, height);
+}
+
 - (NSRect) rectOfRow: (NSInteger) row {
     NSRect rect = _bounds;
     NSInteger i, count;

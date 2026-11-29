@@ -1018,8 +1018,10 @@ static Class _rulerViewClass = nil;
 }
 
 - (void) setAutohidesScrollers: (BOOL) value {
-    _autohidesScrollers = value;
-    // FIXME: tile or hide/show scrollers?
+    if (_autohidesScrollers != value) {
+        _autohidesScrollers = value;
+        [self tile];
+    }
 }
 
 - (void) setMagnification: (CGFloat) value {
@@ -1114,7 +1116,16 @@ static Class _rulerViewClass = nil;
         frame.origin.x = 0;
     [_clipView setBoundsOrigin: frame.origin];
 
+    BOOL vHiddenBefore = [_verticalScroller isHidden];
+    BOOL hHiddenBefore = [_horizontalScroller isHidden];
     [self reflectScrolledClipView: _clipView];
+    if (vHiddenBefore != [_verticalScroller isHidden] ||
+        hHiddenBefore != [_horizontalScroller isHidden]) {
+        [_verticalScroller setFrame: [self verticalScrollerFrame]];
+        [_horizontalScroller setFrame: [self horizontalScrollerFrame]];
+        [_clipView setFrame: [self clipViewFrame]];
+        [self reflectScrolledClipView: _clipView];
+    }
     [_clipView discardCursorRects];
     if (_documentCursor != nil)
         [_clipView addCursorRect: [_clipView bounds] cursor: _documentCursor];

@@ -213,35 +213,61 @@ static void vflAddSpacing(NSMutableArray *result, NSData *predicates, BOOL rever
 // may not export them (a missing ivar symbol aborts the whole launch). Once Foundation's setters notify the owner, delete this
 // category.
 @interface NSObject (NSLayoutConstraintOwnerChange)
+- (id) nsli_superitem;
+- (NSArray *) nsli_installedConstraints;
 - (void) nsli_constraintDidChange: (NSLayoutConstraint *) constraint;
 @end
 
-static void constraintStore(NSLayoutConstraint *self, const char *name, const void *value, size_t size) {
-    Ivar ivar = class_getInstanceVariable([NSLayoutConstraint class], name);
-    if (ivar != NULL)
-        memcpy((char *) self + ivar_getOffset(ivar), value, size);
+static void (*orig_setConstant)(id, SEL, CGFloat);
+static void (*orig_setPriority)(id, SEL, NSLayoutPriority);
+
+static BOOL constraintNotifyChain(NSLayoutConstraint *self, id item) {
+    for (id cur = item; cur != nil;
+         cur = [cur respondsToSelector: @selector(nsli_superitem)] ? [cur nsli_superitem] : nil) {
+        if ([cur respondsToSelector: @selector(nsli_installedConstraints)] &&
+            [[cur nsli_installedConstraints] indexOfObjectIdenticalTo: self] != NSNotFound) {
+            if ([cur respondsToSelector: @selector(nsli_constraintDidChange:)])
+                [cur nsli_constraintDidChange: self];
+            return YES;
+        }
+    }
+    return NO;
 }
 
 static void constraintNotifyOwner(NSLayoutConstraint *self) {
     Ivar active = class_getInstanceVariable([NSLayoutConstraint class], "_active");
     Ivar owner = class_getInstanceVariable([NSLayoutConstraint class], "_owner");
-    if (active == NULL || owner == NULL || !*(BOOL *) ((char *) self + ivar_getOffset(active)))
+    if (active != NULL && owner != NULL) {
+        if (*(BOOL *) ((char *) self + ivar_getOffset(active)))
+            [object_getIvar(self, owner) nsli_constraintDidChange: self];
         return;
-    [object_getIvar(self, owner) nsli_constraintDidChange: self];
+    }
+    if (!constraintNotifyChain(self, [self firstItem]))
+        constraintNotifyChain(self, [self secondItem]);
+}
+
+static void swizzled_setConstant(NSLayoutConstraint *self, SEL _cmd, CGFloat constant) {
+    if (orig_setConstant != NULL)
+        orig_setConstant(self, _cmd, constant);
+    constraintNotifyOwner(self);
+}
+
+static void swizzled_setPriority(NSLayoutConstraint *self, SEL _cmd, NSLayoutPriority priority) {
+    if (orig_setPriority != NULL)
+        orig_setPriority(self, _cmd, priority);
+    constraintNotifyOwner(self);
 }
 
 @implementation NSLayoutConstraint (NSLayoutConstraintInvalidation)
 
-- (void) setConstant: (CGFloat) constant {
-    double value = constant;
-    constraintStore(self, "_constant", &value, sizeof(value));
-    constraintNotifyOwner(self);
-}
-
-- (void) setPriority: (NSLayoutPriority) priority {
-    float value = priority;
-    constraintStore(self, "_priority", &value, sizeof(value));
-    constraintNotifyOwner(self);
++ (void) load {
+    Class cls = [NSLayoutConstraint class];
+    Method mConstant = class_getInstanceMethod(cls, @selector(setConstant:));
+    if (mConstant != NULL)
+        orig_setConstant = (void (*)(id, SEL, CGFloat)) method_setImplementation(mConstant, (IMP) swizzled_setConstant);
+    Method mPriority = class_getInstanceMethod(cls, @selector(setPriority:));
+    if (mPriority != NULL)
+        orig_setPriority = (void (*)(id, SEL, NSLayoutPriority)) method_setImplementation(mPriority, (IMP) swizzled_setPriority);
 }
 
 @end

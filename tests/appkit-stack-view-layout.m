@@ -265,6 +265,38 @@ int main(void)
         [baseContainer release];
         [labelField release];
 
+        // Window contentView resize under priority > NSLayoutPriorityWindowSizeStayPut (500) and setConstant: swizzle
+        NSWindow *popupWin = [[[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 400, 600)
+                                                          styleMask:NSWindowStyleMaskBorderless
+                                                            backing:NSBackingStoreBuffered
+                                                              defer:NO] autorelease];
+        NSView *cv = [popupWin contentView];
+        NSView *boxView = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 600)] autorelease];
+        [boxView setTranslatesAutoresizingMaskIntoConstraints:NO];
+        [cv addSubview:boxView];
+        NSLayoutConstraint *hConstraint = [NSLayoutConstraint constraintWithItem:boxView
+                                                                       attribute:NSLayoutAttributeHeight
+                                                                       relatedBy:NSLayoutRelationEqual
+                                                                          toItem:nil
+                                                                       attribute:NSLayoutAttributeNotAnAttribute
+                                                                      multiplier:1.0
+                                                                        constant:0.0];
+        [hConstraint setPriority:999.0];
+        [boxView addConstraint:hConstraint];
+        [cv addConstraints:@[
+            [NSLayoutConstraint constraintWithItem:boxView attribute:NSLayoutAttributeTop relatedBy:NSLayoutRelationEqual toItem:cv attribute:NSLayoutAttributeTop multiplier:1.0 constant:0.0],
+            [NSLayoutConstraint constraintWithItem:boxView attribute:NSLayoutAttributeBottom relatedBy:NSLayoutRelationEqual toItem:cv attribute:NSLayoutAttributeBottom multiplier:1.0 constant:0.0],
+            [NSLayoutConstraint constraintWithItem:boxView attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem:cv attribute:NSLayoutAttributeLeading multiplier:1.0 constant:0.0],
+            [NSLayoutConstraint constraintWithItem:boxView attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual toItem:cv attribute:NSLayoutAttributeTrailing multiplier:1.0 constant:0.0],
+        ]];
+        [hConstraint setConstant:176.0];
+        expect(fabs([hConstraint constant] - 176.0) < 0.01, @"setConstant: updates constraint constant");
+        expect([cv needsLayout] || [boxView needsLayout], @"setConstant: marks owning view as needing layout");
+        [cv layoutSubtreeIfNeeded];
+        expect(fabs([popupWin frame].size.height - 176.0) < 0.5 && fabs(NSMaxY([popupWin frame]) - 700.0) < 0.5,
+               [NSString stringWithFormat:@"priority-999 height constraint resizes window contentView keeping top edge fixed (got %@)",
+                NSStringFromRect([popupWin frame])]);
+
         NSLog(@"PASS: NSStackView layout");
     }
     return 0;
