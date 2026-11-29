@@ -1673,6 +1673,10 @@ static void _hookXcodeDevTools(void)
         [self abortModal];
 }
 
+- (void) cancelOperation: sender {
+    [self cancel: sender];
+}
+
 - (void) beginSheet: (NSWindow *) sheet
         modalForWindow: (NSWindow *) window
          modalDelegate: (id) modalDelegate

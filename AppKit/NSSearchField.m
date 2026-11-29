@@ -19,6 +19,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSSearchField.h>
 #import <AppKit/NSSearchFieldCell.h>
+#import <AppKit/NSWindow.h>
+
+@interface NSSearchFieldCell (NSSearchFieldCancel)
+- (void) _cancelSearchInView: (NSControl *) view;
+@end
 
 @implementation NSSearchField
 
@@ -92,6 +97,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setSearchMenuTemplate: (NSMenu *) menu {
     [[self _searchCell] setSearchMenuTemplate: menu];
+}
+
+- (void) cancelOperation: (id) sender {
+    if ([[self stringValue] length] > 0)
+        [[self _searchCell] _cancelSearchInView: self];
+    else
+        [[self window] makeFirstResponder: nil];
 }
 
 @end

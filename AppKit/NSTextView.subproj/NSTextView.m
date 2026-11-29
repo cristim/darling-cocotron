@@ -1404,6 +1404,14 @@ static NSTextView *s_targetTextView = nil;
     }
 }
 
+- (void) cancelOperation: sender {
+    if (_rangeForUserCompletion.location != NSNotFound) {
+        [self cancel: sender];
+        return;
+    }
+    [_nextResponder tryToPerform: _cmd with: sender];
+}
+
 - (void) _setAndScrollToRange: (NSRange) range upstream: (BOOL) upstream {
     [self setSelectedRange: range];
     if (upstream)
@@ -3555,7 +3563,8 @@ static NSTextView *s_targetTextView = nil;
             selector != @selector(moveUp:) &&
             selector != @selector(insertTab:) &&
             selector != @selector(insertNewline:) &&
-            selector != @selector(cancel:))
+            selector != @selector(cancel:) &&
+            selector != @selector(cancelOperation:))
             [self insertCompletion:
                             [_userCompletions
                                     objectAtIndex: _userCompletionSelectedItem]

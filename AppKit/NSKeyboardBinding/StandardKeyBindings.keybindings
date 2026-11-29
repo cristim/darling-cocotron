@@ -30,7 +30,7 @@
 
 	"0x0008" = "deleteBackward:";			/* (backspace? heh) */
 	"0x007F" = "deleteBackward:";			/* NSDeleteCharacter */
-	"0x001B" = "cancel:";				/* Escape */
+	"0x001B" = "cancelOperation:";			/* Escape */
 	"0x0009" = "insertTab:";
 	"shift,0x0009" = "insertBacktab:";
 	"0x000A" = "insertNewline:";
