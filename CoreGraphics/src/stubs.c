@@ -20,9 +20,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <CoreGraphics/CGGeometry.h>
-#include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 
 typedef float CGGammaValue;
 typedef int32_t CGWindowLevel;

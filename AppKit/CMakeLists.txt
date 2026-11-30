@@ -96,6 +96,7 @@ set(AppKit_sources
 	NSCustomImageRep.m
 	NSClipView.m
 	NSApplication.m
+	NSFileManagerAppGroupContainer.m
 	NSApplicationTestProbes.m
 	NSResponder.m
 	NSColorList.m
@@ -296,7 +297,6 @@ set(AppKit_sources
 	NSLocalizedUserInterface.m
 	NSProgressIndicator.m
 	NSFontCollection.m
-	NSFontDescriptor.m
 	UIFontNames.m
 	NSDisplay.m
 
