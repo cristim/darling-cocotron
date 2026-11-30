@@ -160,9 +160,6 @@ public:
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
                 if ([root window] != nil && [[root window] contentView] == root) {
                     add(g.width >= 0.0); add(g.height >= 0.0);
-                    // Anchors below every tier so the root size cannot drift while higher tiers freeze their residuals.
-                    solver.addConstraint((g.width == frame.size.width) | 0.5);
-                    solver.addConstraint((g.height == frame.size.height) | 0.5);
                     add((g.width == frame.size.width) | 500.0);
                     add((g.height == frame.size.height) | 500.0);
                 } else {
