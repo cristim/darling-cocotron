@@ -1362,8 +1362,11 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
         sized = NO;
         [_display performAfterRunLoopPass: ^{
           NSWindow *delegate = self->_delegate;
-          if (delegate != nil)
-              [delegate platformWindow: self frameChanged: self->_frame didSize: YES];
+          if (delegate == nil)
+              return;
+          [delegate platformWindow: self frameChanged: self->_frame didSize: YES];
+          [delegate platformWindowExposed: self inRect: NSMakeRect(0, 0, self->_frame.size.width, self->_frame.size.height)];
+          [delegate display];
         }];
     }
     [self invalidateContextWithNewSize: frame.size];
