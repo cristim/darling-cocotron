@@ -9,6 +9,17 @@
 - (instancetype)initWithView:(id)view;
 @end
 
+@interface ActionCounter : NSObject {
+@public
+    int count;
+}
+- (void)fieldAction:(id)sender;
+@end
+
+@implementation ActionCounter
+- (void)fieldAction:(id)sender { count++; }
+@end
+
 @implementation ArchivedItem
 - (instancetype)initWithView:(id)view {
     if ((self = [super init])) _view = [view retain];
@@ -122,6 +133,9 @@ int main(void) {
                                                      defer:NO] autorelease];
     [[win contentView] addSubview:tiny];
     [tiny setStringValue:@"query"];
+    ActionCounter *counter = [[[ActionCounter alloc] init] autorelease];
+    [tiny setTarget:counter];
+    [tiny setAction:@selector(fieldAction:)];
     __block int changeNotifs = 0;
     id obs = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidChangeNotification
                                                                object:tiny
@@ -149,7 +163,7 @@ int main(void) {
                                            clickCount:1
                                              pressure:1.0];
     [[tiny cell] trackMouse:upInCancel inRect:[tiny bounds] ofView:tiny untilMouseUp:NO];
-    if ([[tiny stringValue] length] != 0 || changeNotifs != 1) return 14;
+    if ([[tiny stringValue] length] != 0 || changeNotifs != 1 || counter->count != 1) return 14;
 
     [win makeFirstResponder:tiny];
     [tiny setStringValue:@"esc"];
@@ -164,7 +178,22 @@ int main(void) {
                                       isARepeat:NO
                                         keyCode:53];
     [[tiny currentEditor] interpretKeyEvents:@[escKey]];
-    if ([[tiny stringValue] length] != 0 || changeNotifs != 2) return 19;
+    if ([[tiny stringValue] length] != 0 || changeNotifs != 2 || counter->count != 2) return 19;
+    // A nil target walks the responder chain; nothing handles the action, so clearing must neither crash nor reach the counter.
+    [tiny setTarget:nil];
+    [tiny setAction:@selector(unhandledSearchAction:)];
+    [win makeFirstResponder:tiny];
+    [tiny setStringValue:@"nil target"];
+    [[tiny currentEditor] interpretKeyEvents:@[escKey]];
+    if ([[tiny stringValue] length] != 0 || changeNotifs != 3 || counter->count != 2) return 22;
+    [tiny setTarget:counter];
+    [tiny setAction:@selector(fieldAction:)];
+
+    // Escape on an empty field sends nothing and gives up first responder.
+    [win makeFirstResponder:tiny];
+    [[tiny currentEditor] interpretKeyEvents:@[escKey]];
+    if ([win firstResponder] == tiny || [win firstResponder] == [tiny currentEditor] ||
+        changeNotifs != 3 || counter->count != 2) return 21;
     [[NSNotificationCenter defaultCenter] removeObserver:obs];
     [fresh release];
 

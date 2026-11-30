@@ -524,7 +524,12 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (NSSize) intrinsicContentSize {
+    // A scroll view's document view is sized by the scroll view; reporting its full content size would let layout grow the window to fit every row.
+    if ([self enclosingScrollView] != nil)
+        return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
     NSInteger numberOfRows = [self numberOfRows];
+    if (numberOfRows == 0)
+        return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
     CGFloat width = 0.;
     NSInteger i, count = [_tableColumns count];
     for (i = 0; i < count; i++)

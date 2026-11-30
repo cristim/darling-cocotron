@@ -140,6 +140,26 @@ int main(void) {
     NSSize tableIntrinsic = [table intrinsicContentSize];
     expect(tableIntrinsic.width == 122 && tableIntrinsic.height == 3 * 24,
            "NSTableView intrinsicContentSize sums column widths and row heights");
+    NSSize emptyIntrinsic = [emptyTable intrinsicContentSize];
+    expect(emptyIntrinsic.width == NSViewNoIntrinsicMetric && emptyIntrinsic.height == NSViewNoIntrinsicMetric,
+           "NSTableView without rows reports no intrinsic size instead of zero");
+
+    NSScrollView *tableHost = [[[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+    [tableHost setDocumentView:table];
+    NSSize hostedIntrinsic = [table intrinsicContentSize];
+    expect(hostedIntrinsic.width == NSViewNoIntrinsicMetric && hostedIntrinsic.height == NSViewNoIntrinsicMetric,
+           "NSTableView inside a scroll view reports no intrinsic size");
+    [tableHost setDocumentView:nil];
+
+    // A table nested below the document view is still hosted by the scroll view.
+    NSView *wrapper = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+    [wrapper addSubview:table];
+    [tableHost setDocumentView:wrapper];
+    NSSize nestedIntrinsic = [table intrinsicContentSize];
+    expect(nestedIntrinsic.width == NSViewNoIntrinsicMetric && nestedIntrinsic.height == NSViewNoIntrinsicMetric,
+           "NSTableView nested below a scroll view's document view reports no intrinsic size");
+    [table removeFromSuperview];
+    [tableHost setDocumentView:nil];
 
     // NSScroller updates isVertical when resized from horizontal/square nib bounds to vertical
     NSScroller *scroller = [[[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 100, 15)] autorelease];

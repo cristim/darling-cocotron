@@ -158,7 +158,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return result;
 }
 
-// Shared by the cancel button and Escape: clear, report the change, send the cancel action, then resign or reselect.
+// Shared by the cancel button and Escape: clear, report the change, send the field's action (as the search field does when the
+// user empties it), then resign or reselect.
 - (void) _cancelSearchInView: (NSControl *) view {
     [view setStringValue: @""];
     NSText *editor = [view currentEditor];
@@ -169,8 +170,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             postNotificationName: NSControlTextDidChangeNotification
                           object: view
                         userInfo: userInfo];
-    if ([_cancelButtonCell action] != NULL)
-        [view sendAction: [_cancelButtonCell action] to: [_cancelButtonCell target]];
+    if ([view action] != NULL)
+        [view sendAction: [view action] to: [view target]];
 
     if (_resignsFirstResponderWithCancel)
         [[view window] makeFirstResponder: nil];
