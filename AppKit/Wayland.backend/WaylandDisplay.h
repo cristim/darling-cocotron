@@ -129,6 +129,7 @@ struct wl_proxy *WaylandCreateObject(struct wl_proxy *proxy, uint32_t opcode,
     struct wl_proxy *_keyboard;
     CFSocketRef _wlSocket;
     CFRunLoopSourceRef _wlSource;
+    CFRunLoopTimerRef _wlPollTimer; // diagnostic: polls the connection every 50 ms (see WaylandDisplay.m)
     NSMutableArray *_outputs;
     NSArray *_screens;
     // WaylandWindows, not retained, most recently activated first.

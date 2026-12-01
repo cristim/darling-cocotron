@@ -352,6 +352,11 @@ static void pingResponderWake(void *info) {
         return nil;
     }
     CFRunLoopAddSource(CFRunLoopGetMain(), _wlSource, kCFRunLoopCommonModes);
+    // Diagnostic (branch v6/wl-poll-timer): is the run loop woken when the connection becomes readable? A timer that
+    // polls the connection tells: if input is no longer delivered in lumps, the socket source's wake-up is what is lost.
+    _wlPollTimer = CFRunLoopTimerCreateWithHandler(NULL, CFAbsoluteTimeGetCurrent() + 0.05, 0.05, 0, 0,
+                                                   ^(CFRunLoopTimerRef timer) { [self processPendingEvents]; });
+    CFRunLoopAddTimer(CFRunLoopGetMain(), _wlPollTimer, kCFRunLoopCommonModes);
 
     [self runAfterDispatchBlocks];
     [self flush];
@@ -379,6 +384,11 @@ static void pingResponderWake(void *info) {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), _wlSource,
                               kCFRunLoopCommonModes);
         CFRelease(_wlSource);
+    }
+    if (_wlPollTimer != NULL) {
+        CFRunLoopTimerInvalidate(_wlPollTimer);
+        CFRelease(_wlPollTimer);
+        _wlPollTimer = NULL;
     }
     if (_wlSocket != NULL) {
         CFSocketInvalidate(_wlSocket);
