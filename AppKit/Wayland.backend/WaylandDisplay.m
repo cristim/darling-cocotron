@@ -190,6 +190,8 @@ static void socketCallback(CFSocketRef socket, CFSocketCallBackType type,
                            CFDataRef address, const void *data, void *info)
 {
     [(WaylandDisplay *) info processPendingEvents];
+    // A read callback fires once per readable period unless it is re-enabled; make sure the next arrival wakes the loop.
+    CFSocketEnableCallBacks(socket, kCFSocketReadCallBack);
 }
 
 static void repeatTimerCallback(CFRunLoopTimerRef timer, void *info) {
@@ -341,8 +343,9 @@ static void pingResponderWake(void *info) {
                                          &context);
     if (_wlSocket != NULL) {
         // The descriptor belongs to libwayland.
-        CFSocketSetSocketFlags(_wlSocket, CFSocketGetSocketFlags(_wlSocket) &
-                                                  ~kCFSocketCloseOnInvalidate);
+        CFSocketSetSocketFlags(_wlSocket, (CFSocketGetSocketFlags(_wlSocket) &
+                                                  ~kCFSocketCloseOnInvalidate) |
+                                                  kCFSocketAutomaticallyReenableReadCallBack);
         _wlSource = CFSocketCreateRunLoopSource(NULL, _wlSocket, 0);
     }
     if (_wlSource == NULL) {
