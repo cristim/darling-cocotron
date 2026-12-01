@@ -836,6 +836,13 @@ static NSTextView *s_targetTextView = nil;
         [_initialRanges release];
         _initialRanges = nil;
     }
+    for (NSValue *diagValue in ranges) {
+        NSRange diagRange = [diagValue rangeValue];
+        if (diagRange.location == NSNotFound || NSMaxRange(diagRange) > [_textStorage length])
+            NSLog(@"DIAG-SELECTION invalid range {%lu,%lu} for length %lu (stillSelecting %d), caller:\n%@",
+                  (unsigned long) diagRange.location, (unsigned long) diagRange.length,
+                  (unsigned long) [_textStorage length], (int) stillSelecting, [NSThread callStackSymbols]);
+    }
     [_selectedRanges setArray: ranges];
 
     _selectionAffinity = affinity;
