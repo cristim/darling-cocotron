@@ -109,6 +109,7 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeAllScreens =
 - (void) _removeLayerFromSuperlayer;
 - (void) _createLayersInTreeIfNeeded;
 - (void) _removeLayerBackedViewsFromTree;
+- (void) _layerBackSubviewsOverLayerBackedSiblings;
 @end
 
 @interface CADisplayLink (AppKitRefreshRate)
@@ -1110,6 +1111,8 @@ static inline void buildTransformsIfNeeded(NSView *self) {
 }
 
 - (BOOL) isFlipped {
+    if (NS_EXTRA(NSView, self)->_hasFlippedOverride)
+        return NS_EXTRA(NSView, self)->_flippedOverride;
     return NO;
 }
 
@@ -1521,6 +1524,9 @@ static void sendHiddenStateChange(NSView *view, BOOL hidden) {
             }
         }
     }
+    if (NS_EXTRA(NSView, self)->_ignoresHitTest) {
+        return nil;
+    }
     return self;
 }
 
@@ -1693,6 +1699,21 @@ static NSRect layerContextFrame(NSView *self) {
     return frame;
 }
 
+// The part of that native window that shows, in window coordinates: what the clip views above the view leave
+// of it. The window is cropped to the platform window by the backend, but knows nothing of the views.
+// Test: tests/appkit-layer-window-clipped-to-clip-view.m
+static NSRect layerContextClipRect(NSView *self) {
+    NSRect clip = NSRectFromCGRect(CGRectInfinite);
+
+    for (NSView *view = self->_superview; view != nil; view = view->_superview) {
+        if (![view isKindOfClass: [NSClipView class]])
+            continue;
+        NSRect shown = [view convertRect: [view bounds] toView: nil];
+        clip = CGRectIsInfinite(NSRectToCGRect(clip)) ? shown : NSIntersectionRect(clip, shown);
+    }
+    return clip;
+}
+
 // Something a layout pass reads changed (a frame, a constraint, an intrinsic size, the view tree): the
 // next display cycle lays the window out again.
 static void layoutInputsChanged(NSView *self) {
@@ -1712,7 +1733,12 @@ static BOOL geometryIsLayoutInput(NSView *self) {
 // Moves the native windows of the root layers in a view's subtree after the view moved or resized, since their
 // frames are in window coordinates.
 static void updateLayerContextFrames(NSView *self) {
-    [NS_EXTRA(NSView, self)->_layerContext setFrame: layerContextFrame(self)];
+    // The frame is worked out only for a view with a context: a scroll walks the whole subtree.
+    CALayerContext *context = NS_EXTRA(NSView, self)->_layerContext;
+    if (context != nil) {
+        [context setFrame: layerContextFrame(self)];
+        [context setClipRect: layerContextClipRect(self)];
+    }
 
     for (NSView *child in self->_subviews)
         updateLayerContextFrames(child);
@@ -1843,6 +1869,11 @@ static void postFrameChange(NSView *self) {
         _bounds = bounds;
         invalidateTransform(self);
         configureLayerGeometry(self);
+        // The native windows of the root layers below this view are placed in window coordinates, so
+        // they move with its contents when it scrolls.
+        // Test: tests/appkit-clipview-scroll-moves-layer-backed-document.m
+        for (NSView *child in _subviews)
+            updateLayerContextFrames(child);
 
         [_window invalidateCursorRectsForView: self]; // this also invalidates
                                                       // tracking areas
@@ -1914,6 +1945,7 @@ static int setWindowDepth;
         if (NS_EXTRA(NSView, self)->_layerContext && _window == nil) {
             [self _removeLayerFromSuperlayer];
         } else if (NS_EXTRA(NSView, self)->_layerContext) {
+            [NS_EXTRA(NSView, self)->_layerContext setClipRect: layerContextClipRect(self)];
             [NS_EXTRA(NSView, self)->_layerContext setSubwindow: [_window _createSubWindowWithFrame: layerContextFrame(self)]];
             [self _updateLayerVisibility];
         } else if (_layer != nil && _window != nil) {
@@ -2862,6 +2894,7 @@ static char inputContextKey;
         NS_EXTRA(NSView, self)->_layerContext = [[CALayerContext alloc] initWithFrame: layerContextFrame(self)];
         [NS_EXTRA(NSView, self)->_layerContext setLayer: _layer];
         if (_window) {
+            [NS_EXTRA(NSView, self)->_layerContext setClipRect: layerContextClipRect(self)];
             [NS_EXTRA(NSView, self)->_layerContext setSubwindow: [_window _createSubWindowWithFrame: layerContextFrame(self)]];
             [self _updateLayerVisibility];
         }
@@ -2955,6 +2988,42 @@ static char inputContextKey;
     [self _updateLayerVisibility];
 
     [_subviews makeObjectsPerformSelector: _cmd];
+}
+
+// The root layer of a view has a native window of its own, which covers what the views without a layer
+// draw in the window's backing store. A view that overlaps a layer-backed sibling ordered below it is
+// therefore layer-backed too, so that it shows above that sibling, as it does on macOS, where the views of
+// a window are composited in one layer tree: a label over a view that only sets its layer's background
+// color, for one. The view stays layer-backed without wanting a layer. Its subviews have to follow, as
+// the ones left without a layer would draw into the backing store again, under the sibling's window.
+// A view is changed once; later displays only look at the views still without a layer, and at nothing
+// when no subview has one.
+// Test: tests/appkit-layer-backed-sibling-overlap.m
+- (void) _layerBackSubviewsOverLayerBackedSiblings {
+    if (_layer != nil || _window == nil || !NSViewLayersEnabled)
+        return;
+
+    NSRect *layerFrames = NULL;
+    NSUInteger layerCount = 0;
+    for (NSView *view in _subviews) {
+        if ([view isHidden])
+            continue;
+        if (view->_layer == nil) {
+            for (NSUInteger below = 0; below < layerCount; ++below) {
+                if (NSIntersectsRect(layerFrames[below], view->_frame)) {
+                    [view _createLayersInTreeIfNeeded];
+                    [view setNeedsDisplay: YES];
+                    break;
+                }
+            }
+        }
+        if (view->_layer != nil) {
+            if (layerFrames == NULL)
+                layerFrames = malloc(sizeof(NSRect) * [_subviews count]);
+            layerFrames[layerCount++] = view->_frame;
+        }
+    }
+    free(layerFrames);
 }
 
 - (void) setWantsLayer: (BOOL) value {
@@ -3689,6 +3758,8 @@ display_subviews:
     if (NSIsEmptyRect(rect))
         return;
 
+    [self _layerBackSubviewsOverLayerBackedSiblings];
+
     BOOL shouldFlush = NO;
 
     if ([self canDraw]) {
@@ -4413,8 +4484,15 @@ static CGFloat backingScaleFactor(NSView *view) {
     // Test: tests/appkit-view-invalidate-intrinsic-size.m (flags after invalidation)
     if (![self translatesAutoresizingMaskIntoConstraints])
         NS_EXTRA(NSView, self)->_needsUpdateConstraints = YES;
-    layoutInputsChanged(self);
+    // Not an input change of its own: the next pass over the tree reads the size again and is skipped when it
+    // is what the last pass used, as it is for a label that gets a text of the same width.
+    NS_EXTRA(NSView, self)->_intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+    [self->_window setViewsNeedDisplay: YES];
     [[self superview] _subviewIntrinsicContentSizeDidChange: self];
+}
+
+- (uint64_t) _intrinsicInvalidatedAt {
+    return NS_EXTRA(NSView, self)->_intrinsicInvalidatedAt;
 }
 
 - (void) _subviewIntrinsicContentSizeDidChange: (NSView *) subview {
@@ -4783,6 +4861,8 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
     for (int pass = 0; pass < 10; ++pass) {
         // Finish the update phase for the whole subtree before laying out any view.
         [self updateConstraintsForSubtreeIfNeeded];
+        if (pass == 0 && !NS_EXTRA(NSView, self)->_needsLayout && !DarlingLayoutPassNeeded(self, DarlingLayoutKindLayout))
+            return;
         // Changes made while the pass runs (by -layout, by observers of the new frames) are
         // laid out by the next one.
         generation = DarlingLayoutGeneration();
@@ -4867,6 +4947,28 @@ static id anchorForView(NSView *view, Class anchorClass, NSLayoutAttribute attri
     if (_window != nil)
         return [_window effectiveAppearance];
     return [NSAppearance currentAppearance];
+}
+
+@end
+
+// Private AppKit methods that SwiftUI calls on the views of its hosting view. They are not in the public header (the macOS
+// SDK has none of them, and a framework that declares them itself, as OpenSwiftUI does, would see two declarations).
+// -ignoreHitTest: a view that ignores hit testing is never the result of -hitTest:, but its subviews still are (SwiftUI
+// sets it on the views that draw its content, so that mouse events go to the hosting view). -setFlipped: makes -isFlipped
+// answer the flag, for a class that does not override it.
+@implementation NSView (NSViewSwiftUISPI)
+
+- (BOOL) ignoreHitTest {
+    return NS_EXTRA(NSView, self)->_ignoresHitTest;
+}
+
+- (void) setIgnoreHitTest: (BOOL) ignore {
+    NS_EXTRA(NSView, self)->_ignoresHitTest = ignore;
+}
+
+- (void) setFlipped: (BOOL) flipped {
+    NS_EXTRA(NSView, self)->_hasFlippedOverride = YES;
+    NS_EXTRA(NSView, self)->_flippedOverride = flipped;
 }
 
 @end

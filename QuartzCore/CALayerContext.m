@@ -40,7 +40,13 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
 
     CGLError error;
 
-    CGLPixelFormatAttribute attributes[1] = {
+    // The layers are blended with the window beneath the subwindow, so its buffers need an alpha channel: on
+    // Wayland a pixel format without one gets XRGB buffers, which the compositor shows opaque (black where
+    // the layers draw nothing).
+    // Test: tests/appkit-layer-backed-transparency.m
+    CGLPixelFormatAttribute attributes[3] = {
+            kCGLPFAAlphaSize,
+            (CGLPixelFormatAttribute) 8,
             0,
     };
     GLint numberOfVirtualScreens;
@@ -61,6 +67,7 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     }
 
     _frame = rect;
+    _clipRect = CGRectInfinite;
     _deleteTextureIds = [[NSMutableArray alloc] init];
     _swapInterval = -1;
 
@@ -97,6 +104,17 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     [_subwindow setFrame: _frame];
 
     // The tree may have been set up before there was anything to draw it on.
+    if (_layer != nil && _cglWindow != NULL)
+        [self startTimerIfNeeded];
+}
+
+- (void) setClipRect: (CGRect) clip {
+    if (CGRectEqualToRect(clip, _clipRect))
+        return;
+    _clipRect = clip;
+    [_subwindow setClipRect: _clipRect];
+
+    // The crop applies with the next frame.
     if (_layer != nil && _cglWindow != NULL)
         [self startTimerIfNeeded];
 }
@@ -169,6 +187,7 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     _ownsCglWindow = _cglWindow != NULL;
     _swapInterval = -1;
 
+    [_subwindow setClipRect: _clipRect];
     [_subwindow show];
 
     // As in -dealloc: a replaced subwindow is no longer drawn into.

@@ -123,6 +123,7 @@ CORETEXT_EXPORT const CGFloat kCTFontWeightBlack;
 // Widths (the scale of kCTFontWidthTrait).
 CORETEXT_EXPORT const CGFloat kCTFontWidthUltraCompressed;
 CORETEXT_EXPORT const CGFloat kCTFontWidthExtraCompressed;
+CORETEXT_EXPORT const CGFloat kCTFontWidthCompressed;
 CORETEXT_EXPORT const CGFloat kCTFontWidthExtraCondensed;
 CORETEXT_EXPORT const CGFloat kCTFontWidthCondensed;
 CORETEXT_EXPORT const CGFloat kCTFontWidthSemiCondensed;
@@ -141,10 +142,16 @@ CORETEXT_EXPORT CTFontDescriptorRef CTFontDescriptorCreateForUIType(CTFontUIFont
 
 // The descriptor of the system UI font at the size and weight of a text
 // style, which it carries as kCTFontDescriptorTextStyleAttribute. NULL for a
-// style that is not one of the kCTUIFontTextStyle values.
+// style that has no metrics.
 CORETEXT_EXPORT CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style,
                                                                         CFStringRef sizeCategory,
                                                                         CFStringRef language);
+
+// CTFontDescriptorCreateWithTextStyle() with attributes added to the descriptor. NULL for a style that is not one of
+// the kCTUIFontTextStyle values. GUESS: see the definition.
+CORETEXT_EXPORT CTFontDescriptorRef CTFontDescriptorCreateWithTextStyleAndAttributes(CFStringRef style,
+                                                                                    CFStringRef sizeCategory,
+                                                                                    CFDictionaryRef attributes);
 
 // The point size of a text style, and optionally its weight (the scale of
 // kCTFontWeightTrait) and line spacing (the line height in points). 0 for a
@@ -252,6 +259,9 @@ CORETEXT_EXPORT const CFStringRef kCTFontUIFontDesignCompactSoft;
 
 CORETEXT_EXPORT const CFStringRef kCTUIFontTextStyleCallout;
 CORETEXT_EXPORT const CFStringRef kCTUIFontTextStyleFootnote2;
+CORETEXT_EXPORT const CFStringRef kCTUIFontTextStyleExtraLargeTitle;
+CORETEXT_EXPORT const CFStringRef kCTUIFontTextStyleExtraLargeTitle2;
+CORETEXT_EXPORT const CFStringRef kCTUIFontTextStyleCaption3;
 
 CORETEXT_EXPORT const CFStringRef kCTFontContentSizeCategoryXS;
 CORETEXT_EXPORT const CFStringRef kCTFontContentSizeCategoryS;

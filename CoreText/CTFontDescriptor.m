@@ -616,6 +616,10 @@ static const KTTextStyleMetrics *textStyleMetrics(CFStringRef style)
         { &kCTUIFontTextStyleCaption1, 10, &kCTFontWeightRegular, 13, 12, &kCTFontWeightRegular, 16 },
         { &kCTUIFontTextStyleShortCaption1, 10, &kCTFontWeightRegular, 11, 12, &kCTFontWeightRegular, 14 },
         { &kCTUIFontTextStyleCaption2, 10, &kCTFontWeightMedium, 13, 11, &kCTFontWeightRegular, 13 },
+        // The same values on every platform at every category up to the default one (observed on macOS 26.7.3).
+        { &kCTUIFontTextStyleExtraLargeTitle, 36, &kCTFontWeightBold, 42, 36, &kCTFontWeightBold, 42 },
+        { &kCTUIFontTextStyleExtraLargeTitle2, 28, &kCTFontWeightBold, 34, 28, &kCTFontWeightBold, 34 },
+        { &kCTUIFontTextStyleCaption3, 10.5, &kCTFontWeightMedium, 14, 10.5, &kCTFontWeightMedium, 14 },
     };
     if (style == NULL || CFGetTypeID(style) != CFStringGetTypeID())
         return NULL;
@@ -669,6 +673,26 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
                                                                      : kCTFontUIFontSystem;
     CTFontDescriptorRef descriptor = CTFontDescriptorCreateForUIType(type, metrics->macSize, language);
     return descriptorAddingAttribute(descriptor, kCTFontDescriptorTextStyleAttribute, style);
+}
+
+// CTFontDescriptorCreateWithTextStyleAndAttributes() is not declared by a public header. Called as (style,
+// sizeCategory, attributes) on macOS 26.7.3 it answers the descriptor of the text style with the attributes merged
+// in: the size of the style is kept, a size attribute replaces it, and a kCTFontWeightTrait of 0.4 gives the bold
+// face of the system UI font in the size of the style. That is what this does, as the composition of
+// CTFontDescriptorCreateWithTextStyle() and CTFontDescriptorCreateCopyWithAttributes().
+// QUIRK: macOS answers a descriptor for a style it does not know (named Helvetica) and for a NULL style, where
+// CTFontDescriptorCreateWithTextStyle() of this implementation, and so this, answers NULL. Evidence: black-box
+// observation on macOS 26.7.3 (tier 2). Not changed here: tests/coretext-spi-descriptors.c pins the NULL of the base.
+// Test: tests/coretext-system-font-descriptor.c (testTextStyleWithAttributes)
+CTFontDescriptorRef CTFontDescriptorCreateWithTextStyleAndAttributes(CFStringRef style, CFStringRef sizeCategory,
+                                                                     CFDictionaryRef attributes)
+{
+    CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithTextStyle(style, sizeCategory, NULL);
+    if (descriptor == NULL || attributes == NULL || CFGetTypeID(attributes) != CFDictionaryGetTypeID())
+        return descriptor;
+    CTFontDescriptorRef result = CTFontDescriptorCreateCopyWithAttributes(descriptor, attributes);
+    CFRelease(descriptor);
+    return result;
 }
 
 // The descriptor of the face fontconfig resolves a name to, by family and
