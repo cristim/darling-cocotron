@@ -23,6 +23,7 @@
 #import "WaylandCursor.h"
 #import "WaylandScale.h"
 #import "WaylandPasteboard.h"
+#import "WaylandPingResponder.h"
 #import "WaylandDraggingManager.h"
 #import <OpenGL/CGLInternal.h>
 #include <dlfcn.h>
@@ -208,6 +209,11 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
     return [NSString stringWithCharacters: pair length: 2];
 }
 
+// The responder's thread read events of the default queue: dispatch them from the run loop.
+static void pingResponderWake(void *info) {
+    [(WaylandDisplay *) info processPendingEvents];
+}
+
 @implementation WaylandDisplay
 
 - (instancetype) init {
@@ -253,6 +259,13 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
         return nil;
     }
 
+    _pingResponder = WaylandPingResponderCreate(_wlDisplay, pingResponderWake, self);
+    if (_pingResponder == NULL) {
+        NSLog(@"Wayland backend: cannot create the ping responder, trying the next backend");
+        [self release];
+        return nil;
+    }
+
     union wl_argument args[1] = {{.o = NULL}};
     _registry = WaylandCreateObject((struct wl_proxy *) _wlDisplay,
                                     WP_DISPLAY_GET_REGISTRY,
@@ -275,6 +288,11 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
               @"backend",
               _compositor ? "" : " wl_compositor", _shm ? "" : " wl_shm",
               _wmBase ? "" : " xdg_wm_base");
+        [self release];
+        return nil;
+    }
+    if (!WaylandPingResponderStart(_pingResponder)) {
+        NSLog(@"Wayland backend: cannot start the ping responder, trying the next backend");
         [self release];
         return nil;
     }
@@ -375,6 +393,11 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
     if (_cursorTheme != NULL)
         WL.wl_cursor_theme_destroy(_cursorTheme);
     if (_wlDisplay != NULL) {
+        // The thread stops before the connection does; it destroys xdg_wm_base and its request wrapper.
+        WaylandPingResponderDestroy(_pingResponder);
+        _pingResponder = NULL;
+        _wmBase = NULL;
+        _wmBaseRequests = NULL;
         // wl_display_disconnect() doesn't free proxies.
         struct wl_proxy *proxies[] = {_imageCursorBuffer, _cursorFractionalScale, _cursorSurface,
                                       _lockedPointer, _relativePointer, _pointerConstraints, _relativePointerManager,
@@ -464,6 +487,7 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
     if (_wlDisplay == NULL)
         return;
 
+    WaylandPingResponderHeartbeat(_pingResponder);
     while (WL.wl_display_prepare_read(_wlDisplay) != 0) {
         if (WL.wl_display_dispatch_pending(_wlDisplay) < 0)
             [self connectionFailed];
@@ -481,6 +505,8 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
 
     if (WL.wl_display_dispatch_pending(_wlDisplay) < 0)
         [self connectionFailed];
+    // This read may have taken the pings that the responder's thread answers; it answers them only when it reads them itself.
+    WaylandPingResponderDispatchPending(_pingResponder);
 
     [self runAfterDispatchBlocks];
     WL.wl_display_flush(_wlDisplay);
@@ -562,8 +588,16 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
         _wmBase = [self bindGlobal: name
                          interface: &xdg_wm_base_interface
                            version: MIN(version, 3)
-                              kind: WaylandObjectWmBase
-                            object: self];
+                              kind: 0
+                            object: nil];
+        if (_wmBase != NULL) {
+            _wmBaseRequests = WaylandPingResponderAdopt(_pingResponder, _wmBase);
+            if (_wmBaseRequests == NULL) {
+                NSLog(@"Wayland backend: cannot move xdg_wm_base to the ping queue");
+                WL.wl_proxy_destroy(_wmBase);
+                _wmBase = NULL;
+            }
+        }
     } else if (strcmp(interface, "zxdg_decoration_manager_v1") == 0 &&
                _decorationManager == NULL)
     {
@@ -831,13 +865,6 @@ static NSString *stringWithCodepoint(uint32_t codepoint) {
                          version: args[2].u];
         else if (opcode == WP_REGISTRY_EV_GLOBAL_REMOVE)
             [self registryGlobalRemoved: args[0].u];
-        break;
-
-    case WaylandObjectWmBase:
-        if (opcode == WP_WM_BASE_EV_PING) {
-            union wl_argument pong[1] = {{.u = args[0].u}};
-            WaylandMarshal(_wmBase, WP_WM_BASE_PONG, NULL, 0, pong);
-        }
         break;
 
     case WaylandObjectOutput:

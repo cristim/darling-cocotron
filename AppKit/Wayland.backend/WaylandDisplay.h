@@ -102,7 +102,11 @@ struct wl_proxy *WaylandCreateObject(struct wl_proxy *proxy, uint32_t opcode,
     uint32_t _logicalOutputManagerName;
     BOOL _eglAvailable;
     struct wl_proxy *_shm;
+    // xdg_wm_base lives on a queue of its own that a thread dispatches, so that its pings are answered while the main
+    // thread is busy (see WaylandPingResponder). Its requests go through _wmBaseRequests, which stays on the default queue.
     struct wl_proxy *_wmBase;
+    struct wl_proxy *_wmBaseRequests;
+    void *_pingResponder;
     struct wl_proxy *_decorationManager;
     struct wl_proxy *_dataDeviceManager;
     uint32_t _compositorVersion;

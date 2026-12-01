@@ -280,7 +280,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 
     args[0].o = NULL;
     args[1].o = (struct wl_object *) _surface;
-    _xdgSurface = WaylandCreateObject(_display->_wmBase,
+    _xdgSurface = WaylandCreateObject(_display->_wmBaseRequests,
                                       WP_WM_BASE_GET_XDG_SURFACE,
                                       &xdg_surface_interface, args,
                                       WaylandObjectXdgSurface, self);
@@ -332,7 +332,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 
 - (struct wl_proxy *) newPopupPositioner {
     union wl_argument args[4] = {{.o = NULL}};
-    struct wl_proxy *positioner = WaylandCreateObject(_display->_wmBase,
+    struct wl_proxy *positioner = WaylandCreateObject(_display->_wmBaseRequests,
             WP_WM_BASE_CREATE_POSITIONER, &xdg_positioner_interface, args, 0, nil);
     args[0].i = MAX(1, (int32_t) ceil(_frame.size.width));
     args[1].i = MAX(1, (int32_t) ceil(_frame.size.height));
