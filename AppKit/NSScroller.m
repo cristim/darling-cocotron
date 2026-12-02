@@ -537,13 +537,70 @@ static inline CGFloat roundFloat(CGFloat value) {
     // do nothing
 }
 
+// The knob of the stock style is two filled rounded rectangles, and it is drawn at every scroll step because it moves: about 3.5 ms of a
+// 20 ms display pass at scale 2, mostly the per-scanline cost of two antialiased fills of a tall shape. Its picture depends on its size
+// alone, so it is drawn once into a bitmap and the bitmap is copied to where the knob is, at a whole device pixel. A style of another class
+// draws the knob itself.
 - (void) drawKnob {
     NSRect knob = [self rectForPart: NSScrollerKnob];
 
-    if (!NSIsEmptyRect(knob))
-        [[self graphicsStyle] drawScrollerKnobInRect: knob
-                                            vertical: [self isVertical]
-                                           highlight: _isHighlighted];
+    if (NSIsEmptyRect(knob))
+        return;
+
+    NSGraphicsStyle *style = [self graphicsStyle];
+    NSWindow *window = [self window];
+    if ([style class] != [NSGraphicsStyle class] || window == nil) {
+        [style drawScrollerKnobInRect: knob vertical: [self isVertical] highlight: _isHighlighted];
+        return;
+    }
+
+    CGFloat scale = [window backingScaleFactor];
+    NSRect snapped = NSMakeRect(round(knob.origin.x * scale) / scale, round(knob.origin.y * scale) / scale,
+                                round(knob.size.width * scale) / scale, round(knob.size.height * scale) / scale);
+    NSInteger pixelsWide = (NSInteger) round(snapped.size.width * scale);
+    NSInteger pixelsHigh = (NSInteger) round(snapped.size.height * scale);
+    if (pixelsWide < 1 || pixelsHigh < 1)
+        return;
+
+    static NSMutableDictionary *images;
+    NSString *key = [NSString stringWithFormat: @"%ldx%ld@%.2f %d %d", (long) pixelsWide, (long) pixelsHigh, scale,
+                                                [self isVertical] ? 1 : 0, _isHighlighted ? 1 : 0];
+    NSImage *image = [images objectForKey: key];
+    if (image == nil) {
+        NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
+                                                                         pixelsWide: pixelsWide
+                                                                         pixelsHigh: pixelsHigh
+                                                                      bitsPerSample: 8
+                                                                    samplesPerPixel: 4
+                                                                           hasAlpha: YES
+                                                                           isPlanar: NO
+                                                                     colorSpaceName: NSDeviceRGBColorSpace
+                                                                        bytesPerRow: 0
+                                                                       bitsPerPixel: 0] autorelease];
+        NSGraphicsContext *offscreen = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
+        if (offscreen == nil) {
+            [style drawScrollerKnobInRect: knob vertical: [self isVertical] highlight: _isHighlighted];
+            return;
+        }
+        [rep setSize: snapped.size];
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext: offscreen];
+        CGContextScaleCTM([offscreen graphicsPort], scale, scale);
+        [style drawScrollerKnobInRect: NSMakeRect(0, 0, snapped.size.width, snapped.size.height)
+                             vertical: [self isVertical]
+                            highlight: _isHighlighted];
+        [NSGraphicsContext restoreGraphicsState];
+        image = [[[NSImage alloc] initWithSize: snapped.size] autorelease];
+        [image addRepresentation: rep];
+        if (images == nil)
+            images = [NSMutableDictionary new];
+        if ([images count] >= 16)
+            [images removeAllObjects];
+        [images setObject: image forKey: key];
+    }
+
+    // The knob is the same from above as from below, so the order of the rows in the bitmap does not matter.
+    [image drawInRect: snapped fromRect: NSZeroRect operation: NSCompositeSourceOver fraction: 1.0 respectFlipped: YES hints: nil];
 }
 
 - (void) drawArrow: (NSScrollerArrow) arrow highlight: (BOOL) highlight {
