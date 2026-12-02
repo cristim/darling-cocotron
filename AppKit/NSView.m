@@ -2560,6 +2560,7 @@ static void clearNeedsDisplay(NSView *self) {
 static NSView *viewBeingPrinted = nil;
 static NSView *viewBeingDisplayed = nil;
 static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
+static BOOL viewDrawsHostBitmap = NO;
 
 - (BOOL) canDraw {
     return (viewBeingPrinted != nil &&
@@ -2584,11 +2585,11 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 - (void) _lockFocusInContext: (NSGraphicsContext *) context {
     NSGraphicsContext *windowContext = [_window graphicsContext];
 
-    // Drawing straight into the window is not seen under a host's sub window; the host draws the view's visible part again.
-    if (context == nil && NSClipViewGPUHostCount() != 0 && viewBeingPrinted == nil &&
-        [self _gpuSwallowInvalidation: [self visibleRect] whole: NO]) {
-    } else if (context == nil || context == windowContext) {
-        [_window _noteCPUDraw];
+    if (NSClipViewGPUHostCount() != 0) {
+        // Drawing straight into the window is not seen under a host's sub window; the host draws the view's visible part again.
+        BOOL hosted = context == nil && viewBeingPrinted == nil && [self _gpuSwallowInvalidation: [self visibleRect] whole: NO];
+        if (!hosted && (context == nil || context == windowContext))
+            [_window _noteCPUDraw];
     }
 
     if (context == nil) {
@@ -2622,8 +2623,8 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
         NSView *targetView = rootView == nil ? self : rootView;
         transform = CGAffineTransformConcat(transform,
                                             [targetView transformToLayer]);
-        if (viewBeingDisplayed != nil && !NSIsEmptyRect(viewDisplayedRect)) {
-            // The layer origin, not the view origin: a flipped view's rect at the view origin lies away from the layer origin.
+        if (viewBeingDisplayed != nil && (viewDrawsHostBitmap ? !NSIsEmptyRect(viewDisplayedRect) : !NSEqualPoints(viewDisplayedRect.origin, NSZeroPoint))) {
+            // A host's band starts anywhere in the document: the layer origin, not the view origin, says how far to move the picture.
             CGRect rLayer = CGRectStandardize(CGRectApplyAffineTransform(viewDisplayedRect, [targetView transformToLayer]));
             transform = CGAffineTransformConcat(
                     transform,
@@ -3038,7 +3039,12 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     if (offscreen == nil)
         return nil;
     memset([rep bitmapData], 0, [rep bytesPerRow] * pixelsHigh);
-    [self displayRectIgnoringOpacity: rect inContext: offscreen];
+    viewDrawsHostBitmap = YES;
+    @try {
+        [self displayRectIgnoringOpacity: rect inContext: offscreen];
+    } @finally {
+        viewDrawsHostBitmap = NO;
+    }
     return rep;
 }
 
