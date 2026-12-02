@@ -169,6 +169,14 @@ static long copyBitsMaxL(long a, long b) {
     if (w <= 0 || h <= 0)
         return;
 
+    {
+        static unsigned diagCopies;
+        if (diagCopies++ < 12)
+            NSLog(@"DIAG-COPY class %@ rect %@ point %@ -> src (%ld,%ld) dst (%ld,%ld) size %ldx%ld surface %ldx%ld bpp %zu", [self class],
+                  NSStringFromRect(NSMakeRect(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)),
+                  NSStringFromPoint(NSMakePoint(point.x, point.y)), sx, sy, dx, dy, w, h, surfaceWidth, surfaceHeight,
+                  O2ImageGetBitsPerPixel(_surface));
+    }
     size_t bytesPerPixel = O2ImageGetBitsPerPixel(_surface) / 8;
     size_t bytesPerRow = O2ImageGetBytesPerRow(_surface);
     uint8_t *pixels = [_surface pixelBytes];
