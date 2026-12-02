@@ -994,6 +994,15 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     for (size_t row = 0; row < height; row++)
         memcpy((uint8_t *) buffer->data + row * width * 4,
                pixels + row * sourceStride, width * 4);
+    {
+        // diag: the colour of the scroller track of the note list, at the pixel 498 points from the left and 600 down
+        CGFloat k = [self backingScaleFactor];
+        size_t px = (size_t) (498 * k), py = (size_t) (600 * k);
+        if (px < width && py < height) {
+            const uint8_t *q = pixels + py * sourceStride + px * 4;
+            NSLog(@"DIAG-PIX %02x%02x%02x%02x", q[2], q[1], q[0], q[3]);
+        }
+    }
 
     union wl_argument args[4] = {{.o = (struct wl_object *) buffer->buffer},
                                  {.i = 0},
