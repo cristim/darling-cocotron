@@ -57,6 +57,14 @@ NSString *const NSPreferredScrollerStyleDidChangeNotification =
 
 static const char scrollMotionKey;
 
+// The constants of smooth scrolling can be changed with environment variables, so that they can be tuned by hand: a touchpad point of
+// movement scrolls GAIN points, more the faster the fingers move (ACCEL), a wheel step scrolls WHEEL_GAIN times what it did, more
+// for steps that follow each other (WHEEL_ACCEL), a wheel step eases with WHEEL_TAU_MS and a flick coasts with MOMENTUM_TAU_MS.
+static double scrollTune(const char *name, double fallback) {
+    const char *value = getenv(name);
+    return value != NULL ? atof(value) : fallback;
+}
+
 // The state of the smooth scrolling of one scroll view: the exact origin it is at (the clip view snaps to device pixels, so the origin is
 // kept here), where a wheel animates to, the speed a touchpad flick coasts at, and the timer that moves it.
 @interface NSScrollViewMotion : NSObject {
@@ -67,6 +75,9 @@ static const char scrollMotionKey;
     NSPoint position;
     NSPoint target;
     NSPoint velocity; // points per second
+    NSTimeInterval lastPreciseTime;
+    NSTimeInterval lastWheelTime;
+    int wheelStreak;
     int mode;         // 0 still, 1 a wheel step animating to target, 2 coasting after a touchpad flick
     NSTimeInterval sampleTime[8];
     NSPoint sampleDelta[8];
@@ -1376,7 +1387,10 @@ static NSPoint clampedOrigin(NSPoint origin, NSRect visible, NSRect bounds) {
 
     if (motion->mode == 1) {
         // A wheel step eases to where it was asked to go: the distance left shrinks by e every 75 ms.
-        CGFloat fraction = 1 - exp(-dt / 0.075);
+        static double wheelTau = -1;
+        if (wheelTau < 0)
+            wheelTau = scrollTune("DARLING_APPKIT_SCROLL_WHEEL_TAU_MS", 55) / 1000.0;
+        CGFloat fraction = 1 - exp(-dt / MAX(wheelTau, 0.005));
         motion->position.x += (motion->target.x - motion->position.x) * fraction;
         motion->position.y += (motion->target.y - motion->position.y) * fraction;
         if (fabs(motion->target.x - motion->position.x) < 0.35 && fabs(motion->target.y - motion->position.y) < 0.35) {
@@ -1385,7 +1399,10 @@ static NSPoint clampedOrigin(NSPoint origin, NSRect visible, NSRect bounds) {
         }
     } else {
         // A flick coasts: the speed shrinks by e every 350 ms.
-        CGFloat keep = exp(-dt / 0.35);
+        static double momentumTau = -1;
+        if (momentumTau < 0)
+            momentumTau = scrollTune("DARLING_APPKIT_SCROLL_MOMENTUM_TAU_MS", 450) / 1000.0;
+        CGFloat keep = exp(-dt / MAX(momentumTau, 0.01));
         motion->velocity.x *= keep;
         motion->velocity.y *= keep;
         motion->position.x += motion->velocity.x * dt;
@@ -1455,9 +1472,19 @@ static NSPoint clampedOrigin(NSPoint origin, NSRect visible, NSRect bounds) {
             }
             return;
         }
-        // A touchpad moves the document with the fingers, one point to a point of the deltas times ten (the deltas count tens).
+        // A touchpad moves the document with the fingers: the deltas count tens of units, a unit scrolls GAIN points, and the faster the
+        // fingers move the more each unit scrolls (up to 1 + ACCEL times as much at 1500 units a second).
         [motion stop];
-        NSPoint step = NSMakePoint([event deltaX] * 10, [event deltaY] * 10 * direction);
+        static double gain = -1, accel = 0;
+        if (gain < 0) {
+            gain = scrollTune("DARLING_APPKIT_SCROLL_TOUCHPAD_GAIN", 2.5);
+            accel = scrollTune("DARLING_APPKIT_SCROLL_TOUCHPAD_ACCEL", 1.0);
+        }
+        CGFloat units = hypot([event deltaX], [event deltaY]) * 10;
+        CGFloat speed = units / MAX(now - motion->lastPreciseTime, 0.008);
+        motion->lastPreciseTime = now;
+        CGFloat factor = gain * (1 + accel * MIN(speed / 1500.0, 1.0));
+        NSPoint step = NSMakePoint([event deltaX] * 10 * factor, [event deltaY] * 10 * direction * factor);
         motion->position = clampedOrigin(NSMakePoint(origin.x + step.x, origin.y + step.y), [documentView visibleRect], [documentView bounds]);
         if (motion->sampleCount == 8) {
             for (int i = 1; i < 8; i++) {
@@ -1479,8 +1506,17 @@ static NSPoint clampedOrigin(NSPoint origin, NSRect visible, NSRect bounds) {
     motion->position = origin;
     motion->sampleCount = 0;
     motion->velocity = NSZeroPoint;
-    motion->target.x += [event deltaX] * [self horizontalLineScroll] * 3;
-    motion->target.y += [event deltaY] * direction * [self verticalLineScroll] * 3;
+    static double wheelGain = -1, wheelAccel = 0;
+    if (wheelGain < 0) {
+        wheelGain = scrollTune("DARLING_APPKIT_SCROLL_WHEEL_GAIN", 1.0);
+        wheelAccel = scrollTune("DARLING_APPKIT_SCROLL_WHEEL_ACCEL", 1.0);
+    }
+    // Steps that follow each other within 150 ms scroll further and further, up to 1 + 2 * ACCEL times as far.
+    motion->wheelStreak = (now - motion->lastWheelTime < 0.15) ? MIN(motion->wheelStreak + 1, 5) : 0;
+    motion->lastWheelTime = now;
+    CGFloat wheelFactor = wheelGain * (1 + wheelAccel * 0.4 * motion->wheelStreak);
+    motion->target.x += [event deltaX] * [self horizontalLineScroll] * 3 * wheelFactor;
+    motion->target.y += [event deltaY] * direction * [self verticalLineScroll] * 3 * wheelFactor;
     motion->target = clampedOrigin(motion->target, [documentView visibleRect], [documentView bounds]);
     motion->mode = 1;
     [self _motionStartTimer: motion];
