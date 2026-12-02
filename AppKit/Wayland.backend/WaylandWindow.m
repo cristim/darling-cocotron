@@ -1014,6 +1014,14 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
                     ink += 255 - ((r[0] + r[1] + r[2]) / 3);
                 }
             NSLog(@"DIAG-PIX %02x%02x%02x%02x ink %llu", q[2], q[1], q[0], q[3], ink);
+            static int diagLogged;
+            if ((q[2] == 0xff && q[1] == 0xff && q[0] == 0xff) || ink < 20000) {
+                if (diagLogged++ < 12) {
+                    NSArray *syms = [NSThread callStackSymbols];
+                    NSLog(@"DIAG-STACK flushDisabled %d frames:\n%@", [_delegate respondsToSelector: @selector(isFlushWindowDisabled)] ? (int) [(id) _delegate isFlushWindowDisabled] : -1,
+                          [syms subarrayWithRange: NSMakeRange(0, MIN((NSUInteger) 40, [syms count]))]);
+                }
+            }
         }
     }
 
