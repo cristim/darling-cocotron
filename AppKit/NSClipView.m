@@ -423,6 +423,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (NSMaxX(kept) < NSMaxX(newBounds))
         exposedStrips[n++] = NSMakeRect(NSMaxX(kept), NSMinY(kept), NSMaxX(newBounds) - NSMaxX(kept), NSHeight(kept));
     *count = n;
+    {
+        static unsigned diagStrips;
+        if (diagStrips++ < 12) {
+            NSMutableString *list = [NSMutableString string];
+            for (NSUInteger i = 0; i < n; i++)
+                [list appendFormat: @" %@", NSStringFromRect(exposedStrips[i])];
+            NSLog(@"DIAG-STRIPS old %@ new %@ kept %@ strips:%@", NSStringFromRect(oldBounds), NSStringFromRect(newBounds), NSStringFromRect(kept), list);
+        }
+    }
     return YES;
 }
 
