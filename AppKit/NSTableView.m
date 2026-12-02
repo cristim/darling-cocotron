@@ -1074,11 +1074,19 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 
     BOOL changed = NO;
     if (![_selectedRowIndexes isEqualToIndexSet: finalValue]) {
+        // Only the rows that were selected or deselected, and their neighbours, look different afterwards.
+        NSMutableIndexSet *changedRows = [NSMutableIndexSet indexSet];
+        [changedRows addIndexes: _selectedRowIndexes];
+        [changedRows addIndexes: finalValue];
+        [finalValue enumerateIndexesUsingBlock: ^(NSUInteger row, BOOL *stop) {
+            if ([_selectedRowIndexes containsIndex: row])
+                [changedRows removeIndex: row];
+        }];
         [self willChangeValueForKey: @"selectedRowIndexes"];
         [_selectedRowIndexes release];
         _selectedRowIndexes = [finalValue copy];
         [self didChangeValueForKey: @"selectedRowIndexes"];
-        [self setNeedsDisplay: YES];
+        [self _setNeedsDisplayForRows: changedRows];
         changed = YES;
     }
 
@@ -1091,7 +1099,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     }
 
     if (changed) {
-        [self _updateCellViewBackgroundStyles];
+        [self _applyCellViewBackgroundStyles];
         [self noteSelectionDidChange];
     }
 }
@@ -1166,7 +1174,6 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
                 if (_editedRow == i && _editingCell != nil)
                     [self textDidEndEditing: nil];
 
-                [self setNeedsDisplay: YES];
                 changed = YES;
                 // NSLog(@"NSTableView row %d for redraw.", i);
             }
@@ -1472,14 +1479,31 @@ static void passBackgroundStyle(NSBackgroundStyle style, NSView *view) {
     passBackgroundStyle(style, view);
 }
 
-// The selection or the focus changed: the cell views already made get their row's style now and the table redraws.
-- (void) _updateCellViewBackgroundStyles {
+// The cell views already made get their row's style now; the caller marks what has to be redrawn.
+- (void) _applyCellViewBackgroundStyles {
     NSMutableDictionary *cache = objc_getAssociatedObject(self, &cellViewCacheKey);
     for (NSString *key in [cache allKeys]) {
         long column, row;
         if (sscanf([key UTF8String], "%ld,%ld", &column, &row) == 2)
             [self _applyBackgroundStyleToCellView: [cache objectForKey: key] row: row];
     }
+}
+
+// Marks the rows, and the row above and below each run of them, for redraw: a selection that joins its neighbours or a separator
+// between rows may depend on the row next to it.
+- (void) _setNeedsDisplayForRows: (NSIndexSet *) rows {
+    NSInteger lastRow = [self numberOfRows] - 1;
+    [rows enumerateRangesUsingBlock: ^(NSRange range, BOOL *stop) {
+        NSInteger first = MAX(0, (NSInteger) range.location - 1);
+        NSInteger last = MIN(lastRow, (NSInteger) NSMaxRange(range));
+        if (first <= last)
+            [self setNeedsDisplayInRect: NSUnionRect([self rectOfRow: first], [self rectOfRow: last])];
+    }];
+}
+
+// The focus changed: the cell views get their row's style and the whole table redraws.
+- (void) _updateCellViewBackgroundStyles {
+    [self _applyCellViewBackgroundStyles];
     [self setNeedsDisplay: YES];
 }
 
