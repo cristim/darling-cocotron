@@ -1,5 +1,12 @@
 #import <Onyx2D/O2argb8u.h>
 #import <Onyx2D/O2argb8uKernels.h>
+#include <unistd.h>
+static int o2kDiagScalar(void) {
+    static int v = -1;
+    if (v < 0)
+        v = access("/Volumes/SystemRoot/home/cristi/tmp-opencode/notes-v6/no-simd", F_OK) == 0 ? 1 : 0;
+    return v;
+}
 
 void O2ApplyCoverageAndMaskToSpan_largb8u_PRE(O2argb8u *dst, uint32_t icoverage,
                                               uint8_t *mask, O2argb8u *src,
@@ -21,6 +28,7 @@ void O2ApplyCoverageAndMaskToSpan_largb8u_PRE(O2argb8u *dst, uint32_t icoverage,
 void O2ApplyCoverageToSpan_largb8u_PRE(O2argb8u *dst, int coverage,
                                        O2argb8u *src, int length)
 {
+    if (o2kDiagScalar()) { o2k_blend_by_coverage_scalar((const uint32_t *) src, (uint32_t *) dst, (uint32_t) coverage, (size_t) length); return; }
     o2k_blend_by_coverage((const uint32_t *) src, (uint32_t *) dst, (uint32_t) coverage, (size_t) length);
 }
 
@@ -166,15 +174,18 @@ void O2argb8u_sover_by_coverage(O2argb8u *src, O2argb8u *dst, unsigned coverage,
 void O2argb8u_copy_by_coverage(O2argb8u *src, O2argb8u *dst, unsigned coverage,
                                int length)
 {
+    if (o2kDiagScalar()) { o2k_blend_by_coverage_scalar((const uint32_t *) src, (uint32_t *) dst, coverage, (size_t) length); return; }
     o2k_blend_by_coverage((const uint32_t *) src, (uint32_t *) dst, coverage, (size_t) length);
 }
 
 // O2argb8u_copy_by_coverage for a span whose source is one colour: what depends on the source alone is worked out once.
 void O2argb8u_copy_solid_by_coverage(O2argb8u source, O2argb8u *dst, unsigned coverage, int length) {
+    if (o2kDiagScalar()) { o2k_blend_solid_by_coverage_scalar(*(uint32_t *) &source, (uint32_t *) dst, coverage, (size_t) length); return; }
     o2k_blend_solid_by_coverage(*(uint32_t *) &source, (uint32_t *) dst, coverage, (size_t) length);
 }
 
 void O2BlendSpanNormal_8888(O2argb8u *src, O2argb8u *dst, int length) {
+    if (o2kDiagScalar()) { o2k_over_span_scalar((uint32_t *) src, (const uint32_t *) dst, (size_t) length); return; }
     o2k_over_span((uint32_t *) src, (const uint32_t *) dst, (size_t) length);
 }
 
