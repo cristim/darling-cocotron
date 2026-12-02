@@ -340,6 +340,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) scrollToPoint: (NSPoint) point {
     point = [self constrainScrollPoint: point];
+    // AppKit scrolls to whole device pixels: content between two pixels is drawn blurred, and a cached picture of a subview is only
+    // exact where the subview lies on whole pixels.
+    if ([self window] != nil) {
+        CGFloat scale = [[self window] backingScaleFactor];
+        if (scale > 0) {
+            point.x = round(point.x * scale) / scale;
+            point.y = round(point.y * scale) / scale;
+        }
+    }
     // Not need for more work and a full redislay if we don't really scroll
     if (!NSEqualPoints(point, _bounds.origin)) {
         [self setBoundsOrigin: point];

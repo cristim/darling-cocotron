@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import <objc/runtime.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
@@ -1238,6 +1239,18 @@ static Class _rulerViewClass = nil;
     NSRect visible = [documentView visibleRect];
     CGFloat direction = [documentView isFlipped] ? -1 : 1;
 
+    // The clip view scrolls to whole device pixels, so a step of less than a pixel would be lost if the next one started from where the
+    // clip view is. The position asked for last is kept and the next step starts from it while the clip view is still where that put it.
+    static const char exactOriginKey;
+    CGFloat scale = [self window] != nil ? [[self window] backingScaleFactor] : 1.0;
+    NSValue *exact = objc_getAssociatedObject(self, &exactOriginKey);
+    if (exact != nil && scale > 0) {
+        NSPoint last = [exact pointValue];
+        if (fabs(round(last.x * scale) / scale - visible.origin.x) < 0.5 / scale &&
+            fabs(round(last.y * scale) / scale - visible.origin.y) < 0.5 / scale)
+            visible.origin = last;
+    }
+
     visible.origin.x += [event deltaX] * [self horizontalLineScroll] * 3;
     visible.origin.y +=
             [event deltaY] * direction * [self verticalLineScroll] * 3;
@@ -1251,6 +1264,7 @@ static Class _rulerViewClass = nil;
     if (NSMaxX(visible) > NSMaxX(bounds))
         visible.origin.x = NSMaxX(bounds) - visible.size.width;
 
+    objc_setAssociatedObject(self, &exactOriginKey, [NSValue valueWithPoint: visible.origin], OBJC_ASSOCIATION_RETAIN);
     [documentView scrollRectToVisible: visible];
 }
 
