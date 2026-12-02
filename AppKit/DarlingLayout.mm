@@ -318,8 +318,10 @@ bool Layout::resizingWindowFromLayout = false;
 
 void DarlingLayoutSubtree(NSView *root) {
     if (Layout::resizingWindowFromLayout) return;
+    CFAbsoluteTime diagStart = CFAbsoluteTimeGetCurrent();
     try { Layout(root).run(); }
     catch (const std::exception &error) {
         NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
     }
+    NSLog(@"DIAG-LAYOUT root %@ %p window %d subviews %lu ms %.1f", [root class], root, [root window] != nil, (unsigned long) [[root subviews] count], (CFAbsoluteTimeGetCurrent() - diagStart) * 1000.0);
 }
