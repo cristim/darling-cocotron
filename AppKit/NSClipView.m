@@ -174,7 +174,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setDocumentView: (NSView *) view {
     [self _gpuTearDownAndRepaint];
-    _gpuDeniedSteps = 0;
+    _gpuDeniedKey = 0;
     if (_docView != nil) {
         [[NSNotificationCenter defaultCenter]
                 removeObserver: self
@@ -256,7 +256,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) viewFrameChanged: (NSNotification *) note {
-    _gpuDeniedSteps = 0;
     [self scrollToPoint: [self _scrollPoint]];
 
     // Be sure our scrollbars are in sync with the new docview frame
@@ -368,19 +367,25 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #pragma mark - GPU scrolling
 
+// What a refusal depends on that is worth asking again for: the window, the document, the scale and the clip view's size.
+- (NSUInteger) _gpuDenialKey {
+    NSRect frame = [self frame];
+    return ((NSUInteger) [self window] * 31 + (NSUInteger) _docView * 17 + (NSUInteger) ([[self window] backingScaleFactor] * 8) * 7 +
+            (NSUInteger) frame.size.width * 13 + (NSUInteger) frame.size.height * 3) |
+           1;
+}
+
 - (BOOL) _gpuScrolled {
     if (_gpuHost == nil) {
-        if (![NSClipViewGPUHost enabled])
+        if (![NSClipViewGPUHost enabled] || _gpuDeniedKey == [self _gpuDenialKey])
             return NO;
-        // A refusal holds for a while: the checks and the native objects of an attempt are not free.
-        if (_gpuDeniedSteps != 0 && ++_gpuDeniedSteps < 30)
-            return NO;
-        _gpuHost = [[NSClipViewGPUHost hostForClipView: self] retain];
+        BOOL permanent;
+        _gpuHost = [[NSClipViewGPUHost hostForClipView: self permanentRefusal: &permanent] retain];
         if (_gpuHost == nil) {
-            _gpuDeniedSteps = 1;
+            _gpuDeniedKey = permanent ? [self _gpuDenialKey] : 0;
             return NO;
         }
-        _gpuDeniedSteps = 0;
+        _gpuDeniedKey = 0;
         // Every view of the document is drawn by the host from now on.
         [_gpuHost invalidateAll];
     }
@@ -402,7 +407,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) viewDidMoveToWindow {
     [super viewDidMoveToWindow];
-    _gpuDeniedSteps = 0;
+    _gpuDeniedKey = 0;
     [self _gpuTearDownAndRepaint];
 }
 
@@ -415,10 +420,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (_gpuHost != nil && context == nil) {
         if ([_gpuHost present]) {
             [self setNeedsDisplay: NO];
+            // What changed while the frame was drawn would be forgotten with the flag: ask again.
+            if ([_gpuHost needsFrame])
+                [self performSelector: @selector(_gpuMarkNeedsPresent)
+                           withObject: nil
+                           afterDelay: 0
+                              inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode]];
             return;
         }
         [self _gpuTearDownAndRepaint];
-        _gpuDeniedSteps = 1;
+        _gpuDeniedKey = [self _gpuDenialKey];
     }
     [super displayRectIgnoringOpacity: rect inContext: context];
 }
@@ -431,6 +442,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSView (NSClipViewGPUHostInvalidation)
 
+- (void) _gpuSwallowFromBackground: (NSDictionary *) arguments {
+    [self _gpuSwallowInvalidation: [[arguments objectForKey: @"rect"] rectValue] whole: [[arguments objectForKey: @"whole"] boolValue]];
+}
+
 - (BOOL) _gpuSwallowInvalidation: (NSRect) rect whole: (BOOL) whole {
     for (NSView *view = self; view != nil; view = [view superview]) {
         if (![view isKindOfClass: [NSClipView class]])
@@ -438,6 +453,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         NSClipViewGPUHost *host = [(NSClipView *) view _gpuHost];
         if (host == nil)
             continue;
+        if (![NSThread isMainThread]) {
+            // The host's tiles and GL objects belong to the main thread.
+            [self performSelectorOnMainThread: @selector(_gpuSwallowFromBackground:)
+                                   withObject: [NSDictionary dictionaryWithObjectsAndKeys: [NSValue valueWithRect: rect], @"rect",
+                                                                                           [NSNumber numberWithBool: whole], @"whole", nil]
+                                waitUntilDone: NO];
+            return YES;
+        }
         NSView *doc = [(NSClipView *) view documentView];
         if (view == self)
             [host invalidateAll];

@@ -33,7 +33,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     BOOL _automaticallyAdjustsContentInsets;
     NSEdgeInsets _contentInsets;
     id _gpuHost;
-    NSUInteger _gpuDeniedSteps;
+    NSUInteger _gpuDeniedKey;
 }
 
 @property BOOL automaticallyAdjustsContentInsets;

@@ -12,14 +12,17 @@ FOUNDATION_EXPORT NSUInteger NSClipViewGPUHostCount(void);
 @interface NSClipViewGPUHost : NSObject
 
 + (BOOL) enabled;
-// nil when the clip view is not eligible: it then stays on the CPU path.
-+ (NSClipViewGPUHost *) hostForClipView: (NSClipView *) clip;
-+ (BOOL) windowHasHost: (NSWindow *) window;
+// nil when the clip view is not eligible: it then stays on the CPU path. permanent is YES when asking again makes sense only after the
+// document, the window or the scale changed.
++ (NSClipViewGPUHost *) hostForClipView: (NSClipView *) clip permanentRefusal: (BOOL *) permanent;
++ (NSString *) refusalForClipView: (NSClipView *) clip;
 
 // NO when the host gave up and tore itself down: the caller draws on the CPU.
 - (BOOL) present;
 - (void) invalidateDocumentRect: (NSRect) rect;
 - (void) invalidateAll;
+// Whether something changed that the last frame does not show.
+- (BOOL) needsFrame;
 - (void) setHidden: (BOOL) hidden;
 - (void) tearDown;
 

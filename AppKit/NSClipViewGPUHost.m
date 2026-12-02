@@ -4,6 +4,7 @@
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSScrollView.h>
+#import <AppKit/NSTableView.h>
 #import <AppKit/NSWindow-Private.h>
 #import <CoreGraphics/CGSubWindow.h>
 #import <OpenGL/CGLInternal.h>
@@ -26,18 +27,7 @@ static BOOL glUnusable;
 NSUInteger NSClipViewGPUHostCount(void) {
     return hostCount;
 }
-static NSMutableDictionary *hostsPerWindow;
 
-static BOOL logOnce(NSString *reason) {
-    static NSMutableSet *seen;
-    if (seen == nil)
-        seen = [NSMutableSet new];
-    if (![seen containsObject: reason]) {
-        [seen addObject: reason];
-        NSLog(@"gpu-scroll: %@", reason);
-    }
-    return NO;
-}
 
 // One band of the document. Rows are counted from the top of the band as it appears on screen, whatever the document's flip.
 @interface NSClipViewGPUTile : NSObject {
@@ -74,7 +64,7 @@ static BOOL logOnce(NSString *reason) {
     uint64_t _tick;
     double _renderedPixels; // since the last frame was logged
     BOOL _flipped;
-    BOOL _tornDown;
+    BOOL _tornDown, _presenting, _glFailed;
     CFAbsoluteTime _lastPresent;
 }
 
@@ -83,7 +73,7 @@ static char modeValue(void) {
     static char mode = 0;
     if (mode == 0) {
         const char *value = getenv("DARLING_APPKIT_GPU_SCROLL");
-        mode = value != NULL && (value[0] == '1' || value[0] == '2') ? value[0] : 'n';
+        mode = value != NULL && (strcmp(value, "1") == 0 || strcmp(value, "2") == 0) ? value[0] : 'n';
     }
     return mode;
 }
@@ -92,30 +82,33 @@ static char modeValue(void) {
     return modeValue() != 'n' && !glUnusable;
 }
 
-+ (BOOL) windowHasHost: (NSWindow *) window {
-    return [[hostsPerWindow objectForKey: [NSValue valueWithPointer: window]] unsignedIntegerValue] > 0;
-}
-
-static void noteWindowHost(NSWindow *window, NSInteger delta) {
-    if (hostsPerWindow == nil)
-        hostsPerWindow = [NSMutableDictionary new];
-    NSValue *key = [NSValue valueWithPointer: window];
-    NSInteger count = [[hostsPerWindow objectForKey: key] integerValue] + delta;
-    if (count > 0)
-        [hostsPerWindow setObject: [NSNumber numberWithInteger: count] forKey: key];
-    else
-        [hostsPerWindow removeObjectForKey: key];
-}
-
+// A view that something other than the bands would draw, or that draws from what is visible rather than from its own state.
 static NSString *unsupportedViewIn(NSView *view, NSUInteger *budget) {
     if ((*budget)-- == 0)
-        return @"document has more than 5000 views";
-    // A view with a layer of its own gets a native sub window, and a nested scroll view one more: both are drawn by something other
-    // than the band, or on top of it. A layer under a layered superview is drawn with the superview.
+        return @"more than 5000 views under the clip view";
+    // A view with a layer of its own gets a native sub window, and a nested scroll view or a GL view one more: all are drawn by
+    // something other than the band, or on top of it. A layer under a layered superview is drawn with the superview.
     if ([view layer] != nil && [[view superview] layer] == nil)
-        return [NSString stringWithFormat: @"document has a view with a native layer window: %@", [view className]];
+        return [NSString stringWithFormat: @"a view with a native layer window: %@", [view className]];
     if ([view isKindOfClass: [NSScrollView class]])
-        return @"document has a nested scroll view";
+        return @"a nested scroll view";
+    static Class openGLView, matrix, stepper, tableView;
+    if (openGLView == Nil) {
+        openGLView = NSClassFromString(@"NSOpenGLView");
+        matrix = NSClassFromString(@"NSMatrix");
+        stepper = NSClassFromString(@"NSStepper");
+        tableView = NSClassFromString(@"NSTableView");
+    }
+    if ([view isKindOfClass: openGLView])
+        return @"an NSOpenGLView";
+    // These track the mouse in a loop of their own and draw the highlight straight into the window: nothing would show until the
+    // mouse is released.
+    if ([view isKindOfClass: matrix] || [view isKindOfClass: stepper])
+        return [NSString stringWithFormat: @"a %@, which draws while tracking the mouse", [view className]];
+    // Group rows that float are drawn from the visible rect, and nothing invalidates them when the table scrolls.
+    if ([view isKindOfClass: tableView] && [(NSTableView *) view floatsGroupRows] &&
+        [[(NSTableView *) view delegate] respondsToSelector: @selector(tableView:isGroupRow:)])
+        return @"a table with floating group rows";
     for (NSView *child in [view subviews]) {
         NSString *reason = unsupportedViewIn(child, budget);
         if (reason != nil)
@@ -128,89 +121,135 @@ static BOOL nearlyInteger(CGFloat value) {
     return fabs(value - round(value)) < 0.001;
 }
 
-+ (NSClipViewGPUHost *) hostForClipView: (NSClipView *) clip {
-    if (![self enabled])
-        return nil;
-    NSWindow *window = [clip window];
-    NSView *doc = [clip documentView];
-    if (![NSThread isMainThread] || window == nil || doc == nil || ![window isVisible] || [clip isHiddenOrHasHiddenAncestor])
-        return nil;
-    NSClipViewGPUHost *host = [[[NSClipViewGPUHost alloc] init] autorelease];
-    return [host attachToClipView: clip] ? host : nil;
+// The clip view's color as device RGB, resolved under its appearance; NO when it has none.
+static BOOL resolveBackground(NSClipView *clip, CGFloat *rgb) {
+    __block BOOL resolved = NO;
+    void (^resolve)(void) = ^{
+        NSColor *color = [[clip backgroundColor] colorUsingColorSpaceName: NSDeviceRGBColorSpace];
+        CGFloat alpha = 0;
+        if (color != nil) {
+            [color getRed: &rgb[0] green: &rgb[1] blue: &rgb[2] alpha: &alpha];
+            resolved = alpha >= 1;
+        }
+    };
+    NSAppearance *appearance = [clip effectiveAppearance];
+    if (appearance != nil)
+        [appearance performAsCurrentDrawingAppearance: resolve];
+    else
+        resolve();
+    return resolved;
 }
 
-- (BOOL) attachToClipView: (NSClipView *) clip {
+// Why a clip view cannot be hosted, nil when it can. The same checks run before every frame: views come and go.
++ (NSString *) refusalForClipView: (NSClipView *) clip {
     NSWindow *window = [clip window];
     NSView *doc = [clip documentView];
-    NSRect bounds = [doc bounds];
+    if (window == nil || doc == nil || [clip isHiddenOrHasHiddenAncestor])
+        return @"the clip view is not in a visible window";
     CGFloat scale = [window backingScaleFactor];
-
-    if (![[window platformWindow] respondsToSelector: @selector(createSubWindowWithFrame:)])
-        return logOnce(@"window has no native sub windows");
     if (scale < 1 || !nearlyInteger(scale))
-        return logOnce(@"render scale is not an integer");
-    for (NSView *up = [clip superview]; up != nil; up = [up superview])
+        return @"the render scale is not an integer";
+    for (NSView *up = [clip superview]; up != nil; up = [up superview]) {
         if ([up isKindOfClass: [NSClipView class]])
-            return logOnce(@"nested scroll view");
+            return @"a nested scroll view";
+        // Nothing places an ancestor's opacity on a sub window.
+        if ([up alphaValue] < 1)
+            return @"an ancestor view is translucent";
+    }
     NSUInteger budget = 5000;
-    NSString *unsupported = unsupportedViewIn(doc, &budget);
+    NSString *unsupported = unsupportedViewIn(clip, &budget);
     if (unsupported != nil)
-        return logOnce(unsupported);
+        return unsupported;
     if ([clip _hasOverlappingLaterSiblingInTree])
-        return logOnce(@"a later sibling view overlaps the scroll view");
-    if (![clip drawsBackground] || ![clip isOpaque])
-        return logOnce(@"clip view background is not opaque");
-    if (bounds.size.width > MaxDocumentWidth || bounds.size.width > [clip bounds].size.width + 0.5 ||
-        !nearlyInteger(bounds.origin.x) || !nearlyInteger(bounds.origin.y) || bounds.size.height < 1)
-        return logOnce(@"document bounds are not supported");
+        return @"a later sibling view overlaps the scroll view";
+    CGFloat rgb[3];
+    if (![clip drawsBackground] || ![clip isOpaque] || !resolveBackground(clip, rgb))
+        return @"the clip view background is not an opaque color";
+    NSRect bounds = [doc bounds];
+    if (bounds.size.width > MaxDocumentWidth || bounds.size.width > [clip bounds].size.width + 0.5 || !nearlyInteger(bounds.origin.x) ||
+        !nearlyInteger(bounds.origin.y) || bounds.size.height < 1)
+        return @"the document bounds are not supported";
+    // A bounds size other than the frame size scales the drawing, and bands are laid out unscaled.
+    if (fabs([doc frame].size.width - bounds.size.width) > 0.001 || fabs([doc frame].size.height - bounds.size.height) > 0.001 ||
+        fabs([clip frame].size.width - [clip bounds].size.width) > 0.001 || fabs([clip frame].size.height - [clip bounds].size.height) > 0.001)
+        return @"the document or the clip view is scaled";
+    // Bands of an unflipped document start at its bottom edge, which must lie on a pixel.
+    if (![doc isFlipped] && !nearlyInteger(bounds.size.height))
+        return @"an unflipped document has a fractional height";
     NSRect frame = [clip convertRect: [clip bounds] toView: nil];
     if (!nearlyInteger(frame.origin.x) || !nearlyInteger(frame.origin.y) || !nearlyInteger(frame.size.width) ||
         !nearlyInteger(frame.size.height) || frame.size.width < 1 || frame.size.height < 1)
-        return logOnce(@"clip view does not lie on whole points");
+        return @"the clip view does not lie on whole points";
+    // The sub window shows its whole frame: a clip view cut off by an ancestor or the window would show what is cut off.
+    if (!NSEqualRects([clip visibleRect], [clip bounds]))
+        return @"the clip view is cut off by an ancestor or the window";
+    return nil;
+}
+
+// nil when the clip view is not eligible. permanent says whether to ask again only after the document, window or scale changed.
++ (NSClipViewGPUHost *) hostForClipView: (NSClipView *) clip permanentRefusal: (BOOL *) permanent {
+    *permanent = NO;
+    if (![self enabled] || ![NSThread isMainThread] || [clip window] == nil || ![[clip window] isVisible])
+        return nil;
+    NSString *reason = [self refusalForClipView: clip];
+    if (reason == nil && ![[[clip window] platformWindow] respondsToSelector: @selector(createSubWindowWithFrame:)])
+        reason = @"the window has no native sub windows";
+    if (reason == nil) {
+        NSClipViewGPUHost *host = [[[NSClipViewGPUHost alloc] init] autorelease];
+        reason = [host attachToClipView: clip];
+        if (reason == nil)
+            return host;
+    }
+    NSLog(@"gpu-scroll: not used: %@", reason);
+    *permanent = YES;
+    return nil;
+}
+
+// nil when attached, else why not. What it set up is released with the host.
+- (NSString *) attachToClipView: (NSClipView *) clip {
+    NSWindow *window = [clip window];
+    NSView *doc = [clip documentView];
+    NSRect frame = [clip convertRect: [clip bounds] toView: nil];
 
     _sub = [[window _createSubWindowWithFrame: frame] retain];
     if (_sub == nil || ![_sub isKindOfClass: NSClassFromString(@"WaylandSubWindow")])
-        return logOnce(@"no Wayland sub window");
+        return @"no Wayland sub window";
     if (CGLCreateContext(NULL, NULL, &_context) != kCGLNoError || _context == NULL)
-        return logOnce(@"CGL context creation failed");
+        return @"CGL context creation failed";
     _drawable = CGLGetWindowForContext(_context, [_sub nativeWindow]);
     if (_drawable == NULL)
-        return logOnce(@"EGL drawable creation failed");
+        return @"EGL drawable creation failed";
 
     CGLContextObj previous = CGLGetCurrentContext();
-    BOOL software = NO;
-    BOOL current = CGLContextMakeCurrentAndAttachToWindow(_context, _drawable) == kCGLNoError;
-    if (current) {
-        const char *renderer = (const char *) glGetString(GL_RENDERER);
-        software = renderer == NULL || strstr(renderer, "llvmpipe") != NULL || strstr(renderer, "softpipe") != NULL;
-        if (software && modeValue() == '2') {
-            NSLog(@"gpu-scroll: software renderer %s accepted", renderer != NULL ? renderer : "?");
-            software = NO;
-        }
-        CGLSetCurrentContext(previous);
-    }
-    if (!current)
-        return logOnce(@"EGL context could not be made current");
-    if (software) {
+    if (CGLContextMakeCurrentAndAttachToWindow(_context, _drawable) != kCGLNoError)
+        return @"EGL context could not be made current";
+    const char *renderer = (const char *) glGetString(GL_RENDERER);
+    BOOL software = renderer != NULL && (strstr(renderer, "llvmpipe") != NULL || strstr(renderer, "softpipe") != NULL);
+    CGLSetCurrentContext(previous);
+    if (renderer == NULL)
+        return @"GL has no renderer string";
+    if (software && modeValue() != '2') {
         // The same machine will not do better for the next scroll view.
         glUnusable = YES;
-        return logOnce(@"GL renderer is a software rasterizer");
+        return @"the GL renderer is a software rasterizer";
     }
+    if (software)
+        NSLog(@"gpu-scroll: software renderer %s accepted", renderer);
 
     _clip = clip;
     _tiles = [NSMutableDictionary new];
-    _scale = scale;
+    _scale = [window backingScaleFactor];
     _lastFrame = frame;
-    _documentSize = bounds.size;
+    _documentSize = [doc bounds].size;
     _flipped = [doc isFlipped];
     _needsFrame = YES;
     hostCount++;
     _window = window;
-    noteWindowHost(window, 1);
+    [window _noteGPUHost: 1];
     // What the views asked to be drawn so far is drawn by the bands.
     [doc _gpuClearPendingDisplay];
-    NSLog(@"gpu-scroll: hosting a clip view of %.0fx%.0f points at scale %.0f", frame.size.width, frame.size.height, scale);
-    return YES;
+    NSLog(@"gpu-scroll: hosting a clip view of %.0fx%.0f points at scale %.0f", frame.size.width, frame.size.height, _scale);
+    return nil;
 }
 
 - (void) dealloc {
@@ -219,11 +258,8 @@ static BOOL nearlyInteger(CGFloat value) {
 }
 
 - (void) tearDown {
-    if (_tornDown) {
-        // attach failed before anything was counted
-        [self releaseNativeObjects];
+    if (_tornDown)
         return;
-    }
     _tornDown = YES;
     CGLContextObj previous = CGLGetCurrentContext();
     if (_tiles != nil && _context != NULL && _drawable != NULL &&
@@ -238,7 +274,7 @@ static BOOL nearlyInteger(CGFloat value) {
     [self releaseNativeObjects];
     if (_clip != nil) {
         hostCount--;
-        noteWindowHost(_window, -1);
+        [_window _noteGPUHost: -1];
         _clip = nil;
     }
 }
@@ -371,6 +407,8 @@ static BOOL nearlyInteger(CGFloat value) {
     glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint) (x0 * _scale), (GLint) (y0 * _scale), (GLsizei) ([rep pixelsWide]), (GLsizei) ([rep pixelsHigh]),
                     GL_RGBA, GL_UNSIGNED_BYTE, [rep bitmapData]);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    if (glGetError() != GL_NO_ERROR)
+        _glFailed = YES;
 }
 
 // Brings the rows visible[0]..visible[1] of the band up to date, drawing as little as it can.
@@ -412,44 +450,10 @@ static BOOL nearlyInteger(CGFloat value) {
     }
 }
 
-- (BOOL) stillEligible {
-    NSWindow *window = [_clip window];
-    NSView *doc = [_clip documentView];
-    if (window == nil || doc == nil || [_clip isHiddenOrHasHiddenAncestor])
-        return logOnce(@"clip view left the window");
-    NSRect bounds = [doc bounds];
-    if (!nearlyInteger([window backingScaleFactor]) || [window backingScaleFactor] < 1)
-        return logOnce(@"render scale is not an integer");
-    if ([_clip _hasOverlappingLaterSiblingInTree])
-        return logOnce(@"a later sibling view overlaps the scroll view");
-    if (bounds.size.width > MaxDocumentWidth || bounds.size.width > [_clip bounds].size.width + 0.5 ||
-        !nearlyInteger(bounds.origin.x) || !nearlyInteger(bounds.origin.y) || bounds.size.height < 1 ||
-        [doc isFlipped] != _flipped)
-        return logOnce(@"document bounds are not supported");
-    NSRect frame = [_clip convertRect: [_clip bounds] toView: nil];
-    if (!nearlyInteger(frame.origin.x) || !nearlyInteger(frame.origin.y) || !nearlyInteger(frame.size.width) ||
-        !nearlyInteger(frame.size.height) || frame.size.width < 1 || frame.size.height < 1)
-        return logOnce(@"clip view does not lie on whole points");
-    return YES;
-}
-
 - (void) deleteAllTiles {
     for (NSClipViewGPUTile *tile in [_tiles allValues])
         glDeleteTextures(1, &tile->texture);
     [_tiles removeAllObjects];
-}
-
-- (void) clearColor: (CGFloat *) rgb {
-    void (^resolve)(void) = ^{
-        NSColor *color = [[_clip backgroundColor] colorUsingColorSpaceName: NSDeviceRGBColorSpace];
-        CGFloat alpha;
-        [color getRed: &rgb[0] green: &rgb[1] blue: &rgb[2] alpha: &alpha];
-    };
-    NSAppearance *appearance = [_clip effectiveAppearance];
-    if (appearance != nil)
-        [appearance performAsCurrentDrawingAppearance: resolve];
-    else
-        resolve();
 }
 
 static BOOL frameLogEnabled(void) {
@@ -459,19 +463,51 @@ static BOOL frameLogEnabled(void) {
     return enabled == 1;
 }
 
+- (BOOL) needsFrame {
+    return _needsFrame;
+}
+
+// Stops hosting. The caller draws on the CPU from now on.
+- (BOOL) giveUp: (NSString *) reason restoring: (CGLContextObj) previous {
+    NSLog(@"gpu-scroll: stopped: %@", reason);
+    if (CGLGetCurrentContext() == _context)
+        CGLSetCurrentContext(previous);
+    [self tearDown];
+    return NO;
+}
+
 - (BOOL) present {
-    if (_tornDown || _clip == nil || ![NSThread isMainThread])
+    if (_tornDown || _clip == nil)
         return NO;
+    // GL, the sub window and the bands belong to the main thread, and a drawRect: that displays must not draw a frame inside a frame.
+    if (![NSThread isMainThread] || _presenting)
+        return YES;
+    _presenting = YES;
+    BOOL shown = [self presentFrame];
+    _presenting = NO;
+    return shown;
+}
+
+- (BOOL) presentFrame {
     CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
-    if (![self stillEligible]) {
-        [self tearDown];
-        return NO;
-    }
+    CGLContextObj previous = CGLGetCurrentContext();
+    NSString *reason = [NSClipViewGPUHost refusalForClipView: _clip];
+    if (reason == nil && [[_clip documentView] isFlipped] != _flipped)
+        reason = @"the document changed its flip";
+    if (reason != nil)
+        return [self giveUp: reason restoring: previous];
     NSWindow *window = [_clip window];
     NSView *doc = [_clip documentView];
     CGFloat scale = [window backingScaleFactor];
     NSRect frame = [_clip convertRect: [_clip bounds] toView: nil];
     NSRect bounds = [doc bounds];
+    NSRect visible = [_clip documentVisibleRect];
+    // GL_NEAREST drops or doubles rows when the scroll offset lies between two pixels.
+    if (!nearlyInteger(visible.origin.x * scale) || !nearlyInteger(visible.origin.y * scale))
+        return [self giveUp: @"the scroll offset is not on a pixel" restoring: previous];
+    CGFloat rgb[3];
+    if (!resolveBackground(_clip, rgb))
+        return [self giveUp: @"the clip view background is not an opaque color" restoring: previous];
 
     // What a band shows depends on more than the views' own dirty state: the window's activation, the appearance, the scale.
     NSUInteger signature = ([window isKeyWindow] ? 1 : 0) | ([window isMainWindow] ? 2 : 0) | ((NSUInteger) (scale * 8) << 4) |
@@ -480,7 +516,6 @@ static BOOL frameLogEnabled(void) {
     if (changedSize)
         _scale = scale;
 
-    NSRect visible = [_clip documentVisibleRect];
     // Asked to draw again with nothing new, as every redraw of a view above the clip view does: the sub window still shows the frame.
     if (!_needsFrame && !changedSize && signature == _signature && NSEqualRects(frame, _lastFrame) && NSEqualRects(visible, _lastVisible) &&
         (![_sub respondsToSelector: @selector(presentedSurface)] || [_sub performSelector: @selector(presentedSurface)] != NULL))
@@ -488,12 +523,8 @@ static BOOL frameLogEnabled(void) {
     // Cleared before drawing: what changes during the draw asks for the next frame.
     _needsFrame = NO;
 
-    CGLContextObj previous = CGLGetCurrentContext();
-    if (CGLContextMakeCurrentAndAttachToWindow(_context, _drawable) != kCGLNoError) {
-        logOnce(@"EGL context could not be made current");
-        [self tearDown];
-        return NO;
-    }
+    if (CGLContextMakeCurrentAndAttachToWindow(_context, _drawable) != kCGLNoError)
+        return [self giveUp: @"EGL context could not be made current" restoring: previous];
     if (changedSize) {
         // The bands' number, height and pixels all change with the document's size or the scale.
         [self deleteAllTiles];
@@ -508,12 +539,8 @@ static BOOL frameLogEnabled(void) {
         _lastFrame = frame;
     }
     CGSize pixels = [_sub drawablePixelSize];
-    if (fabs(pixels.width - frame.size.width * scale) > 0.5 || fabs(pixels.height - frame.size.height * scale) > 0.5) {
-        logOnce(@"drawable size differs from the clip view");
-        CGLSetCurrentContext(previous);
-        [self tearDown];
-        return NO;
-    }
+    if (fabs(pixels.width - frame.size.width * scale) > 0.5 || fabs(pixels.height - frame.size.height * scale) > 0.5)
+        return [self giveUp: @"the drawable size differs from the clip view" restoring: previous];
 
     glViewport(0, 0, (GLsizei) pixels.width, (GLsizei) pixels.height);
     glMatrixMode(GL_PROJECTION);
@@ -521,8 +548,6 @@ static BOOL frameLogEnabled(void) {
     glOrtho(0, pixels.width, pixels.height, 0, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
-    CGFloat rgb[3] = {1, 1, 1};
-    [self clearColor: rgb];
     glClearColor(rgb[0], rgb[1], rgb[2], 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glEnable(GL_TEXTURE_2D);
@@ -533,14 +558,11 @@ static BOOL frameLogEnabled(void) {
 
     NSInteger first = (NSInteger) floor((MAX(visible.origin.y, bounds.origin.y) - bounds.origin.y) / BandRows);
     NSInteger last = (NSInteger) ceil((MIN(NSMaxY(visible), NSMaxY(bounds)) - bounds.origin.y) / BandRows) - 1;
-    BOOL failed = NO;
     CFAbsoluteTime bandTime = 0;
-    for (NSInteger band = first; band <= last && !failed; band++) {
+    for (NSInteger band = first; band <= last; band++) {
         NSClipViewGPUTile *tile = [self tileForBand: band];
-        if (tile == nil) {
-            failed = YES;
-            break;
-        }
+        if (tile == nil)
+            return [self giveUp: @"a band texture could not be allocated" restoring: previous];
         NSRect rect = [self documentRectOfBand: band rows: NULL];
         // The visible rows of the band, from its top as it appears on screen.
         CGFloat lo, hi;
@@ -557,6 +579,8 @@ static BOOL frameLogEnabled(void) {
         CFAbsoluteTime bandStart = CFAbsoluteTimeGetCurrent();
         [self updateTile: tile visibleRows: floor(exactLo) to: ceil(exactHi)];
         bandTime += CFAbsoluteTimeGetCurrent() - bandStart;
+        if (_glFailed)
+            return [self giveUp: @"a band could not be uploaded" restoring: previous];
         // Where the rows are on screen, in device pixels.
         CGFloat top = (_flipped ? rect.origin.y + exactLo - visible.origin.y : NSMaxY(visible) - (NSMaxY(rect) - exactLo)) * scale;
         CGFloat bottom = top + (exactHi - exactLo) * scale;
@@ -574,25 +598,25 @@ static BOOL frameLogEnabled(void) {
         glVertex2f(left, bottom);
         glEnd();
     }
-    if (failed || glGetError() != GL_NO_ERROR) {
-        logOnce(@"GL error while drawing bands");
-        CGLSetCurrentContext(previous);
-        [self tearDown];
-        return NO;
-    }
+    if (glGetError() != GL_NO_ERROR)
+        return [self giveUp: @"GL reported an error while drawing the bands" restoring: previous];
     [self evictBandsOutside: first to: last];
     _lastVisible = visible;
 
+    CFAbsoluteTime swapStart = CFAbsoluteTimeGetCurrent();
     CGLSetDrawableRefreshRate(_context, [_sub refreshMillihertz]);
-    if (CGLFlushDrawable(_context) == kCGLNoError)
-        [_sub flush];
+    if (CGLFlushDrawable(_context) != kCGLNoError)
+        return [self giveUp: @"the swap failed" restoring: previous];
+    [_sub flush];
+    CFAbsoluteTime end = CFAbsoluteTimeGetCurrent();
     CGLSetCurrentContext(previous);
 
     if (frameLogEnabled()) {
-        CFAbsoluteTime end = CFAbsoluteTimeGetCurrent();
-        // bands is the part of draw spent drawing the document into bitmaps and uploading them.
-        NSLog(@"frame-log gpu interval %.1f ms draw %.1f ms bands %.1f ms (%.0f px)", _lastPresent > 0 ? (start - _lastPresent) * 1000.0 : 0.0,
-              (end - start) * 1000.0, bandTime * 1000.0, _renderedPixels);
+        // bands is the part of draw spent drawing the document into bitmaps and uploading them, swap what glFinish, the swap and the
+        // commit of the parent took.
+        NSLog(@"frame-log gpu interval %.1f ms draw %.1f ms bands %.1f ms swap %.1f ms (%.0f px)",
+              _lastPresent > 0 ? (start - _lastPresent) * 1000.0 : 0.0, (end - start) * 1000.0, bandTime * 1000.0, (end - swapStart) * 1000.0,
+              _renderedPixels);
         _renderedPixels = 0;
         _lastPresent = start;
     }
