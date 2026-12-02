@@ -19,6 +19,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#include <execinfo.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
@@ -3742,7 +3743,14 @@ static CGFloat backingScaleFactor(NSView *view) {
 // as AppKit is.
 static NSInteger layoutPassDepth;
 
+extern CFAbsoluteTime DiagClickT;
 - (void) _markNeedsLayout {
+    if (DiagClickT != 0 && CFAbsoluteTimeGetCurrent() - DiagClickT < 1.5 && _window != nil && ![[_window _backgroundView] needsLayout]) {
+        void *fr[14]; int n = backtrace(fr, 14);
+        NSMutableString *m = [NSMutableString stringWithFormat: @"DIAG-MARK +%.0f %s in %s:", (CFAbsoluteTimeGetCurrent() - DiagClickT) * 1000.0, object_getClassName(self), _superview ? object_getClassName(_superview) : "-"];
+        for (int i = 1; i < n; i++) [m appendFormat: @" %lx", (unsigned long) fr[i]];
+        NSLog(@"%@", m);
+    }
     _needsLayout = YES;
     if (layoutPassDepth > 0)
         return;
