@@ -222,6 +222,42 @@ static void pingResponderWake(void *info) {
 
 @implementation WaylandDisplay
 
+// Creates a GL context without a window and says what GL the process gets, so that a log shows whether GPU drawing is possible here.
+- (void) logGLProbe {
+    CGLError (*choose)(const int *, void **, int *) = dlsym(RTLD_DEFAULT, "CGLChoosePixelFormat");
+    CGLError (*create)(void *, void *, void **) = dlsym(RTLD_DEFAULT, "CGLCreateContext");
+    CGLError (*setCurrent)(void *) = dlsym(RTLD_DEFAULT, "CGLSetCurrentContext");
+    CGLError (*destroy)(void *) = dlsym(RTLD_DEFAULT, "CGLDestroyContext");
+    const unsigned char *(*getString)(unsigned int) = dlsym(RTLD_DEFAULT, "glGetString");
+    void (*getIntegerv)(unsigned int, int *) = dlsym(RTLD_DEFAULT, "glGetIntegerv");
+    if (!choose || !create || !setCurrent || !destroy || !getString || !getIntegerv) {
+        NSLog(@"Wayland backend: GL probe: CGL or GL entry points are missing");
+        return;
+    }
+    const int attributes[] = {99 /* kCGLPFAOpenGLProfile */, 0x1000 /* kCGLOGLPVersion_Legacy */, 0};
+    void *format = NULL, *context = NULL;
+    int count = 0;
+    if (choose(attributes, &format, &count) != kCGLNoError || format == NULL) {
+        NSLog(@"Wayland backend: GL probe: no pixel format");
+        return;
+    }
+    if (create(format, NULL, &context) != kCGLNoError || context == NULL) {
+        NSLog(@"Wayland backend: GL probe: cannot create a context");
+        return;
+    }
+    CGLError made = setCurrent(context);
+    if (made != kCGLNoError) {
+        NSLog(@"Wayland backend: GL probe: cannot make the context current (error %d)", (int) made);
+    } else {
+        int maxTexture = 0;
+        getIntegerv(0x0D33 /* GL_MAX_TEXTURE_SIZE */, &maxTexture);
+        NSLog(@"Wayland backend: GL probe: vendor '%s' renderer '%s' version '%s' max texture %d",
+              (const char *) getString(0x1F00), (const char *) getString(0x1F01), (const char *) getString(0x1F02), maxTexture);
+        setCurrent(NULL);
+    }
+    destroy(context);
+}
+
 - (instancetype) init {
     // WaylandBackendSelected() is shared with CoreGraphics' Wayland backend (see
     // WaylandLibrary.h): the two frameworks pick a display server independently, and
@@ -316,6 +352,9 @@ static void pingResponderWake(void *info) {
               WL.hasEGL ? "" : "libwayland-egl missing; ", _subcompositor ? "" : "no wl_subcompositor; ",
               registerPlatform ? "" : "no CGLRegisterNativeDisplayForPlatform or DARLING_APPKIT_WAYLAND_NO_EGL set; ",
               registerError == kCGLNoError ? "" : "CGLRegisterNativeDisplayForPlatform failed");
+
+    if (_eglAvailable && getenv("DARLING_APPKIT_GPU_PROBE") != NULL)
+        [self logGLProbe];
 
     _generalPasteboard = [[WaylandPasteboard alloc] initWithName: NSGeneralPboard display: self
                                                       manager: _dataDeviceManager seat: _seat];
