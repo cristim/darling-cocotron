@@ -3871,9 +3871,17 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     if (fraction >= 0.5)
         firstRange.location++;
 
-    if (firstRange.location < [_textStorage length])
-        firstRange = [self selectionRangeForProposedRange: firstRange
-                                              granularity: granularity];
+    {
+        NSRange diagProposed = firstRange;
+        BOOL diagAsked = firstRange.location < [_textStorage length];
+        if (firstRange.location < [_textStorage length])
+            firstRange = [self selectionRangeForProposedRange: firstRange
+                                                  granularity: granularity];
+        NSLog(@"DIAG-MD(first) clickCount %ld granularity %lu glyph-frac %f len %lu asked %d proposed {%lu,%lu} result {%lu,%lu} class %@ shift %d",
+              (long) [event clickCount], (unsigned long) granularity, (double) fraction, (unsigned long) [_textStorage length], (int) diagAsked,
+              (unsigned long) diagProposed.location, (unsigned long) diagProposed.length, (unsigned long) firstRange.location, (unsigned long) firstRange.length,
+              [self class], (int) (([event modifierFlags] & NSEventModifierFlagShift) != 0));
+    }
 
     // Shift-click extends the existing selection instead of collapsing it to a caret under
     // the pointer. The anchor is the far edge of the current selection, so growing it past
