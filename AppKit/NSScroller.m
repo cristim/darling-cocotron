@@ -571,6 +571,10 @@ static inline CGFloat roundFloat(CGFloat value) {
 
     extern double DiagScrArrowMs, DiagScrTrackMs, DiagScrKnobMs; extern int DiagScrArrows;
     CFAbsoluteTime sc0 = CFAbsoluteTimeGetCurrent();
+    {
+        static int diagN; const NSRect *dr; NSInteger dc; [self getRectsBeingDrawn: &dr count: &dc];
+        if (diagN++ < 12) NSLog(@"DIAG-SCRDRAW rect %@ bounds %@ beingDrawn %ld first %@ incArrow %@ decArrow %@", NSStringFromRect(rect), NSStringFromRect([self bounds]), (long) dc, dc ? NSStringFromRect(dr[0]) : @"-", NSStringFromRect([self rectForPart: NSScrollerIncrementLine]), NSStringFromRect([self rectForPart: NSScrollerDecrementLine]));
+    }
     // The arrows are not in the rect when only the track was invalidated (see -setFloatValue:knobProportion:).
     high = (_hitPart == NSScrollerIncrementLine) && _isHighlighted;
     if ([self needsToDrawRect: [self rectForPart: NSScrollerIncrementLine]])
