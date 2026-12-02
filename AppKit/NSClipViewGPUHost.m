@@ -4,7 +4,6 @@
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSScrollView.h>
-#import <AppKit/NSTableView.h>
 #import <AppKit/NSWindow-Private.h>
 #import <CoreGraphics/CGSubWindow.h>
 #import <OpenGL/CGLInternal.h>
@@ -82,7 +81,8 @@ static char modeValue(void) {
     return modeValue() != 'n' && !glUnusable;
 }
 
-// A view that something other than the bands would draw, or that draws from what is visible rather than from its own state.
+// A view that something other than the bands would draw, or that draws while tracking the mouse. NSTableView floatsGroupRows is only
+// stored in this tree: nothing draws a group row from the visible rect, and the drag indicator is redrawn by invalidation.
 static NSString *unsupportedViewIn(NSView *view, NSUInteger *budget) {
     if ((*budget)-- == 0)
         return @"more than 5000 views under the clip view";
@@ -92,12 +92,11 @@ static NSString *unsupportedViewIn(NSView *view, NSUInteger *budget) {
         return [NSString stringWithFormat: @"a view with a native layer window: %@", [view className]];
     if ([view isKindOfClass: [NSScrollView class]])
         return @"a nested scroll view";
-    static Class openGLView, matrix, stepper, tableView;
+    static Class openGLView, matrix, stepper;
     if (openGLView == Nil) {
         openGLView = NSClassFromString(@"NSOpenGLView");
         matrix = NSClassFromString(@"NSMatrix");
         stepper = NSClassFromString(@"NSStepper");
-        tableView = NSClassFromString(@"NSTableView");
     }
     if ([view isKindOfClass: openGLView])
         return @"an NSOpenGLView";
@@ -105,10 +104,6 @@ static NSString *unsupportedViewIn(NSView *view, NSUInteger *budget) {
     // mouse is released.
     if ([view isKindOfClass: matrix] || [view isKindOfClass: stepper])
         return [NSString stringWithFormat: @"a %@, which draws while tracking the mouse", [view className]];
-    // Group rows that float are drawn from the visible rect, and nothing invalidates them when the table scrolls.
-    if ([view isKindOfClass: tableView] && [(NSTableView *) view floatsGroupRows] &&
-        [[(NSTableView *) view delegate] respondsToSelector: @selector(tableView:isGroupRow:)])
-        return @"a table with floating group rows";
     for (NSView *child in [view subviews]) {
         NSString *reason = unsupportedViewIn(child, budget);
         if (reason != nil)
