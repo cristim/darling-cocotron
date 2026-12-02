@@ -794,6 +794,11 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
                 scale = MAX(scale, [self->_display scaleForOutput: [output pointerValue]]);
         uint32_t render = self->_fractionalScale && self->_preferredScale120
             ? self->_preferredScale120 : (uint32_t)MIN((uint64_t)scale * 120, UINT32_MAX);
+        // Testing aid: DARLING_APPKIT_WAYLAND_RENDER_SCALE120=240 renders at twice the size on a compositor that reports scale 1, to
+        // reproduce the output of a HiDPI display (the compositor scales the viewport down).
+        const char *forced = getenv("DARLING_APPKIT_WAYLAND_RENDER_SCALE120");
+        if (forced != NULL && atoi(forced) >= 120)
+            render = (uint32_t) atoi(forced);
         if (scale == self->_bufferScale && render == self->_renderScale120) return;
         self->_bufferScale = scale;
         self->_renderScale120 = render;

@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSClipView.h>
+#import <objc/message.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSCursor.h>
 #import <AppKit/NSEvent.h>
@@ -344,6 +345,39 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // Scrolls by moving the pixels the window already shows and drawing only what the move uncovers, as -copiesOnScroll promises. NO
 // means nothing was moved and the whole view has to be drawn again: the move is not onto whole device pixels, the view cannot draw
 // now, or nothing of what is shown stays in view. The bounds are not changed here.
+// The part of rect (in this view's coordinates) that is made of whole rows of a table-like document view, or the empty rect.
+- (NSRect) _keptRect: (NSRect) rect alignedToRowsOfDocumentView: (NSView *) document {
+    if (document == nil || ![document respondsToSelector: @selector(rowsInRect:)] ||
+        ![document respondsToSelector: @selector(rectOfRow:)])
+        return rect;
+
+    NSRect inDocument = [document convertRect: rect fromView: self];
+    NSRange rows = ((NSRange (*) (id, SEL, NSRect)) objc_msgSend)(document, @selector(rowsInRect:), inDocument);
+    if (rows.length == 0)
+        return NSZeroRect;
+
+    NSInteger first = (NSInteger) rows.location, last = (NSInteger) NSMaxRange(rows) - 1;
+    NSRect (*rectOfRow) (id, SEL, NSInteger) = (NSRect (*) (id, SEL, NSInteger)) objc_msgSend;
+    NSRect firstRect = rectOfRow(document, @selector(rectOfRow:), first);
+    NSRect lastRect = rectOfRow(document, @selector(rectOfRow:), last);
+
+    if (NSMinY(firstRect) < NSMinY(inDocument) - 0.01) {
+        first++;
+        firstRect = rectOfRow(document, @selector(rectOfRow:), first);
+    }
+    if (NSMaxY(lastRect) > NSMaxY(inDocument) + 0.01) {
+        last--;
+        lastRect = rectOfRow(document, @selector(rectOfRow:), last);
+    }
+    if (last < first)
+        return NSZeroRect;
+
+    CGFloat top = MIN(MIN(NSMinY(firstRect), NSMinY(lastRect)), MIN(NSMaxY(firstRect), NSMaxY(lastRect)));
+    CGFloat bottom = MAX(MAX(NSMinY(firstRect), NSMinY(lastRect)), MAX(NSMaxY(firstRect), NSMaxY(lastRect)));
+    NSRect whole = NSMakeRect(NSMinX(inDocument), top, NSWidth(inDocument), bottom - top);
+    return [self convertRect: NSIntersectionRect(whole, inDocument) fromView: document];
+}
+
 - (BOOL) _moveShownPixelsForScrollTo: (NSPoint) point exposed: (NSRect *) exposedStrips count: (NSUInteger *) count {
     NSWindow *window = [self window];
     NSRect oldBounds = [self bounds];
@@ -351,6 +385,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSRect kept = NSIntersectionRect(oldBounds, newBounds);
 
     *count = 0;
+    // A row that straddles the edge of the moved picture would be drawn in two parts, each with its own rounding of the text to
+    // device pixels, and look split. The moved part is cut along row edges when the document view has rows.
+    kept = [self _keptRect: kept alignedToRowsOfDocumentView: [self documentView]];
     static unsigned diagCalls, diagNoFlag, diagNoWindow, diagNoOverlap, diagScale, diagFraction, diagMoved;
     diagCalls++;
     if (diagCalls <= 40)
