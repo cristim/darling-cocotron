@@ -45,6 +45,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreGraphics/CGWindowPrivate.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Onyx2D/O2Context.h>
+#import <Onyx2D/O2Context_builtin_FT.h>
+#import <Onyx2D/O2Surface.h>
 #import <QuartzCore/CALayerContext.h>
 #import <QuartzCore/CATransaction.h>
 #import <QuartzCore/CADisplayLink.h>
@@ -119,6 +121,22 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPresentationOptio
     [_view release];
     [_target release];
     [super dealloc];
+}
+@end
+
+// A bitmap context whose device transform carries the scale, as the window's does: NSView replaces the user transform whenever it locks
+// focus, so a scale put there is lost and a view drawn into a plain bitmap context comes out at one pixel per point.
+@interface NSViewScaledBitmapContext : O2Context_builtin_FT
+- (id) initWithSurface: (O2Surface *) surface scale: (CGFloat) scale;
+@end
+
+@implementation NSViewScaledBitmapContext
+- (id) initWithSurface: (O2Surface *) surface scale: (CGFloat) scale {
+    if ((self = [super initWithSurface: surface flipped: NO]) != nil) {
+        _userToDeviceTransform = O2AffineTransformMake(scale, 0, 0, -scale, 0, O2SurfaceGetHeight(surface));
+        O2ContextSetCTM(self, O2AffineTransformIdentity);
+    }
+    return self;
 }
 @end
 
@@ -2929,7 +2947,13 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
                                                                      colorSpaceName: NSDeviceRGBColorSpace
                                                                         bytesPerRow: 0
                                                                        bitsPerPixel: 0] autorelease];
-        NSGraphicsContext *offscreen = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
+        NSGraphicsContext *plain = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
+        if (plain == nil)
+            return NO;
+        // The bitmap is drawn through a context that has the window's scale; it shares the memory of the plain context's surface.
+        NSViewScaledBitmapContext *scaled =
+                [[[NSViewScaledBitmapContext alloc] initWithSurface: [(O2Context *) [plain graphicsPort] surface] scale: scale] autorelease];
+        NSGraphicsContext *offscreen = [NSGraphicsContext graphicsContextWithGraphicsPort: (CGContextRef) scaled flipped: NO];
         if (offscreen == nil)
             return NO;
         [rep setSize: size];
