@@ -222,7 +222,7 @@ static NSRange NSTextViewKeepProposedIfNotFound(NSRange answer, NSRange proposed
 
 // The ranges of a selection cut to a text of the given length. A range whose location is NSNotFound has no place in the text and is
 // left out; when none is left the fallback ranges stand. Logs the first cut, so that whatever stored such a range is found.
-static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLength, NSArray *fallback) {
+static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLength, NSArray *fallback, NSTextView *view) {
     NSMutableArray *fitted = [NSMutableArray arrayWithCapacity: [ranges count]];
     BOOL changed = NO;
     for (NSValue *value in ranges) {
@@ -243,7 +243,7 @@ static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLeng
     static BOOL logged = NO;
     if (!logged) {
         logged = YES;
-        NSLog(@"NSTextView: a selection %@ does not fit the text of %lu characters and was cut to it", ranges, (unsigned long) textLength);
+        NSLog(@"%@: a selection %@ does not fit the text of %lu characters and was cut to it", [view class], ranges, (unsigned long) textLength);
     }
     return [fitted count] > 0 ? fitted : fallback;
 }
@@ -854,7 +854,7 @@ static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLeng
     // restoring a selection after its text changed (Notes, in a table cell) did that. Whether the system's text view cuts or raises
     // is not established here. A range at NSNotFound is dropped, and when none is left the current selection stands.
     NSUInteger textLength = [[self string] length];
-    ranges = NSTextViewFitRangesToLength(ranges, textLength, [[_selectedRanges copy] autorelease]);
+    ranges = NSTextViewFitRangesToLength(ranges, textLength, [[_selectedRanges copy] autorelease], self);
 
     // Save the initial selected ranges so we can use it when we're done with
     // the selection change
@@ -876,7 +876,7 @@ static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLeng
         [_initialRanges release];
         _initialRanges = nil;
         // The delegate may answer ranges of its own.
-        ranges = NSTextViewFitRangesToLength(ranges, textLength, oldRanges);
+        ranges = NSTextViewFitRangesToLength(ranges, textLength, oldRanges, self);
     }
     [_selectedRanges setArray: ranges];
 
