@@ -405,11 +405,24 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     return result;
 }
 
+// Names that no bundle had an image for, remembered for as long as the set of loaded bundles stays the same. A miss scans every bundle
+// for every image file type (about ten thousand lookups at the start of Notes, each logged and none cached), and apps ask for the
+// same missing names over and over.
+static NSMutableSet *missingImageNames;
+static NSUInteger missingImageBundleCount;
+
 + imageNamed: (NSString *) name {
     if (name == nil)
         return nil;
 
     NSImage *image = [[self allImages] objectForKey: name];
+    if (image == nil) {
+        NSUInteger bundleCount = [[NSBundle allBundles] count] + [[NSBundle allFrameworks] count];
+        @synchronized(self) {
+            if (missingImageNames != nil && missingImageBundleCount == bundleCount && [missingImageNames containsObject: name])
+                return [self _drawnTemplateNamed: name];
+        }
+    }
     if (image == nil) {
         NSArray *bundles = [self _checkBundles];
         int i, count = [bundles count];
@@ -439,8 +452,20 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
         }
     }
 
-    if (image == nil)
+    if (image == nil) {
         image = [self _drawnTemplateNamed: name];
+        if (image == nil) {
+            NSUInteger bundleCount = [[NSBundle allBundles] count] + [[NSBundle allFrameworks] count];
+            @synchronized(self) {
+                if (missingImageNames == nil || missingImageBundleCount != bundleCount) {
+                    [missingImageNames release];
+                    missingImageNames = [[NSMutableSet alloc] init];
+                    missingImageBundleCount = bundleCount;
+                }
+                [missingImageNames addObject: name];
+            }
+        }
+    }
 
     // Cocoa AppKit always returns the same shared cached image
     return image;
