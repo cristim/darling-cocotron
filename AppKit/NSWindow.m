@@ -46,6 +46,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CGWindowPrivate.h>
 #import "NSGestureRecognizer-Private.h"
+#import "NSClipViewGPUHost.h"
 #include <math.h>
 
 const NSNotificationName NSWindowDidBecomeKeyNotification =
@@ -2242,7 +2243,16 @@ static BOOL _allowsAutomaticWindowTabbing;
     }
 
     _flushNeeded = NO;
+    // Nothing was drawn into the window's own surface since the last flush, and the host's sub window shows the rest: copying the
+    // whole surface again would only repeat the frame.
+    if (_cpuDrawGeneration == _flushedGeneration && NSClipViewGPUHostCount() != 0 && [NSClipViewGPUHost windowHasHost: self])
+        return;
+    _flushedGeneration = _cpuDrawGeneration;
     [[self platformWindow] flushBuffer];
+}
+
+- (void) _noteCPUDraw {
+    _cpuDrawGeneration++;
 }
 
 - (void) flushWindowIfNeeded {

@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSScrollView.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import "NSClipViewGPUHost.h"
 
 @implementation NSClipView
 
@@ -104,6 +105,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) dealloc {
+    [_gpuHost tearDown];
+    [_gpuHost release];
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_backgroundColor release];
     [_docView release];
@@ -170,6 +173,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setDocumentView: (NSView *) view {
+    [self _gpuTearDownAndRepaint];
+    _gpuDeniedSteps = 0;
     if (_docView != nil) {
         [[NSNotificationCenter defaultCenter]
                 removeObserver: self
@@ -251,6 +256,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) viewFrameChanged: (NSNotification *) note {
+    _gpuDeniedSteps = 0;
     [self scrollToPoint: [self _scrollPoint]];
 
     // Be sure our scrollbars are in sync with the new docview frame
@@ -352,11 +358,95 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     // Not need for more work and a full redislay if we don't really scroll
     if (!NSEqualPoints(point, _bounds.origin)) {
         [self setBoundsOrigin: point];
-        [self setNeedsDisplay: YES];
+        if (![self _gpuScrolled])
+            [self setNeedsDisplay: YES];
 
         if ([[self superview] isKindOfClass: [NSScrollView class]])
             [[self superview] reflectScrolledClipView: self];
     }
+}
+
+#pragma mark - GPU scrolling
+
+- (BOOL) _gpuScrolled {
+    if (_gpuHost == nil) {
+        if (![NSClipViewGPUHost enabled])
+            return NO;
+        // A refusal holds for a while: the checks and the native objects of an attempt are not free.
+        if (_gpuDeniedSteps != 0 && ++_gpuDeniedSteps < 30)
+            return NO;
+        _gpuHost = [[NSClipViewGPUHost hostForClipView: self] retain];
+        if (_gpuHost == nil) {
+            _gpuDeniedSteps = 1;
+            return NO;
+        }
+        _gpuDeniedSteps = 0;
+        // Every view of the document is drawn by the host from now on.
+        [_gpuHost invalidateAll];
+    }
+    [self _gpuMarkNeedsPresent];
+    return YES;
+}
+
+// The host gave up or the document changed: the CPU draws all of it again.
+- (void) _gpuTearDownAndRepaint {
+    if (_gpuHost == nil)
+        return;
+    NSClipViewGPUHost *host = _gpuHost;
+    _gpuHost = nil;
+    [host tearDown];
+    [host release];
+    [self setNeedsDisplay: YES];
+    [_docView setNeedsDisplay: YES];
+}
+
+- (void) viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    _gpuDeniedSteps = 0;
+    [self _gpuTearDownAndRepaint];
+}
+
+- (void) _updateLayerVisibility {
+    [super _updateLayerVisibility];
+    [_gpuHost setHidden: [self isHiddenOrHasHiddenAncestor]];
+}
+
+- (void) displayRectIgnoringOpacity: (NSRect) rect inContext: (NSGraphicsContext *) context {
+    if (_gpuHost != nil && context == nil) {
+        if ([_gpuHost present]) {
+            [self setNeedsDisplay: NO];
+            return;
+        }
+        [self _gpuTearDownAndRepaint];
+        _gpuDeniedSteps = 1;
+    }
+    [super displayRectIgnoringOpacity: rect inContext: context];
+}
+
+- (id) _gpuHost {
+    return _gpuHost;
+}
+
+@end
+
+@implementation NSView (NSClipViewGPUHostInvalidation)
+
+- (BOOL) _gpuSwallowInvalidation: (NSRect) rect whole: (BOOL) whole {
+    for (NSView *view = self; view != nil; view = [view superview]) {
+        if (![view isKindOfClass: [NSClipView class]])
+            continue;
+        NSClipViewGPUHost *host = [(NSClipView *) view _gpuHost];
+        if (host == nil)
+            continue;
+        NSView *doc = [(NSClipView *) view documentView];
+        if (view == self)
+            [host invalidateAll];
+        else
+            [host invalidateDocumentRect: [self convertRect: (whole ? [self bounds] : rect) toView: doc]];
+        [view _gpuMarkNeedsPresent];
+        return YES;
+    }
+    return NO;
 }
 
 @end
