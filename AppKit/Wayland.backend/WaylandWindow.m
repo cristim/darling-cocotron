@@ -1000,7 +1000,15 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         size_t px = (size_t) (498 * k), py = (size_t) (600 * k);
         if (px < width && py < height) {
             const uint8_t *q = pixels + py * sourceStride + px * 4;
-            NSLog(@"DIAG-PIX %02x%02x%02x%02x", q[2], q[1], q[0], q[3]);
+            // and the amount of ink in the list pane (x 225 to 490, y 100 to 880 points), counted every third pixel
+            unsigned long long ink = 0;
+            size_t x0 = (size_t) (225 * k), x1 = MIN(width, (size_t) (490 * k)), y0 = (size_t) (100 * k), y1 = MIN(height, (size_t) (880 * k));
+            for (size_t y = y0; y < y1; y += 3)
+                for (size_t x = x0; x < x1; x += 3) {
+                    const uint8_t *r = pixels + y * sourceStride + x * 4;
+                    ink += 255 - ((r[0] + r[1] + r[2]) / 3);
+                }
+            NSLog(@"DIAG-PIX %02x%02x%02x%02x ink %llu", q[2], q[1], q[0], q[3], ink);
         }
     }
 
