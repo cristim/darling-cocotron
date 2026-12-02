@@ -367,6 +367,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #pragma mark - GPU scrolling
 
+// A refusal that may pass (an overlay above, a size in between) is asked about again after this many scroll steps.
+static const NSUInteger NSClipViewGPURetrySteps = 30;
+
 // What a refusal depends on that is worth asking again for: the window, the document, the scale and the clip view's size.
 - (NSUInteger) _gpuDenialKey {
     NSRect frame = [self frame];
@@ -379,16 +382,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (_gpuHost == nil) {
         if (![NSClipViewGPUHost enabled] || _gpuDeniedKey == [self _gpuDenialKey])
             return NO;
+        if (_gpuRetryIn > 0) {
+            _gpuRetryIn--;
+            return NO;
+        }
         BOOL permanent;
         _gpuHost = [[NSClipViewGPUHost hostForClipView: self permanentRefusal: &permanent] retain];
         if (_gpuHost == nil) {
             _gpuDeniedKey = permanent ? [self _gpuDenialKey] : 0;
+            _gpuRetryIn = permanent ? 0 : NSClipViewGPURetrySteps;
             return NO;
         }
         _gpuDeniedKey = 0;
         // Every view of the document is drawn by the host from now on.
         [_gpuHost invalidateAll];
     }
+    // The step is a change the frame being drawn right now, or a skipped one, does not show.
+    [_gpuHost invalidateFrame];
     [self _gpuMarkNeedsPresent];
     return YES;
 }
@@ -408,6 +418,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     _gpuDeniedKey = 0;
+    _gpuRetryIn = 0;
     [self _gpuTearDownAndRepaint];
 }
 
@@ -418,7 +429,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) displayRectIgnoringOpacity: (NSRect) rect inContext: (NSGraphicsContext *) context {
     if (_gpuHost != nil && context == nil) {
-        if ([_gpuHost present]) {
+        NSClipViewGPUResult result = [_gpuHost present];
+        if (result == NSClipViewGPUSkipped)
+            return;
+        if (result == NSClipViewGPUPresented) {
             [self setNeedsDisplay: NO];
             // What changed while the frame was drawn would be forgotten with the flag: ask again.
             if ([_gpuHost needsFrame])
@@ -428,8 +442,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                               inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode]];
             return;
         }
+        BOOL structural = [_gpuHost refusedStructurally];
         [self _gpuTearDownAndRepaint];
-        _gpuDeniedKey = [self _gpuDenialKey];
+        if (structural)
+            _gpuDeniedKey = [self _gpuDenialKey];
+        else
+            _gpuRetryIn = NSClipViewGPURetrySteps;
     }
     [super displayRectIgnoringOpacity: rect inContext: context];
 }

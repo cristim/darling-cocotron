@@ -8,6 +8,10 @@
 
 // How many hosts exist: the views' invalidation hooks do nothing while it is 0.
 FOUNDATION_EXPORT NSUInteger NSClipViewGPUHostCount(void);
+// Changes whenever a view is added, removed, hidden, framed or layered anywhere.
+FOUNDATION_EXPORT NSUInteger NSViewHierarchyGeneration(void);
+
+typedef enum { NSClipViewGPUSkipped, NSClipViewGPUPresented, NSClipViewGPUStopped } NSClipViewGPUResult;
 
 @interface NSClipViewGPUHost : NSObject
 
@@ -15,10 +19,15 @@ FOUNDATION_EXPORT NSUInteger NSClipViewGPUHostCount(void);
 // nil when the clip view is not eligible: it then stays on the CPU path. permanent is YES when asking again makes sense only after the
 // document, the window or the scale changed.
 + (NSClipViewGPUHost *) hostForClipView: (NSClipView *) clip permanentRefusal: (BOOL *) permanent;
-+ (NSString *) refusalForClipView: (NSClipView *) clip;
++ (NSString *) refusalForClipView: (NSClipView *) clip structural: (BOOL *) structural;
 
-// NO when the host gave up and tore itself down: the caller draws on the CPU.
-- (BOOL) present;
+// Skipped: not on the main thread or inside a frame, nothing was done and the caller leaves its flags alone. Stopped: the host gave up
+// and tore itself down, the caller draws on the CPU.
+- (NSClipViewGPUResult) present;
+// Whether the refusal that stopped the host will not go away by itself.
+- (BOOL) refusedStructurally;
+// A scroll step or anything else the last frame does not show.
+- (void) invalidateFrame;
 - (void) invalidateDocumentRect: (NSRect) rect;
 - (void) invalidateAll;
 // Whether something changed that the last frame does not show.
