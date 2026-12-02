@@ -201,13 +201,18 @@ NS_EXTRA_DEALLOC(NSApplication)
 static NSUserInterfaceLayoutDirection computeLayoutDirection(void) {
     // Use the app's selected localization, not the user's regional locale:
     // an app without an RTL localization still presents its LTR interface.
-    NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
-    if (language != nil &&
-        [NSLocale characterDirectionForLanguage: language] ==
-                NSLocaleLanguageDirectionRightToLeft) {
-        return NSUserInterfaceLayoutDirectionRightToLeft;
-    }
-    return NSUserInterfaceLayoutDirectionLeftToRight;
+    // The direction of an app is fixed for its run, as on macOS where a language change takes a relaunch. The lookup reads the
+    // main bundle's localizations, and the layout solver asks for it once per leading or trailing attribute of every constraint.
+    static NSUserInterfaceLayoutDirection direction;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+        direction = (language != nil &&
+                     [NSLocale characterDirectionForLanguage: language] == NSLocaleLanguageDirectionRightToLeft)
+                ? NSUserInterfaceLayoutDirectionRightToLeft
+                : NSUserInterfaceLayoutDirectionLeftToRight;
+    });
+    return direction;
 }
 
 // The direction is read for every leading and trailing edge a layout pass solves, and finding the
