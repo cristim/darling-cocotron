@@ -2249,7 +2249,7 @@ double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int Diag
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSTableViewSelectionDidChangeNotification
                           object: self];
-    NSLog(@"DIAG-SELNOTE %.1f", (CFAbsoluteTimeGetCurrent() - n0) * 1000.0);
+    { extern CFAbsoluteTime DiagClickT; NSLog(@"DIAG-SELNOTE %.1f at +%.0f", (CFAbsoluteTimeGetCurrent() - n0) * 1000.0, (CFAbsoluteTimeGetCurrent() - DiagClickT) * 1000.0); }
 }
 
 - (void) noteColumnDidResizeWithOldWidth: (CGFloat) oldWidth {
@@ -2275,6 +2275,8 @@ double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int Diag
 }
 
 - (void) _diagMouseDown: (NSEvent *) event {
+    extern CFAbsoluteTime DiagClickT;
+    NSLog(@"DIAG-TV enter +%.0f", (CFAbsoluteTimeGetCurrent() - DiagClickT) * 1000.0);
     NSPoint location = [self convertPoint: [event locationInWindow]
                                  fromView: nil];
     NSInteger numberOfRows = [self numberOfRows];
@@ -2297,6 +2299,7 @@ double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int Diag
         return;
     if (![self delegateShouldSelectRow: _clickedRow])
         return;
+    { extern CFAbsoluteTime DiagClickT; NSLog(@"DIAG-TV shouldselect done +%.0f", (CFAbsoluteTimeGetCurrent() - DiagClickT) * 1000.0); }
 
     NSCell *clickedCell = [clickedColumnObject dataCellForRow: _clickedRow];
 
@@ -2475,7 +2478,9 @@ double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int Diag
             }
         }
 
+        { extern CFAbsoluteTime DiagClickT; NSLog(@"DIAG-TV before action +%.0f", (CFAbsoluteTimeGetCurrent() - DiagClickT) * 1000.0); }
         [self sendAction: [self action] to: [self target]];
+        { extern CFAbsoluteTime DiagClickT; NSLog(@"DIAG-TV after action +%.0f", (CFAbsoluteTimeGetCurrent() - DiagClickT) * 1000.0); }
     } else if ([event clickCount] == 2) {
         // nb this logic was backwards previously
 
