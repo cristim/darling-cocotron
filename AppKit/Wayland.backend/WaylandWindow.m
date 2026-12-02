@@ -995,11 +995,12 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     if (buffer == NULL)
         return;
 
-    NSLog(@"DIAG-PRESENT");
     // Both start with the top row.
+    CFAbsoluteTime diagCopy0 = CFAbsoluteTimeGetCurrent();
     for (size_t row = 0; row < height; row++)
         memcpy((uint8_t *) buffer->data + row * width * 4,
                pixels + row * sourceStride, width * 4);
+    NSLog(@"DIAG-PRESENT copy %.1f ms (%zux%zu)", (CFAbsoluteTimeGetCurrent() - diagCopy0) * 1000.0, width, height);
 
     union wl_argument args[4] = {{.o = (struct wl_object *) buffer->buffer},
                                  {.i = 0},
