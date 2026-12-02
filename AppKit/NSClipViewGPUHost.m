@@ -68,7 +68,8 @@ static BOOL logOnce(NSString *reason) {
     NSMutableDictionary *_tiles;
     CGFloat _scale;
     NSSize _documentSize;
-    NSRect _lastFrame;
+    NSRect _lastFrame, _lastVisible;
+    BOOL _needsFrame; // something changed that the last frame does not show
     NSUInteger _signature;
     uint64_t _tick;
     BOOL _flipped;
@@ -201,6 +202,7 @@ static BOOL nearlyInteger(CGFloat value) {
     _lastFrame = frame;
     _documentSize = bounds.size;
     _flipped = [doc isFlipped];
+    _needsFrame = YES;
     hostCount++;
     _window = window;
     noteWindowHost(window, 1);
@@ -262,6 +264,7 @@ static BOOL nearlyInteger(CGFloat value) {
         [_sub hide];
     else {
         [_sub show];
+        _needsFrame = YES;
         [_clip _gpuMarkNeedsPresent];
     }
 }
@@ -292,6 +295,7 @@ static BOOL nearlyInteger(CGFloat value) {
 #pragma mark - Invalidation
 
 - (void) invalidateAll {
+    _needsFrame = YES;
     for (NSClipViewGPUTile *tile in [_tiles allValues]) {
         tile->hasSpan = NO;
         tile->hasDirty = NO;
@@ -315,6 +319,7 @@ static BOOL nearlyInteger(CGFloat value) {
         part.size.height = hi - lo;
         tile->dirty = tile->hasDirty ? NSUnionRect(tile->dirty, part) : part;
         tile->hasDirty = YES;
+        _needsFrame = YES;
     }
 }
 
@@ -473,6 +478,14 @@ static BOOL frameLogEnabled(void) {
     if (changedSize)
         _scale = scale;
 
+    NSRect visible = [_clip documentVisibleRect];
+    // Asked to draw again with nothing new, as every redraw of a view above the clip view does: the sub window still shows the frame.
+    if (!_needsFrame && !changedSize && signature == _signature && NSEqualRects(frame, _lastFrame) && NSEqualRects(visible, _lastVisible) &&
+        (![_sub respondsToSelector: @selector(presentedSurface)] || [_sub performSelector: @selector(presentedSurface)] != NULL))
+        return YES;
+    // Cleared before drawing: what changes during the draw asks for the next frame.
+    _needsFrame = NO;
+
     CGLContextObj previous = CGLGetCurrentContext();
     if (CGLContextMakeCurrentAndAttachToWindow(_context, _drawable) != kCGLNoError) {
         logOnce(@"EGL context could not be made current");
@@ -516,7 +529,6 @@ static BOOL frameLogEnabled(void) {
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     glColor4f(1, 1, 1, 1);
 
-    NSRect visible = [_clip documentVisibleRect];
     NSInteger first = (NSInteger) floor((MAX(visible.origin.y, bounds.origin.y) - bounds.origin.y) / BandRows);
     NSInteger last = (NSInteger) ceil((MIN(NSMaxY(visible), NSMaxY(bounds)) - bounds.origin.y) / BandRows) - 1;
     BOOL failed = NO;
@@ -567,6 +579,7 @@ static BOOL frameLogEnabled(void) {
         return NO;
     }
     [self evictBandsOutside: first to: last];
+    _lastVisible = visible;
 
     CGLSetDrawableRefreshRate(_context, [_sub refreshMillihertz]);
     if (CGLFlushDrawable(_context) == kCGLNoError)
