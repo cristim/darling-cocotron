@@ -1227,12 +1227,20 @@ static void _hookXcodeDevTools(void)
                                      inMode: NSDefaultRunLoopMode
                                     dequeue: YES];
 
+        extern double DiagFrameWillDrawMs, DiagFrameDrawMs, DiagFrameFlushMs;
+        DiagFrameWillDrawMs = DiagFrameDrawMs = DiagFrameFlushMs = 0;
+        CFAbsoluteTime e0 = CFAbsoluteTimeGetCurrent();
         NS_DURING [self sendEvent: event];
 
         NS_HANDLER [self reportException: localException];
         NS_ENDHANDLER
 
+        CFAbsoluteTime e1 = CFAbsoluteTimeGetCurrent();
         [self _displayAllWindowsIfNeeded];
+        CFAbsoluteTime e2 = CFAbsoluteTimeGetCurrent();
+        if ((e2 - e0) * 1000.0 > 15.0)
+            NSLog(@"DIAG-FRAME event %.1f display-all %.1f (willDraw %.1f draw %.1f flush %.1f) type %d", (e1 - e0) * 1000.0, (e2 - e1) * 1000.0,
+                  DiagFrameWillDrawMs, DiagFrameDrawMs, DiagFrameFlushMs, (int) [event type]);
         [self _checkForReleasedWindows];
 
         [pool release];
