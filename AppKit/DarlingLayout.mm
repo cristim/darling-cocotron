@@ -28,9 +28,22 @@ class Layout {
     NSMutableArray *constraints;
     std::map<double, std::vector<kiwi::Constraint>, std::greater<double>> optional;
 
+    // A cell view of a view-based table is laid out on its own: the table fixes its frame, so nothing inside it can move it,
+    // and solving the rows' subviews together with the whole window costs far more than solving each row alone.
+    std::vector<NSView *> islands;
+
+    static bool isIsland(NSView *view) {
+        static Class tableViewClass = NSClassFromString(@"NSTableView");
+        return tableViewClass != Nil && [[view superview] isKindOfClass:tableViewClass] && [[view subviews] count] > 0;
+    }
+
     void collect(NSView *view) {
         geometry.emplace(view, Geometry());
         traversal.push_back(view);
+        if (view != root && isIsland(view)) {
+            islands.push_back(view);
+            return;
+        }
         [constraints addObjectsFromArray:[view constraints]];
         for (NSLayoutGuide *guide in [view layoutGuides]) {
             geometry.emplace(guide, Geometry());
@@ -310,6 +323,13 @@ public:
         for (NSUInteger i = 0; i < [views count]; ++i)
             [[views objectAtIndex:i] setFrame:[[frames objectAtIndex:i] rectValue]];
         for (auto &entry : guideFrames) [entry.first setFrame:entry.second];
+        for (NSView *island : islands) {
+            if (![island needsLayout]) continue;
+            try { Layout(island).run(); }
+            catch (const std::exception &error) {
+                NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
+            }
+        }
     }
     static bool resizingWindowFromLayout;
 };
