@@ -338,12 +338,60 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 }
 
+// Scrolls by moving the pixels the window already shows and drawing only what the move uncovers, as -copiesOnScroll promises. NO
+// means nothing was moved and the whole view has to be drawn again: the move is not onto whole device pixels, the view cannot draw
+// now, or nothing of what is shown stays in view. The bounds are not changed here.
+- (BOOL) _moveShownPixelsForScrollTo: (NSPoint) point exposed: (NSRect *) exposedStrips count: (NSUInteger *) count {
+    NSWindow *window = [self window];
+    NSRect oldBounds = [self bounds];
+    NSRect newBounds = NSOffsetRect(oldBounds, point.x - oldBounds.origin.x, point.y - oldBounds.origin.y);
+    NSRect kept = NSIntersectionRect(oldBounds, newBounds);
+
+    *count = 0;
+    if (!_copiesOnScroll || window == nil || ![window isVisible] || NSIsEmptyRect(kept))
+        return NO;
+
+    // Whole device pixels only.
+    NSSize shift = [self convertSize: NSMakeSize(point.x - oldBounds.origin.x, point.y - oldBounds.origin.y) toView: nil];
+    CGFloat scale = [window backingScaleFactor];
+    if (scale != 1.0 || shift.width != floor(shift.width) || shift.height != floor(shift.height))
+        return NO;
+
+    // What the previous step uncovered has to be on the window before its pixels are moved.
+    if ([self needsDisplay])
+        [self displayIfNeeded];
+
+    // The kept part of the old picture moves to where it belongs after the scroll: the origin moves by delta, the content by -delta.
+    [self scrollRect: kept by: NSMakeSize(oldBounds.origin.x - point.x, oldBounds.origin.y - point.y)];
+
+    // What the new bounds show beyond the kept part: full-width bands above and below it, and bands at its sides.
+    NSUInteger n = 0;
+    if (NSMinY(kept) > NSMinY(newBounds))
+        exposedStrips[n++] = NSMakeRect(NSMinX(newBounds), NSMinY(newBounds), NSWidth(newBounds), NSMinY(kept) - NSMinY(newBounds));
+    if (NSMaxY(kept) < NSMaxY(newBounds))
+        exposedStrips[n++] = NSMakeRect(NSMinX(newBounds), NSMaxY(kept), NSWidth(newBounds), NSMaxY(newBounds) - NSMaxY(kept));
+    if (NSMinX(kept) > NSMinX(newBounds))
+        exposedStrips[n++] = NSMakeRect(NSMinX(newBounds), NSMinY(kept), NSMinX(kept) - NSMinX(newBounds), NSHeight(kept));
+    if (NSMaxX(kept) < NSMaxX(newBounds))
+        exposedStrips[n++] = NSMakeRect(NSMaxX(kept), NSMinY(kept), NSMaxX(newBounds) - NSMaxX(kept), NSHeight(kept));
+    *count = n;
+    return YES;
+}
+
 - (void) scrollToPoint: (NSPoint) point {
     point = [self constrainScrollPoint: point];
     // Not need for more work and a full redislay if we don't really scroll
     if (!NSEqualPoints(point, _bounds.origin)) {
+        NSRect strips[4];
+        NSUInteger stripCount = 0;
+        BOOL moved = [self _moveShownPixelsForScrollTo: point exposed: strips count: &stripCount];
+
         [self setBoundsOrigin: point];
-        [self setNeedsDisplay: YES];
+        if (moved) {
+            for (NSUInteger i = 0; i < stripCount; i++)
+                [self setNeedsDisplayInRect: strips[i]];
+        } else
+            [self setNeedsDisplay: YES];
 
         if ([[self superview] isKindOfClass: [NSScrollView class]])
             [[self superview] reflectScrolledClipView: self];

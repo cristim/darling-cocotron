@@ -41,6 +41,17 @@
 
 void O2DContextClipAndFillEdges(O2Context_builtin *self, int fillRuleMask);
 
+// Helpers of -copyBitsInRect:toPoint:gState:.
+static O2Rect copyBitsStandardized(O2Rect rect) {
+    O2Float minX = fmin(rect.origin.x, rect.origin.x + rect.size.width);
+    O2Float minY = fmin(rect.origin.y, rect.origin.y + rect.size.height);
+    return O2RectMake(minX, minY, fabs(rect.size.width), fabs(rect.size.height));
+}
+
+static long copyBitsMaxL(long a, long b) {
+    return a > b ? a : b;
+}
+
 @implementation O2Context_builtin
 
 + (BOOL) canInitBitmap {
@@ -128,6 +139,46 @@ void O2DContextClipAndFillEdges(O2Context_builtin *self, int fillRuleMask);
 
 - (O2Surface *) surface {
     return _surface;
+}
+
+// Moves the pixels of rect (user space) so that the rectangle starts at point, inside this context's own surface. A view that scrolls
+// keeps what it shows instead of drawing all of it again (-[NSView scrollRect:by:]). Whole device pixels only: the caller checks that
+// the move is one, and a part that would leave the surface is dropped.
+- (void) copyBitsInRect: (O2Rect) rect
+                toPoint: (O2Point) point
+                 gState: (int) gState
+{
+    O2Rect from = copyBitsStandardized(O2ContextConvertRectToDeviceSpace(self, rect));
+    O2Rect to = copyBitsStandardized(O2ContextConvertRectToDeviceSpace(
+            self, O2RectMake(point.x, point.y, rect.size.width, rect.size.height)));
+    long sx = lround(from.origin.x), sy = lround(from.origin.y);
+    long dx = lround(to.origin.x), dy = lround(to.origin.y);
+    long w = lround(from.size.width), h = lround(from.size.height);
+    long surfaceWidth = (long) O2ImageGetWidth(_surface), surfaceHeight = (long) O2ImageGetHeight(_surface);
+
+    long trimLeft = copyBitsMaxL(0L, copyBitsMaxL(-sx, -dx));
+    long trimTop = copyBitsMaxL(0L, copyBitsMaxL(-sy, -dy));
+    long trimRight = copyBitsMaxL(0L, copyBitsMaxL(sx + w - surfaceWidth, dx + w - surfaceWidth));
+    long trimBottom = copyBitsMaxL(0L, copyBitsMaxL(sy + h - surfaceHeight, dy + h - surfaceHeight));
+    sx += trimLeft;
+    dx += trimLeft;
+    w -= trimLeft + trimRight;
+    sy += trimTop;
+    dy += trimTop;
+    h -= trimTop + trimBottom;
+    if (w <= 0 || h <= 0)
+        return;
+
+    size_t bytesPerPixel = O2ImageGetBitsPerPixel(_surface) / 8;
+    size_t bytesPerRow = O2ImageGetBytesPerRow(_surface);
+    uint8_t *pixels = [_surface pixelBytes];
+
+    // Rows are copied from the far end when the move goes down, so that no row is overwritten before it is read.
+    for (long i = 0; i < h; i++) {
+        long y = (dy > sy) ? h - 1 - i : i;
+        memmove(pixels + (dy + y) * bytesPerRow + dx * bytesPerPixel, pixels + (sy + y) * bytesPerRow + sx * bytesPerPixel,
+                (size_t) w * bytesPerPixel);
+    }
 }
 
 - (void) setWidth: (size_t) width
