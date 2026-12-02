@@ -88,6 +88,9 @@ static BOOL validFrame(CGRect frame) {
 }
 - (void *) nativeWindow { return _eglWindow; }
 - (uint32_t) renderScale120 {
+    const char *forced = getenv("DARLING_APPKIT_WAYLAND_RENDER_SCALE120");
+    if (forced != NULL && atoi(forced) >= 120)
+        return (uint32_t) atoi(forced);
     return _fractionalScale ? (_preferredScale120 ?: [_parent renderScale120])
         : (uint32_t)MIN((uint64_t)[_parent bufferScale] * 120, UINT32_MAX);
 }
