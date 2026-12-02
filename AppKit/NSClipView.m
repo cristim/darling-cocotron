@@ -439,7 +439,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         if (host == nil)
             continue;
         NSView *doc = [(NSClipView *) view documentView];
-        if (view == self || self == doc)
+        if (view == self)
             [host invalidateAll];
         else
             [host invalidateDocumentRect: [self convertRect: (whole ? [self bounds] : rect) toView: doc]];
