@@ -817,6 +817,23 @@ static NSTextView *s_targetTextView = nil;
                     format: @"-[%@ %s] ranges should not be empty",
                             [self class], _cmd];
 
+    // A range beyond the text is cut to the text, as the system's text view does: an application restoring a selection after its text
+    // changed (Notes, in a table cell) otherwise made the pasteboard write below throw an NSRangeException.
+    NSUInteger textLength = [[self string] length];
+    NSMutableArray *fitted = nil;
+    for (NSUInteger i = 0; i < [ranges count]; i++) {
+        NSRange range = [[ranges objectAtIndex: i] rangeValue];
+        NSRange fit = NSMakeRange(MIN(range.location, textLength), 0);
+        fit.length = MIN(range.length, textLength - fit.location);
+        if (!NSEqualRanges(range, fit)) {
+            if (fitted == nil)
+                fitted = [[ranges mutableCopy] autorelease];
+            [fitted replaceObjectAtIndex: i withObject: [NSValue valueWithRange: fit]];
+        }
+    }
+    if (fitted != nil)
+        ranges = fitted;
+
     // Save the initial selected ranges so we can use it when we're done with
     // the selection change
     if (_initialRanges == nil) {
