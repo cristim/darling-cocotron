@@ -1223,7 +1223,9 @@ static void _hookXcodeDevTools(void)
                                     dequeue: YES];
 
         extern double DiagFrameWillDrawMs, DiagFrameDrawMs, DiagFrameFlushMs;
+        extern double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; extern int DiagCellCount;
         DiagFrameWillDrawMs = DiagFrameDrawMs = DiagFrameFlushMs = 0;
+        DiagCellMakeMs = DiagCellPrepMs = DiagCellLayoutMs = DiagCellAddMs = 0; DiagCellCount = 0;
         CFAbsoluteTime e0 = CFAbsoluteTimeGetCurrent();
         NS_DURING [self sendEvent: event];
 
@@ -1236,6 +1238,8 @@ static void _hookXcodeDevTools(void)
         if ((e2 - e0) * 1000.0 > 15.0)
             NSLog(@"DIAG-FRAME event %.1f display-all %.1f (willDraw %.1f draw %.1f flush %.1f) type %d", (e1 - e0) * 1000.0, (e2 - e1) * 1000.0,
                   DiagFrameWillDrawMs, DiagFrameDrawMs, DiagFrameFlushMs, (int) [event type]);
+        if ((e2 - e0) * 1000.0 > 15.0)
+            NSLog(@"DIAG-CELLS added %d make %.1f prep %.1f layout %.1f add %.1f", DiagCellCount, DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs);
         [self _checkForReleasedWindows];
 
         [pool release];
