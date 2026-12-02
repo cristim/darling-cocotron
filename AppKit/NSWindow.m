@@ -2275,6 +2275,10 @@ static BOOL _allowsAutomaticWindowTabbing;
         return;
     }
 
+    static int displayLog = -1;
+    if (displayLog < 0)
+        displayLog = getenv("DARLING_APPKIT_FRAME_LOG") != NULL;
+    CFAbsoluteTime displayStart = displayLog ? CFAbsoluteTimeGetCurrent() : 0;
     @autoreleasepool {
         if ([NSGraphicsContext quartzDebuggingIsEnabled]) {
             // Show all the views getting redrawn.
@@ -2292,6 +2296,8 @@ static BOOL _allowsAutomaticWindowTabbing;
         [self flushWindow];
         [self setViewsNeedDisplay: NO];
     }
+    if (displayLog)
+        NSLog(@"frame-log display %.1f ms", (CFAbsoluteTimeGetCurrent() - displayStart) * 1000.0);
 }
 
 - (void) updateConstraintsIfNeeded {
