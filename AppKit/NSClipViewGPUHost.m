@@ -681,6 +681,13 @@ static BOOL frameLogEnabled(void) {
     [self evictBandsOutside: first to: last];
     _lastVisible = visible;
 
+    {
+        static int faultEvery = -1, faultCount;
+        if (faultEvery < 0)
+            faultEvery = getenv("DARLING_APPKIT_GPU_FAULT_EVERY") != NULL ? atoi(getenv("DARLING_APPKIT_GPU_FAULT_EVERY")) : 0;
+        if (faultEvery > 0 && ++faultCount % faultEvery == 0)
+            return [self giveUp: @"DIAG-injected swap failure" restoring: previous];
+    }
     CFAbsoluteTime swapStart = CFAbsoluteTimeGetCurrent();
     CGLSetDrawableRefreshRate(_context, [_sub refreshMillihertz]);
     if (CGLFlushDrawable(_context) != kCGLNoError)
@@ -716,3 +723,51 @@ static BOOL frameLogEnabled(void) {
 }
 
 @end
+
+#include <dlfcn.h>
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/ucontext.h>
+
+static void diagLine(const char *what, void *addr) {
+    Dl_info info;
+    char line[512];
+    if (addr != NULL && dladdr(addr, &info) != 0 && info.dli_fname != NULL)
+        snprintf(line, sizeof line, "DIAG-BT %s %p %s +0x%lx %s\n", what, addr, info.dli_fname, (unsigned long) ((char *) addr - (char *) info.dli_fbase),
+                 info.dli_sname != NULL ? info.dli_sname : "");
+    else
+        snprintf(line, sizeof line, "DIAG-BT %s %p\n", what, addr);
+    write(2, line, strlen(line));
+}
+
+static void diagCrash(int sig, siginfo_t *si, void *uc) {
+    ucontext_t *context = uc;
+    char line[256];
+    snprintf(line, sizeof line, "DIAG-BT signal %d fault address %p\n", sig, si->si_addr);
+    write(2, line, strlen(line));
+    diagLine("pc", (void *) context->uc_mcontext->__ss.__pc);
+    diagLine("lr", (void *) context->uc_mcontext->__ss.__lr);
+    snprintf(line, sizeof line, "DIAG-BT x0 %p x1 %p x2 %p x19 %p x20 %p\n", (void *) context->uc_mcontext->__ss.__x[0],
+             (void *) context->uc_mcontext->__ss.__x[1], (void *) context->uc_mcontext->__ss.__x[2], (void *) context->uc_mcontext->__ss.__x[19],
+             (void *) context->uc_mcontext->__ss.__x[20]);
+    write(2, line, strlen(line));
+    void **frame = (void **) context->uc_mcontext->__ss.__fp;
+    for (int i = 0; i < 40 && frame != NULL && ((uintptr_t) frame & 7) == 0 && (uintptr_t) frame > 0x10000; i++) {
+        diagLine("frame", frame[1]);
+        frame = (void **) frame[0];
+    }
+    _exit(139);
+}
+
+__attribute__((constructor)) static void diagInstallCrashHandler(void) {
+    if (getenv("DARLING_APPKIT_CRASH_BT") == NULL)
+        return;
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = diagCrash;
+    action.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &action, NULL);
+    sigaction(SIGBUS, &action, NULL);
+    sigaction(SIGABRT, &action, NULL);
+}
