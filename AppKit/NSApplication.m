@@ -1205,6 +1205,16 @@ static void _hookXcodeDevTools(void)
 #endif
 }
 
+
+static CFAbsoluteTime DiagWakeStart;
+static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (a == kCFRunLoopAfterWaiting)
+        DiagWakeStart = now;
+    else if (a == kCFRunLoopBeforeWaiting && DiagWakeStart != 0 && (now - DiagWakeStart) * 1000.0 > 20.0)
+        NSLog(@"DIAG-WAKE busy %.1f at %.3f", (now - DiagWakeStart) * 1000.0, now + kCFAbsoluteTimeIntervalSince1970);
+}
+
 - (void) run {
     static BOOL didlaunch = NO;
     NSAutoreleasePool *pool;
@@ -1218,6 +1228,9 @@ static void _hookXcodeDevTools(void)
         [pool release];
     }
 
+    CFRunLoopObserverContext diagCtx = {0};
+    CFRunLoopObserverRef diagObs = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, 0, DiagWakeObserver, &diagCtx);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), diagObs, kCFRunLoopCommonModes);
     do {
         pool = [NSAutoreleasePool new];
         NSEvent *event;
@@ -1240,6 +1253,8 @@ static void _hookXcodeDevTools(void)
         CFAbsoluteTime e1 = CFAbsoluteTimeGetCurrent();
         [self _displayAllWindowsIfNeeded];
         CFAbsoluteTime e2 = CFAbsoluteTimeGetCurrent();
+        if ([event type] == NSLeftMouseDown || [event type] == NSLeftMouseUp)
+            NSLog(@"DIAG-MOUSE type %d event %.1f display-all %.1f at %.3f", (int) [event type], (e1 - e0) * 1000.0, (e2 - e1) * 1000.0, e0 + kCFAbsoluteTimeIntervalSince1970);
         if ((e2 - e0) * 1000.0 > 15.0)
             NSLog(@"DIAG-FRAME event %.1f display-all %.1f (willDraw %.1f draw %.1f flush %.1f) type %d", (e1 - e0) * 1000.0, (e2 - e1) * 1000.0,
                   DiagFrameWillDrawMs, DiagFrameDrawMs, DiagFrameFlushMs, (int) [event type]);

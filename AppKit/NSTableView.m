@@ -1099,7 +1099,9 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     }
 
     if (changed) {
+        CFAbsoluteTime u0 = CFAbsoluteTimeGetCurrent();
         [self _applyCellViewBackgroundStyles];
+        NSLog(@"DIAG-STYLES %.1f", (CFAbsoluteTimeGetCurrent() - u0) * 1000.0);
         [self noteSelectionDidChange];
     }
 }
@@ -2267,9 +2269,11 @@ double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int Diag
 }
 
 - (void) noteSelectionDidChange {
+    CFAbsoluteTime n0 = CFAbsoluteTimeGetCurrent();
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSTableViewSelectionDidChangeNotification
                           object: self];
+    NSLog(@"DIAG-SELNOTE %.1f", (CFAbsoluteTimeGetCurrent() - n0) * 1000.0);
 }
 
 - (void) noteColumnDidResizeWithOldWidth: (CGFloat) oldWidth {
@@ -2289,6 +2293,12 @@ double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int Diag
 }
 
 - (void) mouseDown: (NSEvent *) event {
+    CFAbsoluteTime md0 = CFAbsoluteTimeGetCurrent();
+    [self _diagMouseDown: event];
+    NSLog(@"DIAG-TVMOUSEDOWN %.1f", (CFAbsoluteTimeGetCurrent() - md0) * 1000.0);
+}
+
+- (void) _diagMouseDown: (NSEvent *) event {
     NSPoint location = [self convertPoint: [event locationInWindow]
                                  fromView: nil];
     NSInteger numberOfRows = [self numberOfRows];
