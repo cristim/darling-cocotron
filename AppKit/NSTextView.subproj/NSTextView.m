@@ -787,7 +787,8 @@ static NSTextView *s_targetTextView = nil;
         return [[_textStorage string] lineRangeForRange: range];
     }
 
-    return NSMakeRange(NSNotFound, 0);
+    // A granularity this class does not know keeps what was proposed: {NSNotFound, 0} made the caller store an invalid selection.
+    return range;
 }
 
 - (void) setSelectedRange: (NSRange) range
@@ -3841,7 +3842,8 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     CGFloat fraction = 0;
     NSRange firstRange = NSMakeRange(0, 0), lastRange = NSMakeRange(0, 0), selection = NSMakeRange(0, 0);
     NSSelectionAffinity affinity = NSSelectionAffinityUpstream;
-    NSSelectionGranularity granularity = [event clickCount] - 1;
+    // A fourth click and more select a paragraph, like the third; a press that reports no click count selects characters.
+    NSSelectionGranularity granularity = MIN(MAX([event clickCount], (NSInteger) 1), (NSInteger) NSSelectByParagraph + 1) - 1;
     // Set when the press carries Shift, so the tracking loop keeps extending from the existing
     // selection's anchor instead of unioning with the press point.
     BOOL shiftExtend = NO;
