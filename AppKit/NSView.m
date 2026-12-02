@@ -2753,9 +2753,15 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     }
 }
 
+double DiagFrameWillDrawMs, DiagFrameDrawMs;
 - (void) displayIfNeeded {
+    CFAbsoluteTime d0 = CFAbsoluteTimeGetCurrent();
     [self viewWillDraw];
+    CFAbsoluteTime d1 = CFAbsoluteTimeGetCurrent();
     [self _displayIfNeededWithoutViewWillDraw];
+    CFAbsoluteTime d2 = CFAbsoluteTimeGetCurrent();
+    DiagFrameWillDrawMs += (d1 - d0) * 1000.0;
+    DiagFrameDrawMs += (d2 - d1) * 1000.0;
 }
 
 - (void) displayIfNeededInRect: (NSRect) rect {
