@@ -1,4 +1,5 @@
 #import <Onyx2D/O2argb8u.h>
+#import <Onyx2D/O2argb8uKernels.h>
 
 void O2ApplyCoverageAndMaskToSpan_largb8u_PRE(O2argb8u *dst, uint32_t icoverage,
                                               uint8_t *mask, O2argb8u *src,
@@ -20,24 +21,7 @@ void O2ApplyCoverageAndMaskToSpan_largb8u_PRE(O2argb8u *dst, uint32_t icoverage,
 void O2ApplyCoverageToSpan_largb8u_PRE(O2argb8u *dst, int coverage,
                                        O2argb8u *src, int length)
 {
-    int i;
-
-    if (coverage == 256) {
-        for (i = 0; i < length; i++, src++, dst++) {
-            *dst = *src;
-        }
-    } else {
-        int oneMinusCoverage = inverseCoverage(coverage);
-
-        for (i = 0; i < length; i++, src++, dst++) {
-            O2argb8u r = *src;
-            O2argb8u d = *dst;
-
-            *dst = O2argb8uAdd(
-                    O2argb8uMultiplyByCoverageNoBypass(r, coverage),
-                    O2argb8uMultiplyByCoverageNoBypass(d, oneMinusCoverage));
-        }
-    }
+    o2k_blend_by_coverage((const uint32_t *) src, (uint32_t *) dst, (uint32_t) coverage, (size_t) length);
 }
 
 void O2argb8u_sover_by_coverage(O2argb8u *src, O2argb8u *dst, unsigned coverage,
@@ -182,133 +166,16 @@ void O2argb8u_sover_by_coverage(O2argb8u *src, O2argb8u *dst, unsigned coverage,
 void O2argb8u_copy_by_coverage(O2argb8u *src, O2argb8u *dst, unsigned coverage,
                                int length)
 {
-    // Passes Visual Test
-    int i;
-
-    if (coverage == 256) {
-        for (i = 0; i < length; i++)
-            dst[i] = src[i];
-    } else {
-        uint32_t oneMinusCoverage = inverseCoverage(coverage);
-
-        for (i = 0; i < length; i++, src++, dst++) {
-            uint32_t srb = *(uint32_t *) src;
-            uint32_t sag = srb >> 8;
-            uint32_t drb = *(uint32_t *) dst;
-            uint32_t dag = drb >> 8;
-            O2argb8u r;
-
-            srb &= 0x00FF00FF;
-            drb &= 0x00FF00FF;
-
-            sag &= 0x00FF00FF;
-            dag &= 0x00FF00FF;
-
-            sag = ((sag * coverage) >> 8) & 0x00FF00FF;
-            srb = ((srb * coverage) >> 8) & 0x00FF00FF;
-            dag = ((dag * oneMinusCoverage) >> 8) & 0x00FF00FF;
-            drb = ((drb * oneMinusCoverage) >> 8) & 0x00FF00FF;
-
-            r.a = RI_UINT32_MIN(sag + dag, 0x00FF0000) >> 16;
-            r.g = RI_UINT32_MIN((sag + dag) & 0xFFFF, 255);
-            r.r = RI_UINT32_MIN(srb + drb, 0x00FF0000) >> 16;
-            r.b = RI_UINT32_MIN((srb + drb) & 0xFFFF, 255);
-
-            *dst = r;
-        }
-    }
+    o2k_blend_by_coverage((const uint32_t *) src, (uint32_t *) dst, coverage, (size_t) length);
 }
 
 // O2argb8u_copy_by_coverage for a span whose source is one colour: what depends on the source alone is worked out once.
 void O2argb8u_copy_solid_by_coverage(O2argb8u source, O2argb8u *dst, unsigned coverage, int length) {
-    int i;
-
-    if (coverage == 256) {
-        for (i = 0; i < length; i++)
-            dst[i] = source;
-        return;
-    }
-
-    uint32_t oneMinusCoverage = inverseCoverage(coverage);
-    uint32_t srb = *(uint32_t *) &source;
-    uint32_t sag = srb >> 8;
-
-    srb &= 0x00FF00FF;
-    sag &= 0x00FF00FF;
-    sag = ((sag * coverage) >> 8) & 0x00FF00FF;
-    srb = ((srb * coverage) >> 8) & 0x00FF00FF;
-
-    for (i = 0; i < length; i++, dst++) {
-        uint32_t drb = *(uint32_t *) dst;
-        uint32_t dag = drb >> 8;
-        O2argb8u r;
-
-        drb &= 0x00FF00FF;
-        dag &= 0x00FF00FF;
-
-        dag = ((dag * oneMinusCoverage) >> 8) & 0x00FF00FF;
-        drb = ((drb * oneMinusCoverage) >> 8) & 0x00FF00FF;
-
-        r.a = RI_UINT32_MIN(sag + dag, 0x00FF0000) >> 16;
-        r.g = RI_UINT32_MIN((sag + dag) & 0xFFFF, 255);
-        r.r = RI_UINT32_MIN(srb + drb, 0x00FF0000) >> 16;
-        r.b = RI_UINT32_MIN((srb + drb) & 0xFFFF, 255);
-
-        *dst = r;
-    }
+    o2k_blend_solid_by_coverage(*(uint32_t *) &source, (uint32_t *) dst, coverage, (size_t) length);
 }
 
 void O2BlendSpanNormal_8888(O2argb8u *src, O2argb8u *dst, int length) {
-#if 1
-    // Passes Visual Test
-    int i;
-
-    for (i = 0; i < length; i++, src++, dst++) {
-        uint32_t srb = *(uint32_t *) src;
-        uint32_t sag = srb >> 8;
-        uint32_t drb = *(uint32_t *) dst;
-        uint32_t dag = drb >> 8;
-        O2argb8u r;
-
-        uint32_t sa = 255 - (sag >> 16);
-
-        srb &= 0x00FF00FF;
-        drb &= 0x00FF00FF;
-        srb += Mul8x2(drb, sa);
-
-        sag &= 0x00FF00FF;
-        dag &= 0x00FF00FF;
-        sag += Mul8x2(dag, sa);
-
-        r.a = RI_INT_MIN(sag >> 16, 255);
-        r.r = RI_INT_MIN(srb >> 16, 255);
-        r.g = RI_INT_MIN(sag & 0xFFFF, 255);
-        r.b = RI_INT_MIN(srb & 0xFFFF, 255);
-
-        *src = r;
-    }
-#else
-    // Passes Visual Test
-    int i;
-
-    for (i = 0; i < length; i++) {
-        O2argb8u s = src[i];
-        O2argb8u d = dst[i];
-        O2argb8u r;
-        unsigned char sa = 255 - s.a;
-
-        r.r = RI_INT_MIN((unsigned) s.r + O2Image_8u_mul_8u_div_255(d.r, sa),
-                         255);
-        r.g = RI_INT_MIN((unsigned) s.g + O2Image_8u_mul_8u_div_255(d.g, sa),
-                         255);
-        r.b = RI_INT_MIN((unsigned) s.b + O2Image_8u_mul_8u_div_255(d.b, sa),
-                         255);
-        r.a = RI_INT_MIN((unsigned) s.a + O2Image_8u_mul_8u_div_255(d.a, sa),
-                         255);
-
-        src[i] = r;
-    }
-#endif
+    o2k_over_span((uint32_t *) src, (const uint32_t *) dst, (size_t) length);
 }
 
 void O2BlendSpanClear_8888(O2argb8u *src, O2argb8u *dst, int length) {
