@@ -2911,12 +2911,19 @@ double DiagFrameWillDrawMs, DiagFrameDrawMs;
 // text and images are painted afresh each time. A cell view that was drawn twice with nothing in it dirty keeps a bitmap of its subtree
 // and later passes copy that bitmap. A cell that changes at every step (a fast scroll that shows new rows each time) never gets that far,
 // so it is drawn as before.
+int DiagCbHit, DiagCbMissDirty, DiagCbMissSig, DiagCbWarm, DiagCbMake, DiagCbNo; double DiagCbMissMs, DiagCbHitMs;
 - (BOOL) _drawFromCellBitmapCacheInRect: (NSRect) rect {
+    BOOL r = [self _diagDrawFromCellBitmapCacheInRect: rect];
+    return r;
+}
+- (BOOL) _diagDrawFromCellBitmapCacheInRect: (NSRect) rect {
     static Class tableViewClass;
     if (tableViewClass == Nil)
         tableViewClass = NSClassFromString(@"NSTableView");
-    if (_window == nil || _layer != nil || [_subviews count] == 0 || ![_superview isKindOfClass: tableViewClass] || ![self canDraw])
+    if (_window == nil || _layer != nil || [_subviews count] == 0 || ![_superview isKindOfClass: tableViewClass] || ![self canDraw]) {
+        if ([_superview isKindOfClass: tableViewClass]) DiagCbNo++;
         return NO;
+    }
 
     NSViewCellBitmapCache *cache = objc_getAssociatedObject(self, &NSViewCellBitmapCacheKey);
     if (cache == nil) {
@@ -2931,6 +2938,7 @@ double DiagFrameWillDrawMs, DiagFrameDrawMs;
             ((NSUInteger) (scale * 8) << 4) | ((NSUInteger) [[self effectiveAppearance] hash] << 12) |
             ((NSUInteger) (_isHidden ? 1 : 0) << 60);
     if (subtreeNeedsDisplay(self) || signature != cache->signature || !NSEqualSizes(size, cache->size)) {
+        if (signature != cache->signature) DiagCbMissSig++; else DiagCbMissDirty++;
         [cache->image release];
         cache->image = nil;
         cache->signature = signature;
@@ -2940,6 +2948,7 @@ double DiagFrameWillDrawMs, DiagFrameDrawMs;
     }
     if (cache->image == nil) {
         if (cache->cleanDraws < 1) {
+            DiagCbWarm++;
             cache->cleanDraws++;
             return NO;
         }
@@ -2965,12 +2974,14 @@ double DiagFrameWillDrawMs, DiagFrameDrawMs;
         if (offscreen == nil)
             return NO;
         [rep setSize: size];
+        DiagCbMake++;
         [self displayRectIgnoringOpacity: [self bounds] inContext: offscreen];
         NSImage *image = [[NSImage alloc] initWithSize: size];
         [image addRepresentation: rep];
         cache->image = image;
     }
 
+    DiagCbHit++;
     [self _lockFocusInContext: nil];
     @try {
         CGContextRef port = [[NSGraphicsContext currentContext] graphicsPort];
