@@ -1207,8 +1207,11 @@ static void _hookXcodeDevTools(void)
 
 
 static CFAbsoluteTime DiagWakeStart;
+CFAbsoluteTime DiagClickT;
 static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (DiagClickT != 0 && now - DiagClickT < 1.5)
+        NSLog(@"DIAG-RL +%.0f act %d", (now - DiagClickT) * 1000.0, (int) a);
     if (a == kCFRunLoopAfterWaiting)
         DiagWakeStart = now;
     else if (a == kCFRunLoopBeforeWaiting && DiagWakeStart != 0 && (now - DiagWakeStart) * 1000.0 > 20.0)
@@ -1229,7 +1232,7 @@ static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *
     }
 
     CFRunLoopObserverContext diagCtx = {0};
-    CFRunLoopObserverRef diagObs = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, 0, DiagWakeObserver, &diagCtx);
+    CFRunLoopObserverRef diagObs = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting | kCFRunLoopBeforeTimers | kCFRunLoopBeforeSources, true, 0, DiagWakeObserver, &diagCtx);
     CFRunLoopAddObserver(CFRunLoopGetMain(), diagObs, kCFRunLoopCommonModes);
     do {
         pool = [NSAutoreleasePool new];
@@ -1245,6 +1248,7 @@ static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *
         DiagFrameWillDrawMs = DiagFrameDrawMs = DiagFrameFlushMs = 0;
         DiagCellMakeMs = DiagCellPrepMs = DiagCellLayoutMs = DiagCellAddMs = 0; DiagCellCount = 0;
         CFAbsoluteTime e0 = CFAbsoluteTimeGetCurrent();
+        if ([event type] == NSLeftMouseDown) DiagClickT = e0;
         NS_DURING [self sendEvent: event];
 
         NS_HANDLER [self reportException: localException];
