@@ -2689,8 +2689,12 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
         NSArray *topLevelObjects = nil;
         if ([(NSNib *) registered instantiateWithOwner: owner topLevelObjects: &topLevelObjects]) {
             for (id object in topLevelObjects) {
-                if ([object isKindOfClass: [NSView class]])
+                if ([object isKindOfClass: [NSView class]]) {
+                    // The view carries the identifier it was asked for, so that it can wait in the reuse pool later.
+                    if ([object identifier] == nil)
+                        [object setIdentifier: identifier];
                     return object;
+                }
             }
         }
         return nil;
