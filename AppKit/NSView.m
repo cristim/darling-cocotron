@@ -1026,6 +1026,7 @@ static inline void buildTransformsIfNeeded(NSView *self) {
     flag = flag ? YES : NO;
 
     if (_isHidden != flag) {
+        viewHierarchyGeneration++;
         invalidateTransform(self);
         if ((_isHidden = flag)) {
             id view = [_window firstResponder];
@@ -1348,6 +1349,7 @@ static void alignAxis(CGFloat *origin, CGFloat *length, NSAlignmentOptions optio
     // equal
     if (NSEqualRects(_frame, frame))
         return;
+    viewHierarchyGeneration++;
 
     NSSize oldSize = _bounds.size;
 
@@ -1505,6 +1507,7 @@ static const char NSViewViewControllerKey;
 - (void) _setSuperview: superview {
     if (_superview == superview)
         return;
+    viewHierarchyGeneration++;
     if (_layer != nil)
         [self _removeLayerFromSuperlayer];
     _superview = superview;
@@ -2286,6 +2289,7 @@ static BOOL resizeAxis(CGFloat *origin, CGFloat *size, CGFloat oldSuperSize,
 }
 
 - (void) setWantsLayer: (BOOL) value {
+    viewHierarchyGeneration++;
     if (!value) {
         if (_wantsLayer) {
             _wantsLayer = NO;
@@ -2561,6 +2565,13 @@ static NSView *viewBeingPrinted = nil;
 static NSView *viewBeingDisplayed = nil;
 static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 static BOOL viewDrawsHostBitmap = NO;
+
+// Counts what can change whether a view may be hosted by the GPU scroll host: who is whose subview, what is hidden, framed or layered.
+static NSUInteger viewHierarchyGeneration;
+
+NSUInteger NSViewHierarchyGeneration(void) {
+    return viewHierarchyGeneration;
+}
 
 - (BOOL) canDraw {
     return (viewBeingPrinted != nil &&
@@ -3039,11 +3050,12 @@ static BOOL viewDrawsHostBitmap = NO;
     if (offscreen == nil)
         return nil;
     memset([rep bitmapData], 0, [rep bytesPerRow] * pixelsHigh);
+    BOOL outerDrawsHostBitmap = viewDrawsHostBitmap;
     viewDrawsHostBitmap = YES;
     @try {
         [self displayRectIgnoringOpacity: rect inContext: offscreen];
     } @finally {
-        viewDrawsHostBitmap = NO;
+        viewDrawsHostBitmap = outerDrawsHostBitmap;
     }
     return rep;
 }
