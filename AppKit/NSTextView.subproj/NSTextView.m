@@ -215,6 +215,39 @@ static NSTextView *s_targetTextView = nil;
 
 @end
 
+// An override of -selectionRangeForProposedRange:granularity: may answer NSNotFound, which must not become the anchor of a selection.
+static NSRange NSTextViewKeepProposedIfNotFound(NSRange answer, NSRange proposed) {
+    return answer.location == NSNotFound ? proposed : answer;
+}
+
+// The ranges of a selection cut to a text of the given length. A range whose location is NSNotFound has no place in the text and is
+// left out; when none is left the fallback ranges stand. Logs the first cut, so that whatever stored such a range is found.
+static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLength, NSArray *fallback) {
+    NSMutableArray *fitted = [NSMutableArray arrayWithCapacity: [ranges count]];
+    BOOL changed = NO;
+    for (NSValue *value in ranges) {
+        NSRange range = [value rangeValue];
+        if (range.location == NSNotFound) {
+            changed = YES;
+            continue;
+        }
+        NSRange fit = NSMakeRange(MIN(range.location, textLength), 0);
+        fit.length = MIN(range.length, textLength - fit.location);
+        if (!NSEqualRanges(range, fit))
+            changed = YES;
+        [fitted addObject: [NSValue valueWithRange: fit]];
+    }
+    if (!changed)
+        return ranges;
+
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        NSLog(@"NSTextView: a selection %@ does not fit the text of %lu characters and was cut to it", ranges, (unsigned long) textLength);
+    }
+    return [fitted count] > 0 ? fitted : fallback;
+}
+
 @implementation NSTextView
 - (void) configureMenu {
     static NSMenu *menu = nil;
@@ -817,22 +850,11 @@ static NSTextView *s_targetTextView = nil;
                     format: @"-[%@ %s] ranges should not be empty",
                             [self class], _cmd];
 
-    // A range beyond the text is cut to the text, as the system's text view does: an application restoring a selection after its text
-    // changed (Notes, in a table cell) otherwise made the pasteboard write below throw an NSRangeException.
+    // A range beyond the text is cut to the text so that the pasteboard write below cannot throw an NSRangeException: an application
+    // restoring a selection after its text changed (Notes, in a table cell) did that. Whether the system's text view cuts or raises
+    // is not established here. A range at NSNotFound is dropped, and when none is left the current selection stands.
     NSUInteger textLength = [[self string] length];
-    NSMutableArray *fitted = nil;
-    for (NSUInteger i = 0; i < [ranges count]; i++) {
-        NSRange range = [[ranges objectAtIndex: i] rangeValue];
-        NSRange fit = NSMakeRange(MIN(range.location, textLength), 0);
-        fit.length = MIN(range.length, textLength - fit.location);
-        if (!NSEqualRanges(range, fit)) {
-            if (fitted == nil)
-                fitted = [[ranges mutableCopy] autorelease];
-            [fitted replaceObjectAtIndex: i withObject: [NSValue valueWithRange: fit]];
-        }
-    }
-    if (fitted != nil)
-        ranges = fitted;
+    ranges = NSTextViewFitRangesToLength(ranges, textLength, [[_selectedRanges copy] autorelease]);
 
     // Save the initial selected ranges so we can use it when we're done with
     // the selection change
@@ -853,6 +875,8 @@ static NSTextView *s_targetTextView = nil;
                                                  toRanges: ranges];
         [_initialRanges release];
         _initialRanges = nil;
+        // The delegate may answer ranges of its own.
+        ranges = NSTextViewFitRangesToLength(ranges, textLength, oldRanges);
     }
     [_selectedRanges setArray: ranges];
 
@@ -3879,8 +3903,8 @@ static const char NSTextViewListMarkerUpdatePendingKey;
         firstRange.location++;
 
     if (firstRange.location < [_textStorage length])
-        firstRange = [self selectionRangeForProposedRange: firstRange
-                                              granularity: granularity];
+        firstRange = NSTextViewKeepProposedIfNotFound(
+                [self selectionRangeForProposedRange: firstRange granularity: granularity], firstRange);
 
     // Shift-click extends the existing selection instead of collapsing it to a caret under
     // the pointer. The anchor is the far edge of the current selection, so growing it past
@@ -3955,8 +3979,8 @@ static const char NSTextViewListMarkerUpdatePendingKey;
             lastRange.location++;
 
         if (lastRange.location < [_textStorage length])
-            lastRange = [self selectionRangeForProposedRange: lastRange
-                                                 granularity: granularity];
+            lastRange = NSTextViewKeepProposedIfNotFound(
+                    [self selectionRangeForProposedRange: lastRange granularity: granularity], lastRange);
 
         if (shiftExtend) {
             // Keep growing the range between the anchor and the current pointer position, so a
