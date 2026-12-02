@@ -410,7 +410,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         return NO;
 
     // The kept part of the old picture moves to where it belongs after the scroll: the origin moves by delta, the content by -delta.
-    [self scrollRect: kept by: NSMakeSize(oldBounds.origin.x - point.x, oldBounds.origin.y - point.y)];
+    // Outside a display pass the window may have no drawing context to move pixels in (drawing goes through layer contexts); then
+    // nothing moved, and the whole view has to be drawn again.
+    if (![self lockFocusIfCanDraw])
+        return NO;
+    if (NSCurrentGraphicsPort() == NULL) {
+        [self unlockFocus];
+        return NO;
+    }
+    NSCopyBits([self gState], kept,
+               NSMakePoint(NSMinX(kept) + (oldBounds.origin.x - point.x), NSMinY(kept) + (oldBounds.origin.y - point.y)));
+    [self unlockFocus];
 
     // What the new bounds show beyond the kept part: full-width bands above and below it, and bands at its sides.
     NSUInteger n = 0;
