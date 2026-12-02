@@ -350,7 +350,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     *count = 0;
     static unsigned diagCalls, diagNoFlag, diagNoWindow, diagNoOverlap, diagScale, diagFraction, diagMoved;
     diagCalls++;
-    if (diagCalls % 20 == 0)
+    if (diagCalls <= 40)
         NSLog(@"DIAG-COS calls %u moved %u noFlag %u noWindow %u noOverlap %u scale %u fraction %u", diagCalls, diagMoved, diagNoFlag,
               diagNoWindow, diagNoOverlap, diagScale, diagFraction);
     if (!_copiesOnScroll) { diagNoFlag++; return NO; }
