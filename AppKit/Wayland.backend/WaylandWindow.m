@@ -991,9 +991,22 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         return;
 
     // Both start with the top row.
+    CFAbsoluteTime copyStart = CFAbsoluteTimeGetCurrent();
     for (size_t row = 0; row < height; row++)
         memcpy((uint8_t *) buffer->data + row * width * 4,
                pixels + row * sourceStride, width * 4);
+
+    // DARLING_APPKIT_FRAME_LOG=1 writes one line for every frame shown: the time since the frame before and the time the copy took. It
+    // measures the frame rate of a window without the cost of a protocol trace.
+    static int frameLog = -1;
+    if (frameLog < 0)
+        frameLog = getenv("DARLING_APPKIT_FRAME_LOG") != NULL ? 1 : 0;
+    if (frameLog) {
+        static CFAbsoluteTime lastPresent;
+        NSLog(@"frame-log interval %.1f ms copy %.1f ms size %zux%zu", lastPresent > 0 ? (copyStart - lastPresent) * 1000.0 : 0.0,
+              (CFAbsoluteTimeGetCurrent() - copyStart) * 1000.0, width, height);
+        lastPresent = copyStart;
+    }
 
     union wl_argument args[4] = {{.o = (struct wl_object *) buffer->buffer},
                                  {.i = 0},
