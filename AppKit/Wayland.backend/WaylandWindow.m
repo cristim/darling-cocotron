@@ -974,11 +974,6 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         _context == nil)
         return;
 
-    // The window is being drawn: the frame callback of the compositor, or any other event handled while a view draws, must not show
-    // a picture that is half made (a background cleared and its views not yet drawn). The flush that ends the drawing presents it.
-    if ([_delegate respondsToSelector: @selector(isFlushWindowDisabled)] && [(id) _delegate isFlushWindowDisabled])
-        return;
-
     O2Surface *surface = [_context surface];
     size_t width = O2SurfaceGetWidth(surface);
     size_t height = O2SurfaceGetHeight(surface);
