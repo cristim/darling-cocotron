@@ -106,13 +106,12 @@ void O2DContextClipAndFillEdges(O2Context_builtin *self, int fillRuleMask);
     [_clipContext release];
     [_paint release];
 
-    if (_edges != NULL) {
-        int i;
-        for (i = 0; i < _edgeCount; i++)
-            NSZoneFree(NULL, _edges[i]);
-
+    if (_edges != NULL)
         NSZoneFree(NULL, _edges);
-    }
+    for (int i = 0; i < _edgeChunkCount; i++)
+        NSZoneFree(NULL, _edgeChunks[i]);
+    if (_edgeChunks != NULL)
+        NSZoneFree(NULL, _edgeChunks);
     if (_sortCache != NULL)
         NSZoneFree(NULL, _sortCache);
 
@@ -592,12 +591,41 @@ void O2RasterizerSetViewport(O2Context_builtin *self, int x, int y, int width,
     self->_vpheight = height;
 }
 
-void O2RasterizerClear(O2Context_builtin *self) {
-    int i;
-    for (i = 0; i < self->_edgeCount; i++)
-        NSZoneFree(NULL, self->_edges[i]);
+#define EDGE_CHUNK_SIZE 512
+#define EDGE_CHUNKS_KEPT 16
 
+void O2RasterizerClear(O2Context_builtin *self) {
     self->_edgeCount = 0;
+    self->_edgePoolUsed = 0;
+    // A path with a very large number of edges does not keep its memory for good.
+    while (self->_edgeChunkCount > EDGE_CHUNKS_KEPT)
+        NSZoneFree(NULL, self->_edgeChunks[--self->_edgeChunkCount]);
+}
+
+// A chunk holds EDGE_CHUNK_SIZE edges followed by the coverage samples of each of them, so that neither an edge nor its samples are
+// allocated one by one.
+static Edge *O2RasterizerNewEdge(O2Context_builtin *self) {
+    // A change of the number of samples between two paths changes what a chunk holds.
+    if (self->_edgePoolUsed == 0 && self->_edgePoolSamples != self->numSamples) {
+        while (self->_edgeChunkCount > 0)
+            NSZoneFree(NULL, self->_edgeChunks[--self->_edgeChunkCount]);
+    }
+    int chunk = self->_edgePoolUsed / EDGE_CHUNK_SIZE;
+    size_t samples = (size_t) self->numSamples;
+
+    if (chunk >= self->_edgeChunkCount) {
+        if (self->_edgeChunkCount == self->_edgeChunkCapacity) {
+            self->_edgeChunkCapacity = self->_edgeChunkCapacity ? self->_edgeChunkCapacity * 2 : 8;
+            self->_edgeChunks = NSZoneRealloc(NULL, self->_edgeChunks, self->_edgeChunkCapacity * sizeof(Edge *));
+        }
+        self->_edgePoolSamples = self->numSamples;
+        self->_edgeChunks[self->_edgeChunkCount++] =
+                NSZoneMalloc(NULL, EDGE_CHUNK_SIZE * (sizeof(Edge) + samples * sizeof(O2Float)));
+    }
+    int index = self->_edgePoolUsed++ % EDGE_CHUNK_SIZE;
+    Edge *edges = self->_edgeChunks[chunk];
+    edges[index].samples = (O2Float *) (edges + EDGE_CHUNK_SIZE) + (size_t) index * samples;
+    return &edges[index];
 }
 
 void O2DContextAddEdge(O2Context_builtin *self, const O2Point v0,
@@ -616,7 +644,7 @@ void O2DContextAddEdge(O2Context_builtin *self, const O2Point v0,
     if (v0.y >= MaxY && v1.y >= MaxY) // ignore above maxy
         return;
 
-    Edge *edge = NSZoneMalloc(NULL, sizeof(Edge));
+    Edge *edge = O2RasterizerNewEdge(self);
     if (self->_edgeCount + 1 >= self->_edgeCapacity) {
         self->_edgeCapacity *= 2;
         self->_edges = NSZoneRealloc(NULL, self->_edges,
@@ -979,7 +1007,7 @@ ONYX2D_STATIC_INLINE void initEdgeForAET(O2Context_builtin *self, Edge *edge,
     O2Float minx = RI_MIN(autosx, autoex);
 
     edge->minx = MAX(self->_vpx, minx);
-    edge->samples = NSZoneMalloc(NULL, sizeof(O2Float) * self->numSamples);
+    // edge->samples points into the chunk the edge came from (see O2RasterizerNewEdge).
 
     O2Float *pre = edge->samples;
     int i, numberOfSamples = self->numSamples;
@@ -1019,7 +1047,6 @@ ONYX2D_STATIC_INLINE void incrementEdgeForAET(Edge *edge, int vpx) {
 }
 
 ONYX2D_STATIC_INLINE void removeEdgeFromAET(Edge *edge) {
-    NSZoneFree(NULL, edge->samples);
 }
 
 typedef struct CoverageNode {

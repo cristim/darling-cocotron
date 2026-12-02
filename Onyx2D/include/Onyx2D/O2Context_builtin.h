@@ -89,6 +89,12 @@ typedef void (*O2WriteCoverage_argb8u)(O2Surface *surface, O2Surface *mask,
     int _edgeCapacity;
     Edge **_edges;
     Edge **_sortCache;
+    // The edges of the path being filled are taken from chunks that are kept from one path to the next, not allocated one by one.
+    Edge **_edgeChunks;
+    int _edgeChunkCount;
+    int _edgeChunkCapacity;
+    int _edgePoolUsed;
+    int _edgePoolSamples;
 
     int *_winding;
     int *_increase;
