@@ -1317,7 +1317,7 @@ static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *
             if ([window isVisible] && ![window isMiniaturized])
                 [[window _backgroundView] layoutSubtreeIfNeeded];
             CFAbsoluteTime l1 = CFAbsoluteTimeGetCurrent();
-            if ((l1 - l0) * 1000.0 > 3.0 && l0 - DiagClickT < 1.5)
+            if ((l1 - l0) * 1000.0 > 0.3 && l0 - DiagClickT < 1.5)
                 NSLog(@"DIAG-LAYOUT %.1f ms at +%.0f", (l1 - l0) * 1000.0, (l0 - DiagClickT) * 1000.0);
             [window displayIfNeeded];
         }
