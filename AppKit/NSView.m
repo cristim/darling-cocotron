@@ -2926,7 +2926,7 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
                                                                     samplesPerPixel: 4
                                                                            hasAlpha: YES
                                                                            isPlanar: NO
-                                                                     colorSpaceName: NSCalibratedRGBColorSpace
+                                                                     colorSpaceName: NSDeviceRGBColorSpace
                                                                         bytesPerRow: 0
                                                                        bitsPerPixel: 0] autorelease];
         NSGraphicsContext *offscreen = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
