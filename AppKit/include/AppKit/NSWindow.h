@@ -276,7 +276,7 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExitVersionBrowserNotification
     BOOL _isActive;
     BOOL _viewsNeedDisplay;
     BOOL _flushNeeded;
-    NSUInteger _cpuDrawGeneration, _flushedGeneration;
+    NSUInteger _cpuDrawGeneration, _flushedGeneration, _gpuHosts;
     BOOL _isFlushWindowDisabled;
     BOOL _isAutodisplay;
     BOOL _canHide;

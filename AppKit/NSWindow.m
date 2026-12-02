@@ -2245,13 +2245,21 @@ static BOOL _allowsAutomaticWindowTabbing;
     _flushNeeded = NO;
     // Nothing was drawn into the window's own surface since the last flush, and the host's sub window shows the rest: copying the
     // whole surface again would only repeat the frame.
-    if (_cpuDrawGeneration == _flushedGeneration && NSClipViewGPUHostCount() != 0 && [NSClipViewGPUHost windowHasHost: self])
-        return;
-    _flushedGeneration = _cpuDrawGeneration;
+    if (_gpuHosts != 0) {
+        if (_cpuDrawGeneration == _flushedGeneration)
+            return;
+        _flushedGeneration = _cpuDrawGeneration;
+    }
     [[self platformWindow] flushBuffer];
 }
 
 - (void) _noteCPUDraw {
+    _cpuDrawGeneration++;
+}
+
+// A host appearing makes the next flush count: what was drawn before it was never counted.
+- (void) _noteGPUHost: (NSInteger) delta {
+    _gpuHosts += delta;
     _cpuDrawGeneration++;
 }
 
