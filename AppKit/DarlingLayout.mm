@@ -71,14 +71,16 @@ class Layout {
         Geometry &g = found->second;
         bool isGuide = [item isKindOfClass:[NSLayoutGuide class]];
         NSView *view = isGuide ? [(NSLayoutGuide *)item owningView] : (NSView *)item;
-        // A guide has no text: its baselines are its edges.
-        double firstOffset = isGuide ? 0 : [view firstBaselineOffsetFromTop];
-        double lastOffset = isGuide ? 0 : [view lastBaselineOffsetFromBottom];
-        bool rtl = [view userInterfaceLayoutDirection] == NSUserInterfaceLayoutDirectionRightToLeft;
-        switch (attr) {
-        case NSLayoutAttributeLeading: attr = rtl ? NSLayoutAttributeRight : NSLayoutAttributeLeft; break;
-        case NSLayoutAttributeTrailing: attr = rtl ? NSLayoutAttributeLeft : NSLayoutAttributeRight; break;
+        // Only a leading or trailing edge depends on the layout direction, and only a baseline on the text: asking a view for
+        // either costs a text measurement or an appearance switch, so each is asked for when the attribute needs it.
+        if (attr == NSLayoutAttributeLeading || attr == NSLayoutAttributeTrailing) {
+            bool rtl = [view userInterfaceLayoutDirection] == NSUserInterfaceLayoutDirectionRightToLeft;
+            if (attr == NSLayoutAttributeLeading) attr = rtl ? NSLayoutAttributeRight : NSLayoutAttributeLeft;
+            else attr = rtl ? NSLayoutAttributeLeft : NSLayoutAttributeRight;
         }
+        // A guide has no text: its baselines are its edges.
+        auto firstOffset = [&] { return isGuide ? 0.0 : (double)[view firstBaselineOffsetFromTop]; };
+        auto lastOffset = [&] { return isGuide ? 0.0 : (double)[view lastBaselineOffsetFromBottom]; };
         // Auto Layout y values increase downwards in AppKit too, so an unflipped
         // root's y is measured from its top edge.
         bool flipped = [root isFlipped];
@@ -91,8 +93,8 @@ class Layout {
         case NSLayoutAttributeBottom: return flipped ? g.y + g.height : top - g.y;
         case NSLayoutAttributeWidth: return kiwi::Term(g.width);
         case NSLayoutAttributeHeight: return kiwi::Term(g.height);
-        case NSLayoutAttributeFirstBaseline: return flipped ? g.y + firstOffset : top - (g.y + g.height) + firstOffset;
-        case NSLayoutAttributeLastBaseline: return flipped ? g.y + g.height - lastOffset : top - g.y - lastOffset;
+        case NSLayoutAttributeFirstBaseline: return flipped ? g.y + firstOffset() : top - (g.y + g.height) + firstOffset();
+        case NSLayoutAttributeLastBaseline: return flipped ? g.y + g.height - lastOffset() : top - g.y - lastOffset();
         case NSLayoutAttributeCenterX: return g.x + g.width * 0.5;
         case NSLayoutAttributeCenterY: return flipped ? g.y + g.height * 0.5 : top - (g.y + g.height * 0.5);
         default:
