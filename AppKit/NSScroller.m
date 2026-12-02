@@ -626,6 +626,8 @@ static inline CGFloat roundFloat(CGFloat value) {
     NSRect knob = [self rectForPart: NSScrollerKnob];
     BOOL high;
 
+    extern double DiagScrArrowMs, DiagScrTrackMs, DiagScrKnobMs; extern int DiagScrArrows;
+    CFAbsoluteTime sc0 = CFAbsoluteTimeGetCurrent();
     // The arrows are not in the rect when only the track was invalidated (see -setFloatValue:knobProportion:).
     high = (_hitPart == NSScrollerIncrementLine) && _isHighlighted;
     if ([self needsToDrawRect: [self rectForPart: NSScrollerIncrementLine]])
@@ -634,6 +636,8 @@ static inline CGFloat roundFloat(CGFloat value) {
     if ([self needsToDrawRect: [self rectForPart: NSScrollerDecrementLine]])
         [self drawArrow: NSScrollerDecrementArrow highlight: high];
 
+    CFAbsoluteTime sc1 = CFAbsoluteTimeGetCurrent();
+    DiagScrArrowMs += (sc1 - sc0) * 1000.0;
     if (!NSIsEmptyRect(decPage))
         [[self graphicsStyle] drawScrollerTrackInRect: decPage
                                              vertical: [self isVertical]
@@ -648,8 +652,13 @@ static inline CGFloat roundFloat(CGFloat value) {
         [[self graphicsStyle] drawScrollerTrackInRect: slot
                                              vertical: [self isVertical]];
 
+    CFAbsoluteTime sc2 = CFAbsoluteTimeGetCurrent();
+    DiagScrTrackMs += (sc2 - sc1) * 1000.0;
     [self drawKnob];
+    DiagScrKnobMs += (CFAbsoluteTimeGetCurrent() - sc2) * 1000.0;
 }
+
+double DiagScrArrowMs, DiagScrTrackMs, DiagScrKnobMs; int DiagScrArrows;
 
 - (NSScrollerPart) hitPart {
     return _hitPart;
