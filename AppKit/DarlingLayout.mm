@@ -33,8 +33,8 @@ class Layout {
     std::vector<NSView *> islands;
 
     static bool isIsland(NSView *view) {
-        static Class rowViewClass = NSClassFromString(@"NSTableRowView");
-        return rowViewClass != Nil && [[view superview] isKindOfClass:rowViewClass];
+        static Class tableViewClass = NSClassFromString(@"NSTableView");
+        return tableViewClass != Nil && [[view superview] isKindOfClass:tableViewClass] && [[view subviews] count] > 0;
     }
 
     void collect(NSView *view) {
