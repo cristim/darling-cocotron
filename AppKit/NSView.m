@@ -2780,7 +2780,7 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     }
 }
 
-double DiagFrameWillDrawMs, DiagFrameDrawMs;
+double DiagFrameWillDrawMs, DiagFrameDrawMs; NSMutableDictionary *DiagClassMs;
 - (void) displayIfNeeded {
     CFAbsoluteTime d0 = CFAbsoluteTimeGetCurrent();
     [self viewWillDraw];
@@ -3013,8 +3013,14 @@ double DiagFrameWillDrawMs, DiagFrameDrawMs;
                             CGContextRestoreGState(graphicsPort);
                         }
                     }
-                    if (_layer == nil || ![self wantsUpdateLayer])
+                    if (_layer == nil || ![self wantsUpdateLayer]) {
+                        CFAbsoluteTime dr0 = CFAbsoluteTimeGetCurrent();
                         [self drawRect: rect];
+                        extern NSMutableDictionary *DiagClassMs;
+                        if (DiagClassMs == nil) DiagClassMs = [NSMutableDictionary new];
+                        NSString *dn = NSStringFromClass([self class]);
+                        DiagClassMs[dn] = @([DiagClassMs[dn] doubleValue] + (CFAbsoluteTimeGetCurrent() - dr0) * 1000.0);
+                    }
                 };
                 NSAppearance *appearance = [self effectiveAppearance];
                 if (appearance == nil)
