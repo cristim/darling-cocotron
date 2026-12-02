@@ -364,9 +364,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (shift.width != floor(shift.width) || shift.height != floor(shift.height)) { diagFraction++; return NO; }
     diagMoved++;
 
-    // What the previous step uncovered has to be on the window before its pixels are moved.
+    // What the previous step uncovered is not on the window yet when it is still to be drawn, and its place is in the old picture's
+    // coordinates: the whole view is drawn again then, instead of forcing a draw for every scroll event.
     if ([self needsDisplay])
-        [self displayIfNeeded];
+        return NO;
 
     // The kept part of the old picture moves to where it belongs after the scroll: the origin moves by delta, the content by -delta.
     [self scrollRect: kept by: NSMakeSize(oldBounds.origin.x - point.x, oldBounds.origin.y - point.y)];
