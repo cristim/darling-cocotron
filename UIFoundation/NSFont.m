@@ -552,6 +552,26 @@ static NSLock *_cacheLock = nil;
         result = [[[NSFont alloc] initWithName: name size: size] autorelease];
     }
 
+    // The cache above does not own its fonts: a font nothing else holds is freed, and the next draw that asks for it by name makes it
+    // anew, with a font file lookup and a FreeType face. The last fonts asked for are kept.
+    if (result != nil) {
+        static NSMutableDictionary *recent;
+        static NSLock *recentLock;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            recent = [NSMutableDictionary new];
+            recentLock = [NSLock new];
+        });
+        NSString *key = [NSString stringWithFormat: @"%@|%.3f", name, size];
+        [recentLock lock];
+        if ([recent objectForKey: key] == nil) {
+            if ([recent count] >= 64)
+                [recent removeAllObjects];
+            [recent setObject: result forKey: key];
+        }
+        [recentLock unlock];
+    }
+
     return result;
 }
 
