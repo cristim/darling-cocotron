@@ -1477,7 +1477,7 @@ static NSPoint clampedOrigin(NSPoint origin, NSRect visible, NSRect bounds) {
         [motion stop];
         static double gain = -1, accel = 0;
         if (gain < 0) {
-            gain = scrollTune("DARLING_APPKIT_SCROLL_TOUCHPAD_GAIN", 2.5);
+            gain = scrollTune("DARLING_APPKIT_SCROLL_TOUCHPAD_GAIN", 3.75);
             accel = scrollTune("DARLING_APPKIT_SCROLL_TOUCHPAD_ACCEL", 1.0);
         }
         CGFloat units = hypot([event deltaX], [event deltaY]) * 10;
@@ -1508,7 +1508,7 @@ static NSPoint clampedOrigin(NSPoint origin, NSRect visible, NSRect bounds) {
     motion->velocity = NSZeroPoint;
     static double wheelGain = -1, wheelAccel = 0;
     if (wheelGain < 0) {
-        wheelGain = scrollTune("DARLING_APPKIT_SCROLL_WHEEL_GAIN", 1.0);
+        wheelGain = scrollTune("DARLING_APPKIT_SCROLL_WHEEL_GAIN", 1.5);
         wheelAccel = scrollTune("DARLING_APPKIT_SCROLL_WHEEL_ACCEL", 1.0);
     }
     // Steps that follow each other within 150 ms scroll further and further, up to 1 + 2 * ACCEL times as far.
