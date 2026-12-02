@@ -2251,6 +2251,7 @@ static BOOL _allowsAutomaticWindowTabbing;
     }
 }
 
+double DiagFrameFlushMs;
 - (void) displayIfNeeded {
     if (![self isVisible] || [self isMiniaturized] ||
         ![self viewsNeedDisplay]) {
@@ -2271,7 +2272,12 @@ static BOOL _allowsAutomaticWindowTabbing;
         [self disableFlushWindow];
         [_backgroundView displayIfNeeded];
         [self enableFlushWindow];
-        [self flushWindow];
+        {
+            extern double DiagFrameFlushMs;
+            CFAbsoluteTime f0 = CFAbsoluteTimeGetCurrent();
+            [self flushWindow];
+            DiagFrameFlushMs += (CFAbsoluteTimeGetCurrent() - f0) * 1000.0;
+        }
         [self setViewsNeedDisplay: NO];
     }
 }
