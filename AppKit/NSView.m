@@ -625,12 +625,15 @@ typedef struct __VFlags {
     return self;
 }
 
+static void unlinkKeyViews(NSView *view);
+
 - (void) dealloc {
     [NSLayoutConstraint deactivateConstraints:[self constraints]];
 
     // Do this first?
     [self _unbindAllBindings];
 
+    unlinkKeyViews(self);
     _window = nil;
     [_menu release];
     [_accessibilityTitle release];
@@ -1653,16 +1656,27 @@ static const char NSViewViewControllerKey;
     _tag = tag;
 }
 
-- (void) _setPreviousKeyView: (NSView *) previous {
-    _previousKeyView = previous;
+// The two links are not retained, so a pair is only ever linked in both directions or in neither: a view that is released or
+// relinked must not leave the view at the other end pointing at it, or the next -setNextKeyView: messages freed memory.
+static void unlinkKeyViews(NSView *view) {
+    if (view->_nextKeyView != nil)
+        view->_nextKeyView->_previousKeyView = nil;
+    if (view->_previousKeyView != nil)
+        view->_previousKeyView->_nextKeyView = nil;
+    view->_nextKeyView = nil;
+    view->_previousKeyView = nil;
 }
 
 - (void) setNextKeyView: (NSView *) next {
-    if (next)
-        [next _setPreviousKeyView: self];
-    else
-        [_nextKeyView _setPreviousKeyView: nil];
-
+    if (next == _nextKeyView)
+        return;
+    if (_nextKeyView != nil)
+        _nextKeyView->_previousKeyView = nil;
+    if (next != nil) {
+        if (next->_previousKeyView != nil)
+            next->_previousKeyView->_nextKeyView = nil;
+        next->_previousKeyView = self;
+    }
     _nextKeyView = next;
 }
 
