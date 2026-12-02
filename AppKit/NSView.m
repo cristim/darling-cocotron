@@ -132,6 +132,28 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPresentationOptio
 static BOOL NSViewLayersEnabled = YES;
 static BOOL NSShowAllViews = NO;
 
+// Views that do not override -drawRect: (containers, stack views, the cell view of a table) draw nothing: locking focus for them,
+// with its graphics state, clip and transform, cost about as much as drawing a small view, for each of the hundreds of views of a window.
+static BOOL viewDrawsNothing(NSView *view) {
+    if ([view layer] != nil || NSShowAllViews || [NSGraphicsContext inQuartzDebugMode])
+        return NO;
+    static NSMutableDictionary *cache;
+    static IMP baseDrawRect;
+    if (baseDrawRect == NULL) {
+        baseDrawRect = [NSView instanceMethodForSelector: @selector(drawRect:)];
+        cache = [NSMutableDictionary new];
+    }
+    Class cls = [view class];
+    NSValue *key = [NSValue valueWithPointer: cls];
+    NSNumber *known = [cache objectForKey: key];
+    if (known == nil) {
+        known = [NSNumber numberWithBool: [cls instanceMethodForSelector: @selector(drawRect:)] == baseDrawRect];
+        [cache setObject: known forKey: key];
+    }
+    return [known boolValue];
+}
+
+
 + (void) initialize {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     //NSViewLayersEnabled = [defaults boolForKey: @"NSViewLayersEnabled"];
@@ -2861,108 +2883,111 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 
     @try {
         if (context != nil ? ![self isHiddenOrHasHiddenAncestor] : [self canDraw]) {
-            // This view must be locked/unlocked prior to drawing subviews otherwise
-            // gState changes may affect subviews.
-            [self _lockFocusInContext: context];
+            // A container that draws nothing of its own needs no graphics state: its subviews lock their own.
+            if (!viewDrawsNothing(self)) {
+                // This view must be locked/unlocked prior to drawing subviews otherwise
+                // gState changes may affect subviews.
+                [self _lockFocusInContext: context];
 
-            NSGraphicsContext *current = [NSGraphicsContext currentContext];
-            CGContextRef graphicsPort = [current graphicsPort];
+                NSGraphicsContext *current = [NSGraphicsContext currentContext];
+                CGContextRef graphicsPort = [current graphicsPort];
 
-            CGContextClipToRect(graphicsPort, rect);
+                CGContextClipToRect(graphicsPort, rect);
 
-            const NSRect *rects;
-            NSInteger rectsCount;
-            [self getRectsBeingDrawn: &rects count: &rectsCount];
-            // If there is only one rect, it's the visible rect - it's already
-            // clipped
-            if (rectsCount > 1)
-                CGContextClipToRects(graphicsPort, rects, rectsCount);
+                const NSRect *rects;
+                NSInteger rectsCount;
+                [self getRectsBeingDrawn: &rects count: &rectsCount];
+                // If there is only one rect, it's the visible rect - it's already
+                // clipped
+                if (rectsCount > 1)
+                    CGContextClipToRects(graphicsPort, rects, rectsCount);
 
-            // [_window dirtyRect:[self convertRect:rect toView:nil]];
-            if ([NSGraphicsContext inQuartzDebugMode]) {
-                [[NSColor yellowColor] set];
-                NSRectFill(rect);
-            } else {
-                void (^drawBlock)(void) = ^{
-                    if (_layer != nil && [self wantsUpdateLayer]) {
-                        [self updateLayer];
-                        // A custom backing layer may implement -display (e.g. a Metal
-                        // blit layer). View invalidation must also invalidate that layer.
-                        [_layer setNeedsDisplay];
-                    }
+                // [_window dirtyRect:[self convertRect:rect toView:nil]];
+                if ([NSGraphicsContext inQuartzDebugMode]) {
+                    [[NSColor yellowColor] set];
+                    NSRectFill(rect);
+                } else {
+                    void (^drawBlock)(void) = ^{
+                        if (_layer != nil && [self wantsUpdateLayer]) {
+                            [self updateLayer];
+                            // A custom backing layer may implement -display (e.g. a Metal
+                            // blit layer). View invalidation must also invalidate that layer.
+                            [_layer setNeedsDisplay];
+                        }
+                        if (_layer != nil && ![_layer isHidden]) {
+                            CGColorRef bg = [_layer backgroundColor];
+                            if (bg != NULL && CGColorGetAlpha(bg) > 0) {
+                                CGContextSaveGState(graphicsPort);
+                                CGContextSetFillColorWithColor(graphicsPort, bg);
+                                CGContextFillRect(graphicsPort, rect);
+                                CGContextRestoreGState(graphicsPort);
+                            }
+                        }
+                        if (_layer == nil || ![self wantsUpdateLayer])
+                            [self drawRect: rect];
+                    };
+                    NSAppearance *appearance = [self effectiveAppearance];
+                    if (appearance == nil)
+                        appearance = [NSAppearance currentDrawingAppearance];
+                    if (appearance != nil)
+                        [appearance performAsCurrentDrawingAppearance: drawBlock];
+                    else
+                        drawBlock();
                     if (_layer != nil && ![_layer isHidden]) {
-                        CGColorRef bg = [_layer backgroundColor];
-                        if (bg != NULL && CGColorGetAlpha(bg) > 0) {
+                        for (CALayer *sublayer in [_layer sublayers]) {
+                            if ([sublayer isHidden])
+                                continue;
+                            BOOL ownedBySubview = NO;
+                            for (NSView *child in _subviews) {
+                                if ([child layer] == sublayer) {
+                                    ownedBySubview = YES;
+                                    break;
+                                }
+                            }
+                            if (ownedBySubview)
+                                continue;
+                            CGRect sf = [sublayer frame];
+                            CGRect sb = [sublayer bounds];
+                            CGRect hit = CGRectIntersection(rect, sf);
+                            if (CGRectIsEmpty(hit))
+                                continue;
                             CGContextSaveGState(graphicsPort);
-                            CGContextSetFillColorWithColor(graphicsPort, bg);
-                            CGContextFillRect(graphicsPort, rect);
+                            CGContextSetAlpha(graphicsPort, [sublayer opacity]);
+                            CGContextTranslateCTM(graphicsPort, sf.origin.x - sb.origin.x, sf.origin.y - sb.origin.y);
+                            CGContextClipToRect(graphicsPort, sb);
+                            CGColorRef sbg = [sublayer backgroundColor];
+                            if (sbg != NULL && CGColorGetAlpha(sbg) > 0) {
+                                CGContextSetFillColorWithColor(graphicsPort, sbg);
+                                CGContextFillRect(graphicsPort, sb);
+                            }
+                            CGContextSaveGState(graphicsPort);
+                            [sublayer drawInContext: graphicsPort];
+                            CGContextRestoreGState(graphicsPort);
+                            CGFloat sbw = [sublayer borderWidth];
+                            CGColorRef sbc = [sublayer borderColor];
+                            if (sbw > 0 && sbc != NULL && CGColorGetAlpha(sbc) > 0) {
+                                CGContextSetStrokeColorWithColor(graphicsPort, sbc);
+                                CGContextStrokeRectWithWidth(graphicsPort, CGRectInset(sb, sbw * 0.5, sbw * 0.5), sbw);
+                            }
+                            CGContextRestoreGState(graphicsPort);
+                        }
+                        CGFloat bw = [_layer borderWidth];
+                        CGColorRef bc = [_layer borderColor];
+                        if (bw > 0 && bc != NULL && CGColorGetAlpha(bc) > 0) {
+                            CGContextSaveGState(graphicsPort);
+                            CGContextSetStrokeColorWithColor(graphicsPort, bc);
+                            CGContextStrokeRectWithWidth(graphicsPort, CGRectInset([self bounds], bw * 0.5, bw * 0.5), bw);
                             CGContextRestoreGState(graphicsPort);
                         }
                     }
-                    if (_layer == nil || ![self wantsUpdateLayer])
-                        [self drawRect: rect];
-                };
-                NSAppearance *appearance = [self effectiveAppearance];
-                if (appearance == nil)
-                    appearance = [NSAppearance currentDrawingAppearance];
-                if (appearance != nil)
-                    [appearance performAsCurrentDrawingAppearance: drawBlock];
-                else
-                    drawBlock();
-                if (_layer != nil && ![_layer isHidden]) {
-                    for (CALayer *sublayer in [_layer sublayers]) {
-                        if ([sublayer isHidden])
-                            continue;
-                        BOOL ownedBySubview = NO;
-                        for (NSView *child in _subviews) {
-                            if ([child layer] == sublayer) {
-                                ownedBySubview = YES;
-                                break;
-                            }
-                        }
-                        if (ownedBySubview)
-                            continue;
-                        CGRect sf = [sublayer frame];
-                        CGRect sb = [sublayer bounds];
-                        CGRect hit = CGRectIntersection(rect, sf);
-                        if (CGRectIsEmpty(hit))
-                            continue;
-                        CGContextSaveGState(graphicsPort);
-                        CGContextSetAlpha(graphicsPort, [sublayer opacity]);
-                        CGContextTranslateCTM(graphicsPort, sf.origin.x - sb.origin.x, sf.origin.y - sb.origin.y);
-                        CGContextClipToRect(graphicsPort, sb);
-                        CGColorRef sbg = [sublayer backgroundColor];
-                        if (sbg != NULL && CGColorGetAlpha(sbg) > 0) {
-                            CGContextSetFillColorWithColor(graphicsPort, sbg);
-                            CGContextFillRect(graphicsPort, sb);
-                        }
-                        CGContextSaveGState(graphicsPort);
-                        [sublayer drawInContext: graphicsPort];
-                        CGContextRestoreGState(graphicsPort);
-                        CGFloat sbw = [sublayer borderWidth];
-                        CGColorRef sbc = [sublayer borderColor];
-                        if (sbw > 0 && sbc != NULL && CGColorGetAlpha(sbc) > 0) {
-                            CGContextSetStrokeColorWithColor(graphicsPort, sbc);
-                            CGContextStrokeRectWithWidth(graphicsPort, CGRectInset(sb, sbw * 0.5, sbw * 0.5), sbw);
-                        }
-                        CGContextRestoreGState(graphicsPort);
-                    }
-                    CGFloat bw = [_layer borderWidth];
-                    CGColorRef bc = [_layer borderColor];
-                    if (bw > 0 && bc != NULL && CGColorGetAlpha(bc) > 0) {
-                        CGContextSaveGState(graphicsPort);
-                        CGContextSetStrokeColorWithColor(graphicsPort, bc);
-                        CGContextStrokeRectWithWidth(graphicsPort, CGRectInset([self bounds], bw * 0.5, bw * 0.5), bw);
-                        CGContextRestoreGState(graphicsPort);
+                    if (NSShowAllViews) {
+                        [[self _borderColorForNSShowAllViews] set];
+                        NSFrameRect(rect);
                     }
                 }
-                if (NSShowAllViews) {
-                    [[self _borderColorForNSShowAllViews] set];
-                    NSFrameRect(rect);
-                }
-            }
 
-            [self unlockFocus];
+                [self unlockFocus];
+            }
 
             NSEnumerator *viewEnumerator = [self _subviewsInDisplayOrderEnumerator];
 
