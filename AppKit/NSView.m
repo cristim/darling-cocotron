@@ -2910,6 +2910,11 @@ double DiagFrameWillDrawMs, DiagFrameDrawMs;
 // and later passes copy that bitmap. A cell that changes at every step (a fast scroll that shows new rows each time) never gets that far,
 // so it is drawn as before.
 - (BOOL) _drawFromCellBitmapCacheInRect: (NSRect) rect {
+    static int diagDisabled = -1;
+    if (diagDisabled < 0)
+        diagDisabled = access("/Volumes/SystemRoot/home/cristi/tmp-opencode/notes-v6/no-cell-cache", F_OK) == 0 ? 1 : 0;
+    if (diagDisabled)
+        return NO;
     static Class tableViewClass;
     if (tableViewClass == Nil)
         tableViewClass = NSClassFromString(@"NSTableView");
