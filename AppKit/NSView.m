@@ -60,6 +60,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <math.h>
 #import "DarlingLayout.h"
 #import "NSCoder+AppKit.h"
+#import "NSClipViewGPUHost.h"
 
 static char installedViewConstraintsKey;
 static char archivedViewConstraintsKey;
@@ -2490,6 +2491,8 @@ static void clearNeedsDisplay(NSView *self) {
 }
 
 - (void) setNeedsDisplay: (BOOL) flag {
+    if (flag && NSClipViewGPUHostCount() != 0 && [self _gpuSwallowInvalidation: NSZeroRect whole: YES])
+        return;
     _needsDisplay = flag;
 
     // We removed them for YES to indicate entire view, and NO for obvious
@@ -2502,6 +2505,8 @@ static void clearNeedsDisplay(NSView *self) {
 }
 
 - (void) setNeedsDisplayInRect: (NSRect) rect {
+    if (NSClipViewGPUHostCount() != 0 && [self _gpuSwallowInvalidation: rect whole: NO])
+        return;
     // We only add rects if its not the entire view
     if (!_needsDisplay || _invalidRects != NULL) {
         NSRect visibleRect = [self visibleRect];
@@ -2578,6 +2583,13 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 
 - (void) _lockFocusInContext: (NSGraphicsContext *) context {
     NSGraphicsContext *windowContext = [_window graphicsContext];
+
+    // Drawing straight into the window is not seen under a host's sub window; the host draws the view's visible part again.
+    if (context == nil && NSClipViewGPUHostCount() != 0 && viewBeingPrinted == nil &&
+        [self _gpuSwallowInvalidation: [self visibleRect] whole: NO]) {
+    } else if (context == nil || context == windowContext) {
+        [_window _noteCPUDraw];
+    }
 
     if (context == nil) {
         if (viewBeingPrinted != nil) {
@@ -2995,6 +3007,19 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     [self displayRectIgnoringOpacity: rect inContext: nil];
 }
 
+// The host draws this view at its next frame; the clip view is what the window's display pass reaches.
+- (void) _gpuMarkNeedsPresent {
+    _needsDisplay = YES;
+    [[self window] setViewsNeedDisplay: YES];
+}
+
+// A host draws the whole document: what was waiting to be drawn on the CPU is no longer needed.
+- (void) _gpuClearPendingDisplay {
+    clearNeedsDisplay(self);
+    for (NSView *child in _subviews)
+        [child _gpuClearPendingDisplay];
+}
+
 // The picture of a rect of this view and its subviews, one pixel per 1/scale point, top row first. The rect must lie on whole pixels.
 - (NSBitmapImageRep *) _bitmapOfRect: (NSRect) rect scale: (CGFloat) scale {
     NSInteger pixelsWide = MAX(1, (NSInteger) ceil(rect.size.width * scale));
@@ -3020,6 +3045,10 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 - (void) displayRectIgnoringOpacity: (NSRect) rect
                           inContext: (NSGraphicsContext *) context
 {
+    // A view under a host is drawn by the host: asked to display it, the host does so with the next frame.
+    if (context == nil && NSClipViewGPUHostCount() != 0 && [self _gpuSwallowInvalidation: rect whole: NO])
+        return;
+
     NSRect visibleRect = context != nil ? [self bounds] : [self visibleRect];
 
     rect = NSIntersectionRect(rect, visibleRect);

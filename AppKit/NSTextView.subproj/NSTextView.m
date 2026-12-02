@@ -17,6 +17,7 @@
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE. */
+#import "NSClipViewGPUHost.h"
 #import "NSTextViewSharedData.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSAttributedString.h>
@@ -1160,6 +1161,10 @@ static NSTextView *s_targetTextView = nil;
 
 - (void) _displayInsertionPointWithState: (BOOL) ison {
     _insertionPointOn = ison;
+
+    // Under a GPU scroll host the caret is drawn with the text: -drawRect: draws it again in the rect that blinks.
+    if (NSClipViewGPUHostCount() != 0 && [self _gpuSwallowInvalidation: NSInsetRect(_insertionPointRect, -2, -2) whole: NO])
+        return;
 
     [self lockFocus];
     [self drawInsertionPointInRect: _insertionPointRect

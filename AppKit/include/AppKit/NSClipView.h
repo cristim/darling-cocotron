@@ -32,6 +32,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     BOOL _copiesOnScroll;
     BOOL _automaticallyAdjustsContentInsets;
     NSEdgeInsets _contentInsets;
+    id _gpuHost;
+    NSUInteger _gpuDeniedSteps;
 }
 
 @property BOOL automaticallyAdjustsContentInsets;

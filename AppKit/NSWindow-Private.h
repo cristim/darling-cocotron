@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (BOOL) titleChangedRecently;
 - (CGContextRef) cgContext;
 - (BOOL) _isActive;
+- (void) _noteCPUDraw;
 - (void) _scheduleKeyViewLoopRecalculation;
 - (void) _flushKeyViewLoop;
 - (void) _setVisible: (BOOL) visible;
