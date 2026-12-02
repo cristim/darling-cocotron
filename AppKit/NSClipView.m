@@ -360,11 +360,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (window == nil || ![window isVisible]) { diagNoWindow++; return NO; }
     if (NSIsEmptyRect(kept)) { diagNoOverlap++; return NO; }
 
-    // Whole device pixels only.
+    // Whole device pixels only (the scroll point is snapped to them in -scrollToPoint:, as AppKit does).
     NSSize shift = [self convertSize: NSMakeSize(point.x - oldBounds.origin.x, point.y - oldBounds.origin.y) toView: nil];
     CGFloat scale = [window backingScaleFactor];
-    if (scale != 1.0) { diagScale++; return NO; }
-    if (shift.width != floor(shift.width) || shift.height != floor(shift.height)) { diagFraction++; return NO; }
+    CGFloat deviceX = shift.width * scale, deviceY = shift.height * scale;
+    if (fabs(deviceX - round(deviceX)) > 0.001 || fabs(deviceY - round(deviceY)) > 0.001) { diagFraction++; return NO; }
     diagMoved++;
 
     // What the previous step uncovered is not on the window yet when it is still to be drawn, and its place is in the old picture's
@@ -391,6 +391,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) scrollToPoint: (NSPoint) point {
     point = [self constrainScrollPoint: point];
+    if (_copiesOnScroll && [self window] != nil) {
+        CGFloat scale = [[self window] backingScaleFactor];
+        if (scale > 0) {
+            point.x = round(point.x * scale) / scale;
+            point.y = round(point.y * scale) / scale;
+        }
+    }
     // Not need for more work and a full redislay if we don't really scroll
     if (!NSEqualPoints(point, _bounds.origin)) {
         NSRect strips[4];
