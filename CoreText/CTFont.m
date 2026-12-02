@@ -874,13 +874,43 @@ double CTFontGetAdvancesForGlyphs(CTFontRef font, CTFontOrientation orientation,
     FT_Int32 flags = vertical ? FT_LOAD_DEFAULT | FT_LOAD_VERTICAL_LAYOUT : FT_LOAD_DEFAULT;
     FT_Face face = faceForFont(font);
     double sum = 0;
-    @synchronized((id) graphicsFont(font)) {
-        FT_Set_Pixel_Sizes(face, fontSize(font), fontSize(font));
+    id fontObject = (id) graphicsFont(font);
+    @synchronized(fontObject) {
+        // Loading a glyph through FreeType, hinting included, costs far more than the lookup: text drawing and layout ask for the
+        // same few hundred advances again at every frame, so they are kept per font, size and orientation.
+        static const void *cacheKey = &cacheKey;
+        NSMutableDictionary *caches = objc_getAssociatedObject(fontObject, cacheKey);
+        if (caches == nil) {
+            caches = [NSMutableDictionary dictionary];
+            objc_setAssociatedObject(fontObject, cacheKey, caches, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        NSNumber *sizeKey = [NSNumber numberWithUnsignedLongLong:
+                (((unsigned long long) (fontSize(font) * 64.0)) << 1) | (vertical ? 1ULL : 0ULL)];
+        NSMutableData *cache = [caches objectForKey: sizeKey];
+        if (cache == nil) {
+            cache = [NSMutableData dataWithLength: 65536 * sizeof(float) * 2];
+            memset([cache mutableBytes], 0xFF, [cache length]); // all NaN: not loaded yet
+            [caches setObject: cache forKey: sizeKey];
+        }
+        float *entries = [cache mutableBytes];
+        BOOL sized = NO;
 
         for (CFIndex i = 0; i < count; i++) {
-            FT_Load_Glyph(face, glyphs[i], flags);
-            CGSize advance = vertical ? CGSizeMake(face->glyph->advance.y / 64.0, 0)
-                                      : CGSizeMake(face->glyph->advance.x / 64.0, face->glyph->advance.y / 64.0);
+            CGSize advance;
+            float *entry = entries + 2 * (size_t) glyphs[i];
+            if (!isnan(entry[0])) {
+                advance = CGSizeMake(entry[0], entry[1]);
+            } else {
+                if (!sized) {
+                    FT_Set_Pixel_Sizes(face, fontSize(font), fontSize(font));
+                    sized = YES;
+                }
+                FT_Load_Glyph(face, glyphs[i], flags);
+                advance = vertical ? CGSizeMake(face->glyph->advance.y / 64.0, 0)
+                                   : CGSizeMake(face->glyph->advance.x / 64.0, face->glyph->advance.y / 64.0);
+                entry[0] = (float) advance.width;
+                entry[1] = (float) advance.height;
+            }
             if (advances != NULL)
                 advances[i] = advance;
             sum += advance.width;
