@@ -447,6 +447,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             // the next display pass: the strips are drawn now (the views of the rows that come into view first are put in place, as
             // -viewWillDraw is for), so that no half-finished frame is ever shown.
             [self viewWillDraw];
+            // Rows are drawn without a background of their own, over whatever the view showed before. A full redraw paints the
+            // background first; the strips would otherwise show the old pixels under the new rows (rows seen twice on top of each
+            // other), so they are cleared to the background of the document view, or of this view, first.
+            NSColor *background = nil;
+            NSView *document = [self documentView];
+            if ([document respondsToSelector: @selector(backgroundColor)])
+                background = [(id) document backgroundColor];
+            if (background == nil && _drawsBackground)
+                background = _backgroundColor;
+            if (background != nil && [background alphaComponent] > 0.0 && [self lockFocusIfCanDraw]) {
+                [background setFill];
+                for (NSUInteger i = 0; i < stripCount; i++)
+                    NSRectFill(strips[i]);
+                [self unlockFocus];
+            }
             for (NSUInteger i = 0; i < stripCount; i++)
                 [self displayRect: strips[i]];
         } else
