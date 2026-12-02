@@ -348,14 +348,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSRect kept = NSIntersectionRect(oldBounds, newBounds);
 
     *count = 0;
-    if (!_copiesOnScroll || window == nil || ![window isVisible] || NSIsEmptyRect(kept))
-        return NO;
+    static unsigned diagCalls, diagNoFlag, diagNoWindow, diagNoOverlap, diagScale, diagFraction, diagMoved;
+    diagCalls++;
+    if (diagCalls % 20 == 0)
+        NSLog(@"DIAG-COS calls %u moved %u noFlag %u noWindow %u noOverlap %u scale %u fraction %u", diagCalls, diagMoved, diagNoFlag,
+              diagNoWindow, diagNoOverlap, diagScale, diagFraction);
+    if (!_copiesOnScroll) { diagNoFlag++; return NO; }
+    if (window == nil || ![window isVisible]) { diagNoWindow++; return NO; }
+    if (NSIsEmptyRect(kept)) { diagNoOverlap++; return NO; }
 
     // Whole device pixels only.
     NSSize shift = [self convertSize: NSMakeSize(point.x - oldBounds.origin.x, point.y - oldBounds.origin.y) toView: nil];
     CGFloat scale = [window backingScaleFactor];
-    if (scale != 1.0 || shift.width != floor(shift.width) || shift.height != floor(shift.height))
-        return NO;
+    if (scale != 1.0) { diagScale++; return NO; }
+    if (shift.width != floor(shift.width) || shift.height != floor(shift.height)) { diagFraction++; return NO; }
+    diagMoved++;
 
     // What the previous step uncovered has to be on the window before its pixels are moved.
     if ([self needsDisplay])
