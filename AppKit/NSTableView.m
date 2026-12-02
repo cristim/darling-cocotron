@@ -1611,6 +1611,11 @@ static char prefetchLastFirstRowKey;
 }
 
 - (void) _schedulePrefetchOfCellViews {
+    static int diagOff = -1;
+    if (diagOff < 0)
+        diagOff = access("/Volumes/SystemRoot/home/cristi/tmp-opencode/notes-v6/no-prefetch", F_OK) == 0 ? 1 : 0;
+    if (diagOff)
+        return;
     [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(_prefetchNextCellView) object: nil];
     [self performSelector: @selector(_prefetchNextCellView)
                withObject: nil
