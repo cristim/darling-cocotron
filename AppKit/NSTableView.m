@@ -1566,6 +1566,58 @@ static void passBackgroundStyle(NSBackgroundStyle style, NSView *view) {
     }
 }
 
+// The cell views of the rows next to the visible ones are made while the run loop has nothing else to do, so a scroll that reaches them
+// finds them made and laid out: the delegate's view, its data and its constraints cost 6 to 8 ms a row, and a frame has 16. One view per
+// run-loop turn, so that an event that arrives is not kept waiting for more than one. The rows kept are those that -_recycleCellViews-
+// FarFromVisibleRows keeps (four on each side), the ones ahead of the scroll first.
+static NSString *cellViewKey(NSInteger column, NSInteger row);
+static char prefetchDirectionKey;
+static char prefetchLastFirstRowKey;
+
+- (void) _prefetchNextCellView {
+    if (![self _delegateProvidesCellViews] || [self window] == nil)
+        return;
+    NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible))
+        return;
+
+    NSRange shown = [self rowsInRect: visible];
+    NSRange columns = [self columnsInRect: visible];
+    NSInteger rowCount = [self numberOfRows];
+    NSInteger direction = [objc_getAssociatedObject(self, &prefetchDirectionKey) integerValue];
+    if (direction == 0)
+        direction = 1;
+    NSMutableDictionary *cache = cellViewCache(self);
+
+    for (NSInteger distance = 0; distance < 4; distance++) {
+        for (int pass = 0; pass < 2; pass++) {
+            BOOL ahead = (pass == 0) == (direction > 0);
+            NSInteger row = ahead ? (NSInteger) NSMaxRange(shown) + distance : (NSInteger) shown.location - 1 - distance;
+            if (row < 0 || row >= rowCount)
+                continue;
+            for (NSInteger column = (NSInteger) columns.location; column < (NSInteger) NSMaxRange(columns); column++) {
+                if ([cache objectForKey: cellViewKey(column, row)] != nil)
+                    continue;
+                NSView *cellView = [self _cellViewAtColumn: column row: row];
+                if (cellView != nil) {
+                    [cellView setFrame: [self frameOfCellAtColumn: column row: row]];
+                    [cellView layoutSubtreeIfNeeded];
+                }
+                [self _schedulePrefetchOfCellViews];
+                return;
+            }
+        }
+    }
+}
+
+- (void) _schedulePrefetchOfCellViews {
+    [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(_prefetchNextCellView) object: nil];
+    [self performSelector: @selector(_prefetchNextCellView)
+               withObject: nil
+               afterDelay: 0
+                  inModes: @[ NSDefaultRunLoopMode, NSEventTrackingRunLoopMode ]];
+}
+
 - (void) _discardCellViews {
     NSMutableDictionary *cache = objc_getAssociatedObject(self, &cellViewCacheKey);
     for (NSView *view in [cache allValues])
@@ -1624,6 +1676,13 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
                 for (NSInteger column = (NSInteger) columns.location; column < (NSInteger) NSMaxRange(columns); column++)
                     [self _drawCellViewAtColumn: column row: row];
             }
+            // Which way the list is going decides which side is made first.
+            NSNumber *last = objc_getAssociatedObject(self, &prefetchLastFirstRowKey);
+            if (last != nil && [last integerValue] != (NSInteger) rows.location)
+                objc_setAssociatedObject(self, &prefetchDirectionKey,
+                                         @((NSInteger) rows.location > [last integerValue] ? 1 : -1), OBJC_ASSOCIATION_RETAIN);
+            objc_setAssociatedObject(self, &prefetchLastFirstRowKey, @((NSInteger) rows.location), OBJC_ASSOCIATION_RETAIN);
+            [self _schedulePrefetchOfCellViews];
         }
     }
     [super viewWillDraw];
