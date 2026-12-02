@@ -989,6 +989,7 @@ static inline void buildTransformsIfNeeded(NSView *self) {
 }
 
 - (NSView *) nextKeyView {
+    [_window _flushKeyViewLoop];
     return _nextKeyView;
 }
 
@@ -1007,6 +1008,7 @@ static inline void buildTransformsIfNeeded(NSView *self) {
 }
 
 - (NSView *) previousKeyView {
+    [_window _flushKeyViewLoop];
     return _previousKeyView;
 }
 
@@ -1409,7 +1411,7 @@ static const char NSViewViewControllerKey;
                                                       // tracking areas
 
         if (windowRecalulatesKeyViewLoop)
-            [_window recalculateKeyViewLoop];
+            [_window _scheduleKeyViewLoopRecalculation];
 
         [self viewDidMoveToWindow];
 

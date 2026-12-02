@@ -291,6 +291,7 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExitVersionBrowserNotification
     BOOL _allowsToolTipsWhenApplicationIsInactive;
     BOOL _defaultButtonCellKeyEquivalentDisabled;
     BOOL _autorecalculatesKeyViewLoop;
+    BOOL _keyViewLoopPending;
     BOOL _hasBeenOnScreen;
 
     BOOL _isInLiveResize;
