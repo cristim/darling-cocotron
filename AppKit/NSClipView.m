@@ -429,20 +429,22 @@ static const NSUInteger NSClipViewGPURetrySteps = 30;
 
 - (void) displayRectIgnoringOpacity: (NSRect) rect inContext: (NSGraphicsContext *) context {
     if (_gpuHost != nil && context == nil) {
-        NSClipViewGPUResult result = [_gpuHost present];
+        // The frame can run app code that releases the host through this clip view: keep it until the frame is over.
+        NSClipViewGPUHost *host = [[_gpuHost retain] autorelease];
+        NSClipViewGPUResult result = [host present];
         if (result == NSClipViewGPUSkipped)
             return;
         if (result == NSClipViewGPUPresented) {
             [self setNeedsDisplay: NO];
             // What changed while the frame was drawn would be forgotten with the flag: ask again.
-            if ([_gpuHost needsFrame])
+            if ([host needsFrame])
                 [self performSelector: @selector(_gpuMarkNeedsPresent)
                            withObject: nil
                            afterDelay: 0
                               inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode]];
             return;
         }
-        BOOL structural = [_gpuHost refusedStructurally];
+        BOOL structural = [host refusedStructurally];
         [self _gpuTearDownAndRepaint];
         if (structural)
             _gpuDeniedKey = [self _gpuDenialKey];

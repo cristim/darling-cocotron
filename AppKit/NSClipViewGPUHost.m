@@ -63,7 +63,7 @@ NSUInteger NSClipViewGPUHostCount(void) {
     uint64_t _tick;
     double _renderedPixels; // since the last frame was logged
     BOOL _flipped;
-    BOOL _tornDown, _presenting, _glFailed, _refusedStructurally;
+    BOOL _tornDown, _glReleased, _presenting, _glFailed, _refusedStructurally;
     NSUInteger _generation; // of the view hierarchy when it was last checked
     CFAbsoluteTime _lastPresent;
 }
@@ -289,6 +289,9 @@ static BOOL resolveBackground(NSClipView *clip, CGFloat *rgb) {
         _clip = nil;
         _window = nil;
     }
+    // A frame being drawn runs app code, which may drop the clip view from its window: the frame ends first, then GL goes.
+    if (_presenting)
+        return;
     if ([NSThread isMainThread])
         [self releaseGL];
     else
@@ -296,6 +299,9 @@ static BOOL resolveBackground(NSClipView *clip, CGFloat *rgb) {
 }
 
 - (void) releaseGL {
+    if (_glReleased)
+        return;
+    _glReleased = YES;
     CGLContextObj previous = CGLGetCurrentContext();
     if (_tiles != nil && _context != NULL && _drawable != NULL &&
         CGLContextMakeCurrentAndAttachToWindow(_context, _drawable) == kCGLNoError) {
@@ -520,10 +526,27 @@ static BOOL frameLogEnabled(void) {
     // GL, the sub window and the bands belong to the main thread, and a drawRect: that displays must not draw a frame inside a frame.
     if (![NSThread isMainThread] || _presenting)
         return NSClipViewGPUSkipped;
+    // App code runs while a frame is drawn (the bands are the document's own drawing) and may release the host through the clip view.
+    [self retain];
     _presenting = YES;
     NSClipViewGPUResult result = [self presentFrame];
     _presenting = NO;
+    if (_tornDown) {
+        [self releaseGL];
+        result = NSClipViewGPUStopped;
+    }
+    [self release];
     return result;
+}
+
+// Whether app code dropped the clip view from its window, and the host with it, while a frame was drawn.
+- (BOOL) endedDuringFrame: (CGLContextObj) previous {
+    if (!_tornDown)
+        return NO;
+    NSLog(@"gpu-scroll: stopped: the clip view was released while a frame was drawn");
+    if (CGLGetCurrentContext() == _context)
+        CGLSetCurrentContext(previous);
+    return YES;
 }
 
 - (NSClipViewGPUResult) presentFrame {
@@ -558,6 +581,8 @@ static BOOL frameLogEnabled(void) {
         reason = @"the document changed its flip";
         structural = YES;
     }
+    if ([self endedDuringFrame: previous])
+        return NSClipViewGPUStopped;
     if (reason != nil) {
         _refusedStructurally = structural;
         return [self giveUp: reason restoring: previous];
@@ -630,6 +655,8 @@ static BOOL frameLogEnabled(void) {
         CFAbsoluteTime bandStart = CFAbsoluteTimeGetCurrent();
         [self updateTile: tile visibleRows: floor(exactLo) to: ceil(exactHi)];
         bandTime += CFAbsoluteTimeGetCurrent() - bandStart;
+        if ([self endedDuringFrame: previous])
+            return NSClipViewGPUStopped;
         if (_glFailed)
             return [self giveUp: @"a band could not be uploaded" restoring: previous];
         // Where the rows are on screen, in device pixels.
