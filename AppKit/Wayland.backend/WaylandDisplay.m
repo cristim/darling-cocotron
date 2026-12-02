@@ -216,6 +216,10 @@ static void pingResponderWake(void *info) {
     [(WaylandDisplay *) info processPendingEvents];
 }
 
+@interface NSEvent (DarlingScrollPhase)
+- (void) _setScrollPrecise: (BOOL) precise phase: (NSEventPhase) phase;
+@end
+
 @implementation WaylandDisplay
 
 - (instancetype) init {
@@ -1043,6 +1047,23 @@ static void pingResponderWake(void *info) {
         break;
 
     }
+    case WP_POINTER_EV_AXIS_SOURCE:
+        _axisSource = args[0].u;
+        break;
+
+    case WP_POINTER_EV_AXIS_STOP:
+        // The fingers left the touchpad: the scroll view starts its momentum from the last events.
+        if (_pointerWindow != nil && !_pendingScrollActive) {
+            _pendingScrollWindow = _pointerWindow;
+            _pendingScrollSurfacePoint = _pointerSurfacePoint;
+            _pendingScrollModifiers = [self currentModifierFlags];
+            _pendingScrollActive = YES;
+        }
+        _pendingScrollStop = YES;
+        if (WL.wl_proxy_get_version(_pointer) < 5)
+            [self postPendingScroll];
+        break;
+
     case WP_POINTER_EV_AXIS:
         [self pointerAxis: args[1].u value: wl_fixed_to_double(args[2].f)];
         break;
@@ -1192,6 +1213,12 @@ static void pingResponderWake(void *info) {
     // One wheel notch is 10 units, scrolling down is positive; the X11 backend
     // reports a notch up as deltaY 1.
     CGFloat delta = -value / 10.0;
+    // DARLING_APPKIT_INVERT_SCROLL=1 turns the direction round, for a compositor whose setting is not the one wanted.
+    static int invert = -1;
+    if (invert < 0)
+        invert = getenv("DARLING_APPKIT_INVERT_SCROLL") != NULL ? 1 : 0;
+    if (invert)
+        delta = -delta;
     if (axis != WP_POINTER_AXIS_HORIZONTAL_SCROLL &&
         axis != WP_POINTER_AXIS_VERTICAL_SCROLL)
         return;
@@ -1201,6 +1228,8 @@ static void pingResponderWake(void *info) {
         _pendingScrollModifiers = [self currentModifierFlags];
         _pendingScrollActive = YES;
     }
+    // A touchpad (finger) or a continuous source reports pixels, a wheel reports steps of 10 units.
+    _pendingScrollPrecise = (_axisSource == WP_POINTER_AXIS_SOURCE_FINGER || _axisSource == WP_POINTER_AXIS_SOURCE_CONTINUOUS);
     if (axis == WP_POINTER_AXIS_HORIZONTAL_SCROLL)
         _pendingScrollX += delta;
     else if (axis == WP_POINTER_AXIS_VERTICAL_SCROLL)
@@ -1218,24 +1247,33 @@ static void pingResponderWake(void *info) {
     WaylandWindow *window = _pendingScrollWindow;
     CGPoint surfacePoint = _pendingScrollSurfacePoint;
     NSUInteger modifiers = _pendingScrollModifiers;
+    BOOL precise = _pendingScrollPrecise;
+    BOOL stop = _pendingScrollStop;
     _pendingScrollX = _pendingScrollY = 0;
     _pendingScrollWindow = nil;
     _pendingScrollActive = NO;
-    if (deltaX == 0 && deltaY == 0)
+    _pendingScrollStop = NO;
+    if (window == nil || (deltaX == 0 && deltaY == 0 && !stop))
         return;
 
-    if (window == nil)
-        return;
-
-    NSEvent *event = [NSEvent
-            mouseEventWithType: NSScrollWheel
-                      location: [window transformPoint: surfacePoint]
-                 modifierFlags: modifiers
-                        window: [window delegate]
-                    clickCount: 1
-                        deltaX: deltaX
-                        deltaY: deltaY];
-    [self postEvent: event atStart: NO];
+    for (int pass = 0; pass < 2; pass++) {
+        // The deltas first, then, if the gesture ended, an event without deltas that says so.
+        if (pass == 0 && deltaX == 0 && deltaY == 0)
+            continue;
+        if (pass == 1 && !(stop && precise))
+            continue;
+        NSEvent *event = [NSEvent
+                mouseEventWithType: NSScrollWheel
+                          location: [window transformPoint: surfacePoint]
+                     modifierFlags: modifiers
+                            window: [window delegate]
+                        clickCount: 1
+                            deltaX: pass == 0 ? deltaX : 0
+                            deltaY: pass == 0 ? deltaY : 0];
+        if (precise)
+            [event _setScrollPrecise: YES phase: pass == 0 ? NSEventPhaseChanged : NSEventPhaseEnded];
+        [self postEvent: event atStart: NO];
+    }
 }
 
 #pragma mark - Pinch gestures

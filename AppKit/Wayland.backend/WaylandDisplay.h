@@ -146,6 +146,9 @@ struct wl_proxy *WaylandCreateObject(struct wl_proxy *proxy, uint32_t opcode,
     CGPoint _pendingScrollSurfacePoint;
     NSUInteger _pendingScrollModifiers;
     BOOL _pendingScrollActive;
+    uint32_t _axisSource;
+    BOOL _pendingScrollPrecise;
+    BOOL _pendingScrollStop;
     uint32_t _wlLastClickTime; // Compositor milliseconds, wraps modulo 2^32.
     uint32_t _wlLastClickButton;
     WaylandWindow *_wlLastClickWindow; // Nonretained; cleared on unmap/device loss.

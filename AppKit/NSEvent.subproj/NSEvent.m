@@ -18,6 +18,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <objc/runtime.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSDisplay.h>
 #import <AppKit/NSEvent.h>
@@ -278,8 +279,18 @@ static BOOL _mouseCoalescingEnabled = YES;
     return [self deltaY];
 }
 
+static char scrollPreciseKey;
+static char scrollPhaseKey;
+
+// The backend that made a scroll event says whether its deltas are in pixels (a touchpad or a smooth wheel) and in which phase of a
+// gesture it is; the event classes have no place for either.
+- (void) _setScrollPrecise: (BOOL) precise phase: (NSEventPhase) phase {
+    objc_setAssociatedObject(self, &scrollPreciseKey, precise ? @YES : nil, OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(self, &scrollPhaseKey, phase != NSEventPhaseNone ? @(phase) : nil, OBJC_ASSOCIATION_RETAIN);
+}
+
 - (BOOL) hasPreciseScrollingDeltas {
-    return NO;
+    return objc_getAssociatedObject(self, &scrollPreciseKey) != nil;
 }
 
 + (BOOL) isSwipeTrackingFromScrollEventsEnabled {
@@ -287,7 +298,8 @@ static BOOL _mouseCoalescingEnabled = YES;
 }
 
 - (NSEventPhase) phase {
-    return NSEventPhaseNone;
+    NSNumber *phase = objc_getAssociatedObject(self, &scrollPhaseKey);
+    return phase != nil ? (NSEventPhase) [phase unsignedIntegerValue] : NSEventPhaseNone;
 }
 
 - (NSEventPhase) momentumPhase {
