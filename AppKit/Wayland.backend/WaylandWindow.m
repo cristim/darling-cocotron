@@ -995,6 +995,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     if (buffer == NULL)
         return;
 
+    NSLog(@"DIAG-PRESENT");
     // Both start with the top row.
     for (size_t row = 0; row < height; row++)
         memcpy((uint8_t *) buffer->data + row * width * 4,
