@@ -76,13 +76,18 @@ static BOOL logOnce(NSString *reason) {
     CFAbsoluteTime _lastPresent;
 }
 
-+ (BOOL) enabled {
-    static int enabled = -1;
-    if (enabled < 0) {
+// 1 turns the host on; 2 also lets it use a software rasterizer, which only a test rig without a GPU needs.
+static char modeValue(void) {
+    static char mode = 0;
+    if (mode == 0) {
         const char *value = getenv("DARLING_APPKIT_GPU_SCROLL");
-        enabled = value != NULL && value[0] == '1';
+        mode = value != NULL && (value[0] == '1' || value[0] == '2') ? value[0] : 'n';
     }
-    return enabled == 1 && !glUnusable;
+    return mode;
+}
+
++ (BOOL) enabled {
+    return modeValue() != 'n' && !glUnusable;
 }
 
 + (BOOL) windowHasHost: (NSWindow *) window {
@@ -176,6 +181,10 @@ static BOOL nearlyInteger(CGFloat value) {
     if (current) {
         const char *renderer = (const char *) glGetString(GL_RENDERER);
         software = renderer == NULL || strstr(renderer, "llvmpipe") != NULL || strstr(renderer, "softpipe") != NULL;
+        if (software && modeValue() == '2') {
+            NSLog(@"gpu-scroll: software renderer %s accepted", renderer != NULL ? renderer : "?");
+            software = NO;
+        }
         CGLSetCurrentContext(previous);
     }
     if (!current)
