@@ -1911,7 +1911,17 @@ static NSImage *tintedImage(NSImage *source, NSColor *color, NSSize size) {
     if (color == nil || ![self isTemplate])
         return self;
 
-    NSArray *key = @[@"tint", color, [NSValue valueWithSize: size]];
+    // NSColor has no value equality, and a tint is usually a colour made anew at each draw (the control's tint, the colour of
+    // selected content): keyed by the object every draw missed the cache and painted the tinted image again. Keyed by the colour's
+    // components it is found.
+    CGFloat red = 0, green = 0, blue = 0, alpha = 0;
+    NSColor *rgb = [color colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+    id colorKey = color;
+    if (rgb != nil) {
+        [rgb getRed: &red green: &green blue: &blue alpha: &alpha];
+        colorKey = [NSString stringWithFormat: @"%.4f,%.4f,%.4f,%.4f", red, green, blue, alpha];
+    }
+    NSArray *key = @[@"tint", colorKey, [NSValue valueWithSize: size]];
     NSImage *tinted = [[self _drawingHandlerCache] representationForKey: key];
     if (tinted == nil) {
         tinted = tintedImage(self, color, size);
