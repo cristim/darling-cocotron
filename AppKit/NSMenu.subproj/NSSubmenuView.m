@@ -57,7 +57,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         }
         size = [[self graphicsStyle] menuItemTextSize: [item title]];
         ITEM_MAX(size);
-        if ([[item keyEquivalent] length] == 0) {
+        if ([[item keyEquivalent] length] != 0) {
             size = [[self graphicsStyle]
                     menuItemTextSize: [item _keyEquivalentDescription]];
             ITEM_MAX(size);
