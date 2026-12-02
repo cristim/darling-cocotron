@@ -122,6 +122,33 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPresentationOptio
 }
 @end
 
+@interface NSViewCellBitmapCache : NSObject {
+@public
+    NSImage *image;
+    NSSize size;
+    NSUInteger signature;
+    int cleanDraws;
+}
+@end
+
+@implementation NSViewCellBitmapCache
+- (void) dealloc {
+    [image release];
+    [super dealloc];
+}
+@end
+
+static const char NSViewCellBitmapCacheKey;
+
+static BOOL subtreeNeedsDisplay(NSView *view) {
+    if ([view needsDisplay])
+        return YES;
+    for (NSView *child in [view subviews])
+        if (subtreeNeedsDisplay(child))
+            return YES;
+    return NO;
+}
+
 @implementation NSView
 
 @synthesize identifier = _identifier;
@@ -2854,6 +2881,84 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     }
 }
 
+// A cell view of a view-based table is drawn again at every scroll step although nothing in it changed: the table moves it, and its
+// text and images are painted afresh each time. A cell view that was drawn twice with nothing in it dirty keeps a bitmap of its subtree
+// and later passes copy that bitmap. A cell that changes at every step (a fast scroll that shows new rows each time) never gets that far,
+// so it is drawn as before.
+- (BOOL) _drawFromCellBitmapCacheInRect: (NSRect) rect {
+    static Class tableViewClass;
+    if (tableViewClass == Nil)
+        tableViewClass = NSClassFromString(@"NSTableView");
+    if (_window == nil || _layer != nil || [_subviews count] == 0 || ![_superview isKindOfClass: tableViewClass] || ![self canDraw])
+        return NO;
+
+    NSViewCellBitmapCache *cache = objc_getAssociatedObject(self, &NSViewCellBitmapCacheKey);
+    if (cache == nil) {
+        cache = [[[NSViewCellBitmapCache alloc] init] autorelease];
+        objc_setAssociatedObject(self, &NSViewCellBitmapCacheKey, cache, OBJC_ASSOCIATION_RETAIN);
+    }
+
+    CGFloat scale = [_window backingScaleFactor];
+    NSSize size = [self bounds].size;
+    // What the bitmap shows depends on more than the subtree's own dirty state: the window's activation, the appearance, the scale.
+    NSUInteger signature = ([_window isKeyWindow] ? 1 : 0) | ([_window isMainWindow] ? 2 : 0) |
+            ((NSUInteger) (scale * 8) << 4) | ((NSUInteger) [[self effectiveAppearance] hash] << 12) |
+            ((NSUInteger) (_isHidden ? 1 : 0) << 60);
+    if (subtreeNeedsDisplay(self) || signature != cache->signature || !NSEqualSizes(size, cache->size)) {
+        [cache->image release];
+        cache->image = nil;
+        cache->signature = signature;
+        cache->size = size;
+        cache->cleanDraws = 0;
+        return NO;
+    }
+    if (cache->image == nil) {
+        if (cache->cleanDraws < 1) {
+            cache->cleanDraws++;
+            return NO;
+        }
+        NSInteger pixelsWide = MAX(1, (NSInteger) ceil(size.width * scale));
+        NSInteger pixelsHigh = MAX(1, (NSInteger) ceil(size.height * scale));
+        NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
+                                                                         pixelsWide: pixelsWide
+                                                                         pixelsHigh: pixelsHigh
+                                                                      bitsPerSample: 8
+                                                                    samplesPerPixel: 4
+                                                                           hasAlpha: YES
+                                                                           isPlanar: NO
+                                                                     colorSpaceName: NSDeviceRGBColorSpace
+                                                                        bytesPerRow: 0
+                                                                       bitsPerPixel: 0] autorelease];
+        NSGraphicsContext *offscreen = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
+        if (offscreen == nil)
+            return NO;
+        [rep setSize: size];
+        [self displayRectIgnoringOpacity: [self bounds] inContext: offscreen];
+        NSImage *image = [[NSImage alloc] initWithSize: size];
+        [image addRepresentation: rep];
+        cache->image = image;
+    }
+
+    [self _lockFocusInContext: nil];
+    @try {
+        CGContextRef port = [[NSGraphicsContext currentContext] graphicsPort];
+        CGContextClipToRect(port, rect);
+        // The bitmap was drawn through the layer transform, which counts y downwards: its rows are in the other order.
+        NSRect bounds = [self bounds];
+        CGContextTranslateCTM(port, 0, NSMinY(bounds) * 2 + NSHeight(bounds));
+        CGContextScaleCTM(port, 1, -1);
+        [cache->image drawInRect: bounds
+                        fromRect: NSZeroRect
+                       operation: NSCompositeSourceOver
+                        fraction: 1.0
+                  respectFlipped: YES
+                           hints: nil];
+    } @finally {
+        [self unlockFocus];
+    }
+    return YES;
+}
+
 - (void) displayRectIgnoringOpacity: (NSRect) rect {
     [self displayRectIgnoringOpacity: rect inContext: nil];
 }
@@ -2866,6 +2971,9 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     rect = NSIntersectionRect(rect, visibleRect);
 
     if (NSIsEmptyRect(rect))
+        return;
+
+    if (context == nil && [self _drawFromCellBitmapCacheInRect: rect])
         return;
 
     NSWindow *window = context != nil ? nil : [self window];
