@@ -44,8 +44,17 @@ static void eventPosted(void *info) {}
     }
 }
 
+// One display for the whole process. It was one per thread, so a second thread that touched AppKit opened a second connection to the
+// window server. A Wayland connection is the process's, its surfaces belong to it and EGL is bound to it; a window created on the
+// connection of another thread made libwayland abort with "Proxy and queue point to different wl_displays".
 + (NSDisplay *) currentDisplay {
-    return CocotronThreadSharedObject(@"NSDisplay", YES);
+    static NSDisplay *display = nil;
+    @synchronized([NSDisplay class]) {
+        // The class cluster's -init returns the backend's display, which is kept for the life of the process.
+        if (display == nil)
+            display = [[NSDisplay alloc] init];
+    }
+    return display;
 }
 
 - (instancetype) init {
