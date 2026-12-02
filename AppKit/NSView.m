@@ -2640,8 +2640,10 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
     [[graphicsContext focusStack] removeLastObject];
     [NSGraphicsContext restoreGraphicsState];
 
+    // Through the window's flush, which a display pass holds back until it is done: flushing the platform window here showed the
+    // picture after the first view had drawn, the background of a table or a scroll view cleared and its subviews not yet drawn.
     if (_window != nil) {
-        [[_window platformWindow] flushBuffer];
+        [_window flushWindow];
     }
 }
 
