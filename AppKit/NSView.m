@@ -20,6 +20,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSBitmapImageRep.h>
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSCursor.h>
@@ -139,6 +140,16 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeApplicationPresentationOptio
     return self;
 }
 @end
+
+// The bitmap is drawn through a context that has the window's scale; it shares the memory of the plain context's surface.
+static NSGraphicsContext *scaledOffscreenContext(NSBitmapImageRep *rep, CGFloat scale) {
+    NSGraphicsContext *plain = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
+    if (plain == nil)
+        return nil;
+    NSViewScaledBitmapContext *scaled =
+            [[[NSViewScaledBitmapContext alloc] initWithSurface: [(O2Context *) [plain graphicsPort] surface] scale: scale] autorelease];
+    return [NSGraphicsContext graphicsContextWithGraphicsPort: (CGContextRef) scaled flipped: NO];
+}
 
 @interface NSViewCellBitmapCache : NSObject {
 @public
@@ -2599,7 +2610,8 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
         NSView *targetView = rootView == nil ? self : rootView;
         transform = CGAffineTransformConcat(transform,
                                             [targetView transformToLayer]);
-        if (viewBeingDisplayed != nil && !NSEqualPoints(viewDisplayedRect.origin, NSZeroPoint)) {
+        if (viewBeingDisplayed != nil && !NSIsEmptyRect(viewDisplayedRect)) {
+            // The layer origin, not the view origin: a flipped view's rect at the view origin lies away from the layer origin.
             CGRect rLayer = CGRectStandardize(CGRectApplyAffineTransform(viewDisplayedRect, [targetView transformToLayer]));
             transform = CGAffineTransformConcat(
                     transform,
@@ -2949,13 +2961,7 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
                                                                      colorSpaceName: NSDeviceRGBColorSpace
                                                                         bytesPerRow: 0
                                                                        bitsPerPixel: 0] autorelease];
-        NSGraphicsContext *plain = rep != nil ? [NSGraphicsContext graphicsContextWithBitmapImageRep: rep] : nil;
-        if (plain == nil)
-            return NO;
-        // The bitmap is drawn through a context that has the window's scale; it shares the memory of the plain context's surface.
-        NSViewScaledBitmapContext *scaled =
-                [[[NSViewScaledBitmapContext alloc] initWithSurface: [(O2Context *) [plain graphicsPort] surface] scale: scale] autorelease];
-        NSGraphicsContext *offscreen = [NSGraphicsContext graphicsContextWithGraphicsPort: (CGContextRef) scaled flipped: NO];
+        NSGraphicsContext *offscreen = scaledOffscreenContext(rep, scale);
         if (offscreen == nil)
             return NO;
         [rep setSize: size];
@@ -2987,6 +2993,28 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 
 - (void) displayRectIgnoringOpacity: (NSRect) rect {
     [self displayRectIgnoringOpacity: rect inContext: nil];
+}
+
+// The picture of a rect of this view and its subviews, one pixel per 1/scale point, top row first. The rect must lie on whole pixels.
+- (NSBitmapImageRep *) _bitmapOfRect: (NSRect) rect scale: (CGFloat) scale {
+    NSInteger pixelsWide = MAX(1, (NSInteger) ceil(rect.size.width * scale));
+    NSInteger pixelsHigh = MAX(1, (NSInteger) ceil(rect.size.height * scale));
+    NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
+                                                                     pixelsWide: pixelsWide
+                                                                     pixelsHigh: pixelsHigh
+                                                                  bitsPerSample: 8
+                                                                samplesPerPixel: 4
+                                                                       hasAlpha: YES
+                                                                       isPlanar: NO
+                                                                 colorSpaceName: NSDeviceRGBColorSpace
+                                                                    bytesPerRow: 0
+                                                                   bitsPerPixel: 0] autorelease];
+    NSGraphicsContext *offscreen = scaledOffscreenContext(rep, scale);
+    if (offscreen == nil)
+        return nil;
+    memset([rep bitmapData], 0, [rep bytesPerRow] * pixelsHigh);
+    [self displayRectIgnoringOpacity: rect inContext: offscreen];
+    return rep;
 }
 
 - (void) displayRectIgnoringOpacity: (NSRect) rect
