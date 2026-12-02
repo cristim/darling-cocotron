@@ -1621,17 +1621,28 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
 // and in full, even when only a small rect of the table was dirty: the cell's fields were painted over the old text, which the
 // background fill had not cleared, and their own dirty state was used up. Cell views now draw after -drawRect:, so the grid and
 // the drag indicator lie under them.
+double DiagCellMakeMs, DiagCellPrepMs, DiagCellLayoutMs, DiagCellAddMs; int DiagCellCount;
 - (void) _drawCellViewAtColumn: (NSInteger) column row: (NSInteger) row {
+    CFAbsoluteTime c0 = CFAbsoluteTimeGetCurrent();
     NSView *cellView = [self _cellViewAtColumn: column row: row];
+    CFAbsoluteTime c1 = CFAbsoluteTimeGetCurrent();
+    DiagCellMakeMs += (c1 - c0) * 1000.0;
     if (cellView != nil) {
         [self _applyBackgroundStyleToCellView: cellView row: row];
         [cellView setFrame: [self frameOfCellAtColumn: column row: row]];
         [cellView setHidden: NO];
+        CFAbsoluteTime c2 = CFAbsoluteTimeGetCurrent();
+        DiagCellPrepMs += (c2 - c1) * 1000.0;
         // The window's layout pass is over by the time the table draws, so the cell view's constraints are solved here, before the
         // view joins the table: a view that still needs layout would mark the table and the window above it for a full pass.
         [cellView layoutSubtreeIfNeeded];
-        if ([cellView superview] != self)
+        CFAbsoluteTime c3 = CFAbsoluteTimeGetCurrent();
+        DiagCellLayoutMs += (c3 - c2) * 1000.0;
+        if ([cellView superview] != self) {
             [self addSubview: cellView];
+            DiagCellCount++;
+        }
+        DiagCellAddMs += (CFAbsoluteTimeGetCurrent() - c3) * 1000.0;
     }
 }
 
