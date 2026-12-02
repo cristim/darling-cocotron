@@ -27,6 +27,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSScrollView.h>
 #import <Foundation/NSKeyedArchiver.h>
 
+extern int O2ContextBuiltinCopyBitsCount;
+
 @implementation NSClipView
 
 - (void) encodeWithCoder: (NSCoder *) coder {
@@ -418,9 +420,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         [self unlockFocus];
         return NO;
     }
+    int copiesBefore = O2ContextBuiltinCopyBitsCount;
     NSCopyBits([self gState], kept,
                NSMakePoint(NSMinX(kept) + (oldBounds.origin.x - point.x), NSMinY(kept) + (oldBounds.origin.y - point.y)));
+    {
+        static BOOL logged;
+        if (!logged) {
+            logged = YES;
+            id port = (id) NSCurrentGraphicsPort();
+            NSLog(@"DIAG-PORT class %@ copies %d -> %d", [port class], copiesBefore, O2ContextBuiltinCopyBitsCount);
+        }
+    }
     [self unlockFocus];
+    if (O2ContextBuiltinCopyBitsCount == copiesBefore)
+        return NO; // this kind of context did not move anything
 
     // What the new bounds show beyond the kept part: full-width bands above and below it, and bands at its sides.
     NSUInteger n = 0;

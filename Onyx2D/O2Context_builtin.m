@@ -41,6 +41,9 @@
 
 void O2DContextClipAndFillEdges(O2Context_builtin *self, int fillRuleMask);
 
+// Counts the copies -copyBitsInRect:toPoint:gState: has done, so that a caller can tell whether its copy ran on a context of this kind.
+int O2ContextBuiltinCopyBitsCount;
+
 // Helpers of -copyBitsInRect:toPoint:gState:.
 static O2Rect copyBitsStandardized(O2Rect rect) {
     O2Float minX = fmin(rect.origin.x, rect.origin.x + rect.size.width);
@@ -187,6 +190,7 @@ static long copyBitsMaxL(long a, long b) {
         memmove(pixels + (dy + y) * bytesPerRow + dx * bytesPerPixel, pixels + (sy + y) * bytesPerRow + sx * bytesPerPixel,
                 (size_t) w * bytesPerPixel);
     }
+    O2ContextBuiltinCopyBitsCount++;
 }
 
 - (void) setWidth: (size_t) width
