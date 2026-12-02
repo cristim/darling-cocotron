@@ -1611,6 +1611,24 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
     }
 }
 
+// The cell views of the rows being shown are put into the table before the window starts drawing, as -viewWillDraw is for. A view
+// added while the table is already drawing misses the pass that is under way, so the frame was committed without the rows and a
+// second pass had to follow: scrolling flashed an empty list at every step.
+- (void) viewWillDraw {
+    if ([self _delegateProvidesCellViews]) {
+        NSRect visible = [self visibleRect];
+        if (!NSIsEmptyRect(visible)) {
+            NSRange rows = [self rowsInRect: visible];
+            NSRange columns = [self columnsInRect: visible];
+            for (NSInteger row = (NSInteger) rows.location; row < (NSInteger) NSMaxRange(rows); row++) {
+                for (NSInteger column = (NSInteger) columns.location; column < (NSInteger) NSMaxRange(columns); column++)
+                    [self _drawCellViewAtColumn: column row: row];
+            }
+        }
+    }
+    [super viewWillDraw];
+}
+
 - (void) beginUpdates {
     _updatesNestingCount++;
 }
