@@ -40,6 +40,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         unsigned flags = [keyed decodeIntForKey: @"NScvFlags"];
 
         _drawsBackground = (flags & 0x04) ? YES : NO;
+        // The archive does not say; AppKit's default, which an app changes with -setCopiesOnScroll:, is on.
+        _copiesOnScroll = YES;
         _backgroundColor = [[keyed decodeObjectForKey: @"NSBGColor"] retain];
         _docView = [[keyed decodeObjectForKey: @"NSDocView"] retain];
         _automaticallyAdjustsContentInsets =
@@ -99,6 +101,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [super initWithFrame: frame];
     _backgroundColor = [[NSColor controlBackgroundColor] retain];
     _drawsBackground = YES;
+    _copiesOnScroll = YES; // AppKit's default
     _automaticallyAdjustsContentInsets = YES;
     return self;
 }
