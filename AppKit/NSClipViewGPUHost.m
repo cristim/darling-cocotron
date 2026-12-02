@@ -72,6 +72,7 @@ static BOOL logOnce(NSString *reason) {
     BOOL _needsFrame; // something changed that the last frame does not show
     NSUInteger _signature;
     uint64_t _tick;
+    double _renderedPixels; // since the last frame was logged
     BOOL _flipped;
     BOOL _tornDown;
     CFAbsoluteTime _lastPresent;
@@ -363,6 +364,7 @@ static BOOL nearlyInteger(CGFloat value) {
     NSBitmapImageRep *rep = [[_clip documentView] _bitmapOfRect: [self documentRect: snapped ofBand: band] scale: _scale];
     if (rep == nil)
         return;
+    _renderedPixels += [rep pixelsWide] * (double) [rep pixelsHigh];
     glBindTexture(GL_TEXTURE_2D, tile->texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint) ([rep bytesPerRow] / 4));
@@ -589,8 +591,9 @@ static BOOL frameLogEnabled(void) {
     if (frameLogEnabled()) {
         CFAbsoluteTime end = CFAbsoluteTimeGetCurrent();
         // bands is the part of draw spent drawing the document into bitmaps and uploading them.
-        NSLog(@"frame-log gpu interval %.1f ms draw %.1f ms bands %.1f ms", _lastPresent > 0 ? (start - _lastPresent) * 1000.0 : 0.0,
-              (end - start) * 1000.0, bandTime * 1000.0);
+        NSLog(@"frame-log gpu interval %.1f ms draw %.1f ms bands %.1f ms (%.0f px)", _lastPresent > 0 ? (start - _lastPresent) * 1000.0 : 0.0,
+              (end - start) * 1000.0, bandTime * 1000.0, _renderedPixels);
+        _renderedPixels = 0;
         _lastPresent = start;
     }
     return YES;
