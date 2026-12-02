@@ -535,12 +535,54 @@ static NSLock *_cacheLock = nil;
     [super dealloc];
 }
 
+// The fonts last asked for by name and size, by the name as it was asked for. The cache of -cachedFontWithName:size: does not own its
+// fonts: a font that nothing else holds is freed, and the next draw that asks for it by name made it again, with a font file lookup
+// and a FreeType face. Text drawing asks for the same few fonts at every frame, so the answer is found before the name is
+// normalized, with no allocation.
+static NSMutableDictionary *recentFonts;
+static NSLock *recentFontsLock;
+
+static NSFont *recentFont(NSString *name, CGFloat size) {
+    NSFont *found = nil;
+    [recentFontsLock lock];
+    for (NSFont *font in [recentFonts objectForKey: name])
+        if ([font pointSize] == size) {
+            found = [[font retain] autorelease];
+            break;
+        }
+    [recentFontsLock unlock];
+    return found;
+}
+
+static void rememberFont(NSString *name, NSFont *font) {
+    [recentFontsLock lock];
+    if ([recentFonts count] >= 64)
+        [recentFonts removeAllObjects];
+    NSMutableArray *sizes = [recentFonts objectForKey: name];
+    if (sizes == nil) {
+        sizes = [NSMutableArray array];
+        [recentFonts setObject: sizes forKey: [[name copy] autorelease]];
+    }
+    [sizes addObject: font];
+    [recentFontsLock unlock];
+}
+
 + (NSFont *) fontWithName: (NSString *) name size: (CGFloat) size {
     NSFont *result;
 
     if (name == nil)
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] name==nil", self, sel_getName(_cmd)];
+
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        recentFonts = [NSMutableDictionary new];
+        recentFontsLock = [NSLock new];
+    });
+    if ([self isEqual: [NSFont class]] && (result = recentFont(name, size)) != nil)
+        return result;
+
+    NSString *askedName = name;
 
     // Name can be PS name or a display name - internally we want a PS name -
     // that's what Cocoa is doing
@@ -552,25 +594,8 @@ static NSLock *_cacheLock = nil;
         result = [[[NSFont alloc] initWithName: name size: size] autorelease];
     }
 
-    // The cache above does not own its fonts: a font nothing else holds is freed, and the next draw that asks for it by name makes it
-    // anew, with a font file lookup and a FreeType face. The last fonts asked for are kept.
-    if (result != nil) {
-        static NSMutableDictionary *recent;
-        static NSLock *recentLock;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            recent = [NSMutableDictionary new];
-            recentLock = [NSLock new];
-        });
-        NSString *key = [NSString stringWithFormat: @"%@|%.3f", name, size];
-        [recentLock lock];
-        if ([recent objectForKey: key] == nil) {
-            if ([recent count] >= 64)
-                [recent removeAllObjects];
-            [recent setObject: result forKey: key];
-        }
-        [recentLock unlock];
-    }
+    if (result != nil && [self isEqual: [NSFont class]])
+        rememberFont(askedName, result);
 
     return result;
 }

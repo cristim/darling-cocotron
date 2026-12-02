@@ -795,8 +795,12 @@ NSFont *NSFontAttributeInDictionary(NSDictionary *dictionary) {
     if ([font isKindOfClass: [UIFont class]])
         font = [(UIFont *) font _wrappedFont];
 
-    if (font == nil)
-        font = [NSFont fontWithName: @"Arial" size: 12.0];
+    if (font == nil) {
+        static NSFont *defaultFont;
+        if (defaultFont == nil)
+            defaultFont = [[NSFont fontWithName: @"Arial" size: 12.0] retain];
+        font = defaultFont;
+    }
 
     return font;
 }
