@@ -8,6 +8,7 @@
 #include <map>
 #include <cmath>
 #include <set>
+#include <objc/runtime.h>
 
 // The solver gives a guide its frame; clients only read it, so the setter is not in the public header.
 @interface NSLayoutGuide (DarlingLayoutFrame)
@@ -40,6 +41,7 @@ class Layout {
     void collect(NSView *view) {
         geometry.emplace(view, Geometry());
         traversal.push_back(view);
+        if ([view needsLayout]) diagDirty++;
         if (view != root && isIsland(view)) {
             islands.push_back(view);
             return;
@@ -110,8 +112,9 @@ class Layout {
             optional[constraint.strength()].push_back(constraint);
             return;
         }
-        try { solver.addConstraint(constraint); }
-        catch (const kiwi::UnsatisfiableConstraint &) {
+        double a0=now(); nreq++;
+        try { solver.addConstraint(constraint); tadd+=now()-a0; }
+        catch (const kiwi::UnsatisfiableConstraint &) { tadd+=now()-a0;
             if (source) NSLog(@"Unable to simultaneously satisfy constraints, breaking %@", source);
         }
     }
@@ -142,7 +145,10 @@ class Layout {
     }
 
     void intrinsic(NSView *view, Geometry &g) {
+        double i0=now();
         NSSize size = [view intrinsicContentSize];
+        double idt=now()-i0; tintr+=idt;
+        if (idt>1.0) NSLog(@"DIAG-INTR %s %.1f ms", class_getName(object_getClass(view)), idt);
         kiwi::Variable dimensions[] = {g.width, g.height};
         double values[] = {size.width, size.height};
         for (int axis = 0; axis < 2; ++axis) {
@@ -159,8 +165,12 @@ class Layout {
 public:
     explicit Layout(NSView *view) : root(view), constraints([[NSMutableArray alloc] init]) {}
     ~Layout() { [constraints release]; }
+    double tc=0,tv=0,tk=0,ts=0,ta=0,ti=0,tadd=0,tintr=0,tconv=0; int nreq=0;
+    static double now() { return CFAbsoluteTimeGetCurrent()*1000.0; }
     void run() {
+        double t0=now();
         collect(root);
+        tc=now()-t0; t0=now();
         if ([constraints count] == 0) return;
         for (auto &entry : geometry) {
             Geometry &g = entry.second;
@@ -170,7 +180,9 @@ public:
                 continue;
             }
             NSView *view = entry.first;
+            double c0=now();
             NSRect frame = view == root ? [root bounds] : [view convertRect:[view bounds] toView:root];
+            tconv+=now()-c0;
             if (view == root) {
                 add(g.x == frame.origin.x); add(g.y == frame.origin.y);
                 if ([root window] != nil && [[root window] contentView] == root) {
@@ -233,6 +245,7 @@ public:
                 intrinsic(view, g);
             }
         }
+        tv=now()-t0; t0=now();
         for (NSLayoutConstraint *constraint in constraints) {
             // The constraints come from the views' installed lists, which -nsli_removeConstraint: empties on
             // deactivation, so each one takes part whatever -isActive answers.
@@ -257,7 +270,9 @@ public:
             default: [NSException raise:NSInvalidArgumentException format:@"Invalid constraint relation: %@", constraint];
             }
         }
+        tk=now()-t0; t0=now();
         solvePriorities();
+        ts=now()-t0; t0=now();
         // Convert every result before changing any ancestor frame.
         NSMutableArray *views = [NSMutableArray array];
         NSMutableArray *frames = [NSMutableArray array];
@@ -325,6 +340,7 @@ public:
         for (NSUInteger i = 0; i < [views count]; ++i)
             [[views objectAtIndex:i] setFrame:[[frames objectAtIndex:i] rectValue]];
         for (auto &entry : guideFrames) [entry.first setFrame:entry.second];
+        ta=now()-t0; t0=now();
         for (NSView *island : islands) {
             if (![island needsLayout]) continue;
             try { Layout(island).run(); }
@@ -332,7 +348,16 @@ public:
                 NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
             }
         }
+        ti=now()-t0;
+        double tot=tc+tv+tk+ts+ta+ti;
+        if (tot > 0.3) {
+            size_t nopt=0; for (auto &t : optional) nopt += t.second.size();
+            NSLog(@"DIAG-LP %s views=%zu dirty=%d cons=%lu guides=%zu opt=%zu isl=%zu | collect=%.1f setup=%.1f cons=%.1f solve=%.1f apply=%.1f isl=%.1f tot=%.1f",
+                  class_getName(object_getClass(root)), traversal.size(), diagDirty, (unsigned long)[constraints count], guides.size(), nopt, islands.size(), tc,tv,tk,ts,ta,ti,tot);
+            NSLog(@"DIAG-LP2 nreq=%d add=%.1f intr=%.1f conv=%.1f", nreq, tadd, tintr, tconv);
+        }
     }
+    int diagDirty = 0;
     static bool resizingWindowFromLayout;
 };
 bool Layout::resizingWindowFromLayout = false;
