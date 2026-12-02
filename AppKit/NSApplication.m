@@ -143,13 +143,18 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
 - (NSUserInterfaceLayoutDirection) userInterfaceLayoutDirection {
     // Use the app's selected localization, not the user's regional locale:
     // an app without an RTL localization still presents its LTR interface.
-    NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
-    if (language != nil &&
-        [NSLocale characterDirectionForLanguage: language] ==
-                NSLocaleLanguageDirectionRightToLeft) {
-        return NSUserInterfaceLayoutDirectionRightToLeft;
-    }
-    return NSUserInterfaceLayoutDirectionLeftToRight;
+    // The direction of an app is fixed for its run, as on macOS where a language change takes a relaunch. The lookup reads the
+    // main bundle's localizations, and the layout solver asks for it once per leading or trailing attribute of every constraint.
+    static NSUserInterfaceLayoutDirection direction;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+        direction = (language != nil &&
+                     [NSLocale characterDirectionForLanguage: language] == NSLocaleLanguageDirectionRightToLeft)
+                ? NSUserInterfaceLayoutDirectionRightToLeft
+                : NSUserInterfaceLayoutDirectionLeftToRight;
+    });
+    return direction;
 }
 
 @synthesize appearance = _appearance;
