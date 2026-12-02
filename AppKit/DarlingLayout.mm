@@ -15,7 +15,24 @@
 @end
 
 namespace {
-struct Geometry { kiwi::Variable x, y, width, height; };
+// A dimension of a view whose frame the window already decides is a constant, not a variable with a required equality: the
+// solver spent most of a pass adding those equalities for views that cannot move.
+struct Dim {
+    kiwi::Variable variable;
+    bool fixed = false;
+    double constant = 0;
+    void fix(double value) { fixed = true; constant = value; }
+    kiwi::Expression expression() const { return fixed ? kiwi::Expression(constant) : kiwi::Expression(kiwi::Term(variable)); }
+    double value() const { return fixed ? constant : variable.value(); }
+};
+// How a view is placed: by its own frame, by its superview's size and the margins it keeps, by the constraints, or by a stack.
+enum class Placement { Root, Stack, Pinned, Margins, Free };
+struct Geometry {
+    Dim x, y, width, height;
+    Placement placement = Placement::Free;
+    NSRect frame;
+    CGFloat leftMargin = 0, rightMargin = 0, bottomMargin = 0, topMargin = 0;
+};
 class Layout {
     NSView *root;
     kiwi::Solver solver;
@@ -85,18 +102,22 @@ class Layout {
         // root's y is measured from its top edge.
         bool flipped = [root isFlipped];
         Geometry &rootGeom = geometry.at(root);
-        kiwi::Expression top = rootGeom.y + rootGeom.height;
+        auto x = [&] { return g.x.expression(); };
+        auto y = [&] { return g.y.expression(); };
+        auto width = [&] { return g.width.expression(); };
+        auto height = [&] { return g.height.expression(); };
+        auto top = [&] { return rootGeom.y.expression() + rootGeom.height.expression(); };
         switch (attr) {
-        case NSLayoutAttributeLeft: return kiwi::Term(g.x);
-        case NSLayoutAttributeRight: return g.x + g.width;
-        case NSLayoutAttributeTop: return flipped ? kiwi::Expression(kiwi::Term(g.y)) : top - (g.y + g.height);
-        case NSLayoutAttributeBottom: return flipped ? g.y + g.height : top - g.y;
-        case NSLayoutAttributeWidth: return kiwi::Term(g.width);
-        case NSLayoutAttributeHeight: return kiwi::Term(g.height);
-        case NSLayoutAttributeFirstBaseline: return flipped ? g.y + firstOffset() : top - (g.y + g.height) + firstOffset();
-        case NSLayoutAttributeLastBaseline: return flipped ? g.y + g.height - lastOffset() : top - g.y - lastOffset();
-        case NSLayoutAttributeCenterX: return g.x + g.width * 0.5;
-        case NSLayoutAttributeCenterY: return flipped ? g.y + g.height * 0.5 : top - (g.y + g.height * 0.5);
+        case NSLayoutAttributeLeft: return x();
+        case NSLayoutAttributeRight: return x() + width();
+        case NSLayoutAttributeTop: return flipped ? y() : top() - (y() + height());
+        case NSLayoutAttributeBottom: return flipped ? y() + height() : top() - y();
+        case NSLayoutAttributeWidth: return width();
+        case NSLayoutAttributeHeight: return height();
+        case NSLayoutAttributeFirstBaseline: return flipped ? y() + firstOffset() : top() - (y() + height()) + firstOffset();
+        case NSLayoutAttributeLastBaseline: return flipped ? y() + height() - lastOffset() : top() - y() - lastOffset();
+        case NSLayoutAttributeCenterX: return x() + width() * 0.5;
+        case NSLayoutAttributeCenterY: return flipped ? y() + height() * 0.5 : top() - (y() + height() * 0.5);
         default:
             [NSException raise:NSInvalidArgumentException format:@"Unsupported layout attribute: %ld", (long)attr];
             return kiwi::Expression();
@@ -143,7 +164,7 @@ class Layout {
 
     void intrinsic(NSView *view, Geometry &g) {
         NSSize size = [view intrinsicContentSize];
-        kiwi::Variable dimensions[] = {g.width, g.height};
+        kiwi::Variable dimensions[] = {g.width.variable, g.height.variable};
         double values[] = {size.width, size.height};
         for (int axis = 0; axis < 2; ++axis) {
             if (values[axis] == NSViewNoIntrinsicMetric) continue;
@@ -162,43 +183,26 @@ public:
     void run() {
         collect(root);
         if ([constraints count] == 0) return;
-        for (auto &entry : geometry) {
-            Geometry &g = entry.second;
-            if ([entry.first isKindOfClass:[NSLayoutGuide class]]) {
-                // A guide has no frame of its own to start from: only its constraints place it.
-                add(g.width >= 0.0); add(g.height >= 0.0);
-                continue;
-            }
-            NSView *view = entry.first;
-            NSRect frame = view == root ? [root bounds] : [view convertRect:[view bounds] toView:root];
+        // A superview is visited before its subviews, so what it fixes is known when a subview that follows its size is placed.
+        bool rootIsContentView = [root window] != nil && [[root window] contentView] == root;
+        for (NSView *view : traversal) {
+            Geometry &g = geometry.at(view);
+            g.frame = view == root ? [root bounds] : [view convertRect:[view bounds] toView:root];
+            const NSRect frame = g.frame;
+            auto pin = [&] {
+                g.placement = Placement::Pinned;
+                g.x.fix(frame.origin.x); g.y.fix(frame.origin.y); g.width.fix(frame.size.width); g.height.fix(frame.size.height);
+            };
             if (view == root) {
-                add(g.x == frame.origin.x); add(g.y == frame.origin.y);
-                if ([root window] != nil && [[root window] contentView] == root) {
-                    add(g.width >= 0.0); add(g.height >= 0.0);
-                    add((g.width == frame.size.width) | 500.0);
-                    add((g.height == frame.size.height) | 500.0);
-                } else {
-                    add(g.width == frame.size.width); add(g.height == frame.size.height);
-                }
+                g.placement = Placement::Root;
+                g.x.fix(frame.origin.x); g.y.fix(frame.origin.y);
+                if (!rootIsContentView) { g.width.fix(frame.size.width); g.height.fix(frame.size.height); }
             } else if ([[view superview] isKindOfClass: NSClassFromString(@"NSStackView")]) {
-                // NSStackView arranges its subviews along its stacking axis; pin that axis strongly
-                // so unconstrained stack items don't collapse, while keeping the perpendicular axis
-                // weak so nib trailing/alignment constraints can still stretch or align items.
-                NSStackView *stack = (NSStackView *) [view superview];
-                BOOL vertical = ([stack orientation] == NSUserInterfaceLayoutOrientationVertical);
-                // Keep stacking-axis pinning below NSLayoutPriorityDefaultLow (250) so non-required
-                // constraints (hugging, compression resistance, explicit nib constraints) still win.
-                auto stackPriority = kiwi::strength::create(0.0, 0.0, 100.0);
-                auto crossPriority = kiwi::strength::weak;
-                add((g.x == frame.origin.x) | (vertical ? crossPriority : stackPriority));
-                add((g.width == frame.size.width) | (vertical ? crossPriority : stackPriority));
-                add((g.y == frame.origin.y) | (vertical ? stackPriority : crossPriority));
-                add((g.height == frame.size.height) | (vertical ? stackPriority : crossPriority));
+                g.placement = Placement::Stack;
             } else if ([[view superview] isKindOfClass: NSClassFromString(@"NSSplitView")]) {
                 // A split view (or its controller) arranges its panes itself, so a pane keeps the frame it was given
                 // even when its subviews are laid out with constraints; left free it collapses to a zero size.
-                add(g.x == frame.origin.x); add(g.y == frame.origin.y);
-                add(g.width == frame.size.width); add(g.height == frame.size.height);
+                pin();
             } else if ([view translatesAutoresizingMaskIntoConstraints]) {
                 NSUInteger mask = [view autoresizingMask];
                 auto p_found = geometry.find([view superview]);
@@ -209,28 +213,72 @@ public:
                     NSRect curFrame = [view frame];
                     NSView *parentView = [view superview];
                     NSRect pBounds = [parentView bounds];
-                    CGFloat leftMargin = curFrame.origin.x - pBounds.origin.x;
-                    CGFloat rightMargin = (pBounds.origin.x + pBounds.size.width) - (curFrame.origin.x + curFrame.size.width);
-                    CGFloat bottomMargin, topMargin;
+                    g.placement = Placement::Margins;
+                    g.leftMargin = curFrame.origin.x - pBounds.origin.x;
+                    g.rightMargin = (pBounds.origin.x + pBounds.size.width) - (curFrame.origin.x + curFrame.size.width);
                     if ([parentView isFlipped]) {
-                        topMargin = curFrame.origin.y - pBounds.origin.y;
-                        bottomMargin = (pBounds.origin.y + pBounds.size.height) - (curFrame.origin.y + curFrame.size.height);
+                        g.topMargin = curFrame.origin.y - pBounds.origin.y;
+                        g.bottomMargin = (pBounds.origin.y + pBounds.size.height) - (curFrame.origin.y + curFrame.size.height);
                     } else {
-                        bottomMargin = curFrame.origin.y - pBounds.origin.y;
-                        topMargin = (pBounds.origin.y + pBounds.size.height) - (curFrame.origin.y + curFrame.size.height);
+                        g.bottomMargin = curFrame.origin.y - pBounds.origin.y;
+                        g.topMargin = (pBounds.origin.y + pBounds.size.height) - (curFrame.origin.y + curFrame.size.height);
                     }
-
-                    add(g.x == p.x + leftMargin);
-                    add(g.y == p.y + bottomMargin);
-                    add(g.width == p.width - (leftMargin + rightMargin));
-                    add(g.height == p.height - (bottomMargin + topMargin));
+                    if (p.x.fixed) g.x.fix(p.x.constant + g.leftMargin);
+                    if (p.y.fixed) g.y.fix(p.y.constant + g.bottomMargin);
+                    if (p.width.fixed) g.width.fix(p.width.constant - (g.leftMargin + g.rightMargin));
+                    if (p.height.fixed) g.height.fix(p.height.constant - (g.bottomMargin + g.topMargin));
                 } else {
-                    add(g.x == frame.origin.x); add(g.y == frame.origin.y);
-                    add(g.width == frame.size.width); add(g.height == frame.size.height);
+                    pin();
                 }
-            } else {
-                add(g.width >= 0.0); add(g.height >= 0.0);
+            }
+        }
+        for (auto &entry : geometry) {
+            Geometry &g = entry.second;
+            if ([entry.first isKindOfClass:[NSLayoutGuide class]]) {
+                // A guide has no frame of its own to start from: only its constraints place it.
+                add(g.width.variable >= 0.0); add(g.height.variable >= 0.0);
+                continue;
+            }
+            NSView *view = entry.first;
+            const NSRect frame = g.frame;
+            switch (g.placement) {
+            case Placement::Root:
+                if (rootIsContentView) {
+                    add(g.width.variable >= 0.0); add(g.height.variable >= 0.0);
+                    add((g.width.variable == frame.size.width) | 500.0);
+                    add((g.height.variable == frame.size.height) | 500.0);
+                }
+                break;
+            case Placement::Stack: {
+                // NSStackView arranges its subviews along its stacking axis; pin that axis strongly
+                // so unconstrained stack items don't collapse, while keeping the perpendicular axis
+                // weak so nib trailing/alignment constraints can still stretch or align items.
+                NSStackView *stack = (NSStackView *) [view superview];
+                BOOL vertical = ([stack orientation] == NSUserInterfaceLayoutOrientationVertical);
+                // Keep stacking-axis pinning below NSLayoutPriorityDefaultLow (250) so non-required
+                // constraints (hugging, compression resistance, explicit nib constraints) still win.
+                auto stackPriority = kiwi::strength::create(0.0, 0.0, 100.0);
+                auto crossPriority = kiwi::strength::weak;
+                add((g.x.variable == frame.origin.x) | (vertical ? crossPriority : stackPriority));
+                add((g.width.variable == frame.size.width) | (vertical ? crossPriority : stackPriority));
+                add((g.y.variable == frame.origin.y) | (vertical ? stackPriority : crossPriority));
+                add((g.height.variable == frame.size.height) | (vertical ? stackPriority : crossPriority));
+                break;
+            }
+            case Placement::Margins: {
+                Geometry &p = geometry.at([view superview]);
+                if (!g.x.fixed) add(g.x.variable == p.x.expression() + g.leftMargin);
+                if (!g.y.fixed) add(g.y.variable == p.y.expression() + g.bottomMargin);
+                if (!g.width.fixed) add(g.width.variable == p.width.expression() - (g.leftMargin + g.rightMargin));
+                if (!g.height.fixed) add(g.height.variable == p.height.expression() - (g.bottomMargin + g.topMargin));
+                break;
+            }
+            case Placement::Pinned:
+                break;
+            case Placement::Free:
+                add(g.width.variable >= 0.0); add(g.height.variable >= 0.0);
                 intrinsic(view, g);
+                break;
             }
         }
         for (NSLayoutConstraint *constraint in constraints) {
