@@ -242,7 +242,10 @@ public:
             default: [NSException raise:NSInvalidArgumentException format:@"Invalid constraint relation: %@", constraint];
             }
         }
+        CFAbsoluteTime diagSolve = CFAbsoluteTimeGetCurrent();
         solvePriorities();
+        diagSolveMs = (CFAbsoluteTimeGetCurrent() - diagSolve) * 1000.0;
+        diagViews = traversal.size(); diagItems = geometry.size(); diagConstraints = [constraints count]; diagTiers = optional.size();
         // Convert every result before changing any ancestor frame.
         NSMutableArray *views = [NSMutableArray array];
         NSMutableArray *frames = [NSMutableArray array];
@@ -312,6 +315,7 @@ public:
         for (auto &entry : guideFrames) [entry.first setFrame:entry.second];
     }
     static bool resizingWindowFromLayout;
+    double diagSolveMs = 0; size_t diagViews = 0, diagItems = 0, diagConstraints = 0, diagTiers = 0;
 };
 bool Layout::resizingWindowFromLayout = false;
 }
@@ -319,9 +323,10 @@ bool Layout::resizingWindowFromLayout = false;
 void DarlingLayoutSubtree(NSView *root) {
     if (Layout::resizingWindowFromLayout) return;
     CFAbsoluteTime diagStart = CFAbsoluteTimeGetCurrent();
-    try { Layout(root).run(); }
+    Layout layout(root);
+    try { layout.run(); }
     catch (const std::exception &error) {
         NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
     }
-    NSLog(@"DIAG-LAYOUT root %@ %p window %d subviews %lu ms %.1f", [root class], root, [root window] != nil, (unsigned long) [[root subviews] count], (CFAbsoluteTimeGetCurrent() - diagStart) * 1000.0);
+    NSLog(@"DIAG-LAYOUT root %@ %p window %d subviews %lu ms %.1f solveMs %.1f views %zu items %zu constraints %zu tiers %zu", [root class], root, [root window] != nil, (unsigned long) [[root subviews] count], (CFAbsoluteTimeGetCurrent() - diagStart) * 1000.0, layout.diagSolveMs, layout.diagViews, layout.diagItems, layout.diagConstraints, layout.diagTiers);
 }
