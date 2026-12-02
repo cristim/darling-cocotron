@@ -283,6 +283,27 @@ static void eventPosted(void *info) {}
         }
     }
 
+    // Scroll events that were not handled yet are one larger scroll. The app applies a queued event at a time; with wheel events
+    // arriving faster than the window can be drawn they piled up, and the list kept scrolling after the user had stopped.
+    if (!atStart && [event type] == NSScrollWheel) {
+        NSInteger count = [_eventQueue count];
+        if (count > 0) {
+            NSEvent *last = [_eventQueue objectAtIndex: count - 1];
+            if ([last type] == NSScrollWheel && [last window] == [event window] &&
+                [last modifierFlags] == [event modifierFlags]) {
+                NSEvent *merged = [NSEvent mouseEventWithType: NSScrollWheel
+                                                     location: [event locationInWindow]
+                                                modifierFlags: [event modifierFlags]
+                                                       window: [event window]
+                                                   clickCount: [event clickCount]
+                                                       deltaX: [last deltaX] + [event deltaX]
+                                                       deltaY: [last deltaY] + [event deltaY]];
+                [_eventQueue replaceObjectAtIndex: count - 1 withObject: merged];
+                return;
+            }
+        }
+    }
+
     if (atStart) {
         [_eventQueue insertObject: event atIndex: 0];
     } else {
