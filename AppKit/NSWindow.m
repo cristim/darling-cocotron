@@ -2287,9 +2287,16 @@ double DiagFrameFlushMs;
         }
 
         [NSGraphicsContext setQuartzDebugMode: NO];
+        extern int DiagCbHit, DiagCbMissDirty, DiagCbMissSig, DiagCbWarm, DiagCbMake, DiagCbNo; extern double DiagCbMissMs, DiagCbHitMs;
+        extern double DiagFrameWillDrawMs, DiagFrameDrawMs;
+        DiagCbHit = DiagCbMissDirty = DiagCbMissSig = DiagCbWarm = DiagCbMake = DiagCbNo = 0; DiagCbMissMs = DiagCbHitMs = 0;
+        CFAbsoluteTime dd0 = CFAbsoluteTimeGetCurrent();
         [self disableFlushWindow];
         [_backgroundView displayIfNeeded];
         [self enableFlushWindow];
+        if ((CFAbsoluteTimeGetCurrent() - dd0) * 1000.0 > 8.0)
+            NSLog(@"DIAG-DISP %.1f ms: cache hit %d (%.1f ms) dirty %d sig %d warm %d make %d nocache %d, uncached-draw %.1f ms", (CFAbsoluteTimeGetCurrent() - dd0) * 1000.0,
+                  DiagCbHit, DiagCbHitMs, DiagCbMissDirty, DiagCbMissSig, DiagCbWarm, DiagCbMake, DiagCbNo, DiagCbMissMs);
         {
             extern double DiagFrameFlushMs;
             CFAbsoluteTime f0 = CFAbsoluteTimeGetCurrent();
