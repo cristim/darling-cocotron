@@ -95,6 +95,7 @@ set(AppKit_sources
 	NSScroller.m
 	NSCustomImageRep.m
 	NSClipView.m
+	NSClipViewGPUHost.m
 	NSApplication.m
 	NSFileManagerAppGroupContainer.m
 	NSApplicationTestProbes.m
