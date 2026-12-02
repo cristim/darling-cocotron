@@ -862,6 +862,57 @@ CGRect CTFontGetBoundingRectsForGlyphs(CTFontRef font, CTFontOrientation orienta
     return CGRectIsNull(all) ? CGRectZero : all;
 }
 
+// The advances of the glyphs of one font at one size and orientation, as a table indexed by glyph that is filled as glyphs are asked
+// for. Text layout asks for one glyph per call and for the same few hundred glyphs at every frame, so a hit has to cost a handful of
+// loads: no lock, no dictionary, no boxed numbers.
+@interface KTAdvanceTables : NSObject {
+@public
+    unsigned long long keys[16];
+    float *tables[16];
+    int count;
+}
+@end
+
+@implementation KTAdvanceTables
+- (void) dealloc {
+    for (int i = 0; i < count; i++)
+        free(tables[i]);
+    [super dealloc];
+}
+@end
+
+static float *advanceTableForFont(id fontObject, unsigned long long key) {
+    static const void *cacheKey = &cacheKey;
+    KTAdvanceTables *tables = objc_getAssociatedObject(fontObject, cacheKey);
+    if (tables == nil) {
+        @synchronized(fontObject) {
+            tables = objc_getAssociatedObject(fontObject, cacheKey);
+            if (tables == nil) {
+                tables = [[[KTAdvanceTables alloc] init] autorelease];
+                objc_setAssociatedObject(fontObject, cacheKey, tables, OBJC_ASSOCIATION_RETAIN);
+            }
+        }
+    }
+    int count = __atomic_load_n(&tables->count, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < count; i++)
+        if (tables->keys[i] == key)
+            return tables->tables[i];
+    float *table = NULL;
+    @synchronized(fontObject) {
+        for (int i = 0; i < tables->count; i++)
+            if (tables->keys[i] == key)
+                return tables->tables[i];
+        if (tables->count < 16) {
+            table = malloc(65536 * sizeof(float) * 2);
+            memset(table, 0xFF, 65536 * sizeof(float) * 2); // all NaN: not loaded yet
+            tables->keys[tables->count] = key;
+            tables->tables[tables->count] = table;
+            __atomic_store_n(&tables->count, tables->count + 1, __ATOMIC_RELEASE);
+        }
+    }
+    return table;
+}
+
 double CTFontGetAdvancesForGlyphs(CTFontRef font, CTFontOrientation orientation,
                                 const CGGlyph *glyphs, CGSize *advances,
                                 CFIndex count)
@@ -872,49 +923,38 @@ double CTFontGetAdvancesForGlyphs(CTFontRef font, CTFontOrientation orientation,
     // NEEDS-REAL-MAC: the field, and the sign (FreeType's is positive).
     bool vertical = orientation == kCTFontOrientationVertical;
     FT_Int32 flags = vertical ? FT_LOAD_DEFAULT | FT_LOAD_VERTICAL_LAYOUT : FT_LOAD_DEFAULT;
-    FT_Face face = faceForFont(font);
     double sum = 0;
     id fontObject = (id) graphicsFont(font);
-    @synchronized(fontObject) {
-        // Loading a glyph through FreeType, hinting included, costs far more than the lookup: text drawing and layout ask for the
-        // same few hundred advances again at every frame, so they are kept per font, size and orientation.
-        static const void *cacheKey = &cacheKey;
-        NSMutableDictionary *caches = objc_getAssociatedObject(fontObject, cacheKey);
-        if (caches == nil) {
-            caches = [NSMutableDictionary dictionary];
-            objc_setAssociatedObject(fontObject, cacheKey, caches, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        NSNumber *sizeKey = [NSNumber numberWithUnsignedLongLong:
-                (((unsigned long long) (fontSize(font) * 64.0)) << 1) | (vertical ? 1ULL : 0ULL)];
-        NSMutableData *cache = [caches objectForKey: sizeKey];
-        if (cache == nil) {
-            cache = [NSMutableData dataWithLength: 65536 * sizeof(float) * 2];
-            memset([cache mutableBytes], 0xFF, [cache length]); // all NaN: not loaded yet
-            [caches setObject: cache forKey: sizeKey];
-        }
-        float *entries = [cache mutableBytes];
-        BOOL sized = NO;
+    CGFloat size = fontSize(font);
+    // Loading a glyph through FreeType, hinting included, costs far more than the lookup: the advances are kept per font, size and
+    // orientation.
+    float *entries = advanceTableForFont(fontObject, (((unsigned long long) (size * 64.0)) << 1) | (vertical ? 1ULL : 0ULL));
+    FT_Face face = NULL;
 
-        for (CFIndex i = 0; i < count; i++) {
-            CGSize advance;
-            float *entry = entries + 2 * (size_t) glyphs[i];
-            if (!isnan(entry[0])) {
-                advance = CGSizeMake(entry[0], entry[1]);
-            } else {
-                if (!sized) {
-                    FT_Set_Pixel_Sizes(face, fontSize(font), fontSize(font));
-                    sized = YES;
-                }
+    for (CFIndex i = 0; i < count; i++) {
+        CGSize advance;
+        float *entry = entries != NULL ? entries + 2 * (size_t) glyphs[i] : NULL;
+        float cachedWidth = entry != NULL ? __atomic_load_n(&entry[0], __ATOMIC_ACQUIRE) : NAN;
+        if (!isnan(cachedWidth)) {
+            advance = CGSizeMake(cachedWidth, entry[1]);
+        } else {
+            @synchronized(fontObject) {
+                if (face == NULL)
+                    face = faceForFont(font);
+                // The face is shared by every size of the font: its size is set whenever the lock is taken.
+                FT_Set_Pixel_Sizes(face, size, size);
                 FT_Load_Glyph(face, glyphs[i], flags);
                 advance = vertical ? CGSizeMake(face->glyph->advance.y / 64.0, 0)
                                    : CGSizeMake(face->glyph->advance.x / 64.0, face->glyph->advance.y / 64.0);
-                entry[0] = (float) advance.width;
-                entry[1] = (float) advance.height;
             }
-            if (advances != NULL)
-                advances[i] = advance;
-            sum += advance.width;
+            if (entry != NULL) {
+                entry[1] = (float) advance.height;
+                __atomic_store_n(&entry[0], (float) advance.width, __ATOMIC_RELEASE);
+            }
         }
+        if (advances != NULL)
+            advances[i] = advance;
+        sum += advance.width;
     }
     return sum;
 }
