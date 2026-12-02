@@ -2919,8 +2919,13 @@ static NSRect viewDisplayedRect = {{0, 0}, {0, 0}};
 
     [self _lockFocusInContext: nil];
     @try {
-        CGContextClipToRect([[NSGraphicsContext currentContext] graphicsPort], rect);
-        [cache->image drawInRect: [self bounds]
+        CGContextRef port = [[NSGraphicsContext currentContext] graphicsPort];
+        CGContextClipToRect(port, rect);
+        // The bitmap was drawn through the layer transform, which counts y downwards: its rows are in the other order.
+        NSRect bounds = [self bounds];
+        CGContextTranslateCTM(port, 0, NSMinY(bounds) * 2 + NSHeight(bounds));
+        CGContextScaleCTM(port, 1, -1);
+        [cache->image drawInRect: bounds
                         fromRect: NSZeroRect
                        operation: NSCompositeSourceOver
                         fraction: 1.0
