@@ -100,16 +100,21 @@ static void noteWindowHost(NSWindow *window, NSInteger delta) {
         [hostsPerWindow removeObjectForKey: key];
 }
 
-static BOOL subtreeHasUnsupportedView(NSView *view, NSUInteger *budget) {
+static NSString *unsupportedViewIn(NSView *view, NSUInteger *budget) {
     if ((*budget)-- == 0)
-        return YES;
-    // A layer-backed view or a nested scroll view would be drawn by something other than the band, or on top of it.
-    if ([view layer] != nil || [view isKindOfClass: [NSScrollView class]])
-        return YES;
-    for (NSView *child in [view subviews])
-        if (subtreeHasUnsupportedView(child, budget))
-            return YES;
-    return NO;
+        return @"document has more than 5000 views";
+    // A view with a layer of its own gets a native sub window, and a nested scroll view one more: both are drawn by something other
+    // than the band, or on top of it. A layer under a layered superview is drawn with the superview.
+    if ([view layer] != nil && [[view superview] layer] == nil)
+        return [NSString stringWithFormat: @"document has a view with a native layer window: %@", [view className]];
+    if ([view isKindOfClass: [NSScrollView class]])
+        return @"document has a nested scroll view";
+    for (NSView *child in [view subviews]) {
+        NSString *reason = unsupportedViewIn(child, budget);
+        if (reason != nil)
+            return reason;
+    }
+    return nil;
 }
 
 static BOOL nearlyInteger(CGFloat value) {
@@ -141,8 +146,9 @@ static BOOL nearlyInteger(CGFloat value) {
         if ([up isKindOfClass: [NSClipView class]])
             return logOnce(@"nested scroll view");
     NSUInteger budget = 5000;
-    if (subtreeHasUnsupportedView(doc, &budget))
-        return logOnce(@"document has a nested scroll view or a layer-backed view");
+    NSString *unsupported = unsupportedViewIn(doc, &budget);
+    if (unsupported != nil)
+        return logOnce(unsupported);
     if ([clip _hasOverlappingLaterSiblingInTree])
         return logOnce(@"a later sibling view overlaps the scroll view");
     if (![clip drawsBackground] || ![clip isOpaque])
