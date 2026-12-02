@@ -387,6 +387,10 @@ extern int O2ContextBuiltinCopyBitsCount;
     NSRect kept = NSIntersectionRect(oldBounds, newBounds);
 
     *count = 0;
+    // Off: in this backend the views draw through layer contexts and the window has no bitmap context to move pixels in outside a
+    // display pass (NSCurrentGraphicsPort() is not a usable context there; a run at render scale 2 showed it, with the copy never
+    // happening and stale rows left in the list). A scroll draws the whole view again, as before. -copiesOnScroll stays as stored.
+    return NO;
     // A row that straddles the edge of the moved picture would be drawn in two parts, each with its own rounding of the text to
     // device pixels, and look split. The moved part is cut along row edges when the document view has rows.
     kept = [self _keptRect: kept alignedToRowsOfDocumentView: [self documentView]];
