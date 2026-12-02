@@ -1523,10 +1523,53 @@ static void passBackgroundStyle(NSBackgroundStyle style, NSView *view) {
     return result;
 }
 
+// More than this many waiting views per identifier are let go.
+#define NSTableViewReuseQueueLimit 64
+
+// Takes a cell view out of the table. A view with an identifier waits in the reuse pool for -makeViewWithIdentifier:owner: to hand
+// it out again: building a cell view from its nib costs about as much as drawing several frames, so a table that rebuilt one for
+// every row it scrolled to could not keep up with a scroll.
+- (void) _recycleCellView: (NSView *) view {
+    NSString *identifier = [view identifier];
+
+    [[view retain] autorelease];
+    [view removeFromSuperview];
+    if (identifier == nil)
+        return;
+
+    NSMutableArray *queue = [_reusableViews objectForKey: identifier];
+    if (queue == nil) {
+        queue = [NSMutableArray array];
+        [_reusableViews setObject: queue forKey: identifier];
+    }
+    if ([queue count] < NSTableViewReuseQueueLimit && ![queue containsObject: view])
+        [queue addObject: view];
+}
+
+// The views of rows well away from what is shown go back to the pool before a new view is made.
+- (void) _recycleCellViewsFarFromVisibleRows {
+    NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible))
+        return;
+
+    NSRange shown = [self rowsInRect: visible];
+    NSInteger first = MAX((NSInteger) 0, (NSInteger) shown.location - 4);
+    NSInteger end = (NSInteger) NSMaxRange(shown) + 4;
+    NSMutableDictionary *cache = objc_getAssociatedObject(self, &cellViewCacheKey);
+
+    for (NSString *key in [cache allKeys]) {
+        NSInteger row = [[[key componentsSeparatedByString: @","] lastObject] integerValue];
+        if (row < first || row >= end) {
+            [self _recycleCellView: [cache objectForKey: key]];
+            [cache removeObjectForKey: key];
+        }
+    }
+}
+
 - (void) _discardCellViews {
     NSMutableDictionary *cache = objc_getAssociatedObject(self, &cellViewCacheKey);
     for (NSView *view in [cache allValues])
-        [view removeFromSuperview];
+        [self _recycleCellView: view];
     [cache removeAllObjects];
 }
 
@@ -1541,6 +1584,7 @@ static NSString *cellViewKey(NSInteger column, NSInteger row) {
     NSString *key = cellViewKey(column, row);
     NSView *view = [cache objectForKey: key];
     if (view == nil) {
+        [self _recycleCellViewsFarFromVisibleRows];
         view = [self _delegateViewForTableColumn: [_tableColumns objectAtIndex: column] row: row];
         if (view != nil)
             [cache setObject: view forKey: key];
