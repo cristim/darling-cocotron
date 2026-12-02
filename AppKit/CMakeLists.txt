@@ -81,6 +81,7 @@ include_directories(
 
 set(AppKit_sources
 	NSComboBox.m
+	NSCrashBacktrace.m
 	NSComboBoxCell.m
 	NSWindowScripting.m
 	NSGraphicsContext.m
