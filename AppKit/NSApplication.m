@@ -1312,8 +1312,13 @@ static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *
     NSArray *windows = [[NSApp windows] copy];
     @try {
         for (NSWindow *window in windows) {
+            extern CFAbsoluteTime DiagClickT;
+            CFAbsoluteTime l0 = CFAbsoluteTimeGetCurrent();
             if ([window isVisible] && ![window isMiniaturized])
                 [[window _backgroundView] layoutSubtreeIfNeeded];
+            CFAbsoluteTime l1 = CFAbsoluteTimeGetCurrent();
+            if ((l1 - l0) * 1000.0 > 3.0 && l0 - DiagClickT < 1.5)
+                NSLog(@"DIAG-LAYOUT %.1f ms at +%.0f", (l1 - l0) * 1000.0, (l0 - DiagClickT) * 1000.0);
             [window displayIfNeeded];
         }
     } @finally {
@@ -1336,12 +1341,17 @@ static void DiagWakeObserver(CFRunLoopObserverRef o, CFRunLoopActivity a, void *
 
         // This should happen before _makeSureIsOnAScreen so we don't reposition
         // done windows
+        extern CFAbsoluteTime DiagClickT;
+        CFAbsoluteTime n0 = CFAbsoluteTimeGetCurrent();
         [self _checkForReleasedWindows];
 
         [[NSApp windows]
                 makeObjectsPerformSelector: @selector(_makeSureIsOnAScreen)];
 
         [self _checkForAppActivation];
+        CFAbsoluteTime n1 = CFAbsoluteTimeGetCurrent();
+        if ((n1 - n0) * 1000.0 > 3.0 && n0 - DiagClickT < 1.5)
+            NSLog(@"DIAG-NEXTPRE %.1f ms at +%.0f", (n1 - n0) * 1000.0, (n0 - DiagClickT) * 1000.0);
         [self _displayAllWindowsIfNeeded];
 
         nextEvent = [[_display nextEventMatchingMask: mask
