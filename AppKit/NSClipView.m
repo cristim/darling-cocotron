@@ -406,8 +406,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
         [self setBoundsOrigin: point];
         if (moved) {
+            // The moved picture is only whole once the uncovered strips are drawn into it, and the window can be presented before
+            // the next display pass: the strips are drawn now (the views of the rows that come into view first are put in place, as
+            // -viewWillDraw is for), so that no half-finished frame is ever shown.
+            [self viewWillDraw];
             for (NSUInteger i = 0; i < stripCount; i++)
-                [self setNeedsDisplayInRect: strips[i]];
+                [self displayRect: strips[i]];
         } else
             [self setNeedsDisplay: YES];
 
