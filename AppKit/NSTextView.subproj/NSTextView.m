@@ -221,7 +221,8 @@ static NSRange NSTextViewKeepProposedIfNotFound(NSRange answer, NSRange proposed
 }
 
 // The ranges of a selection cut to a text of the given length. A range whose location is NSNotFound has no place in the text and is
-// left out; when none is left the fallback ranges stand. Logs the first cut, so that whatever stored such a range is found.
+// left out; when none is left, or none was given, the selection becomes a caret where the fallback selection began, cut to the text.
+// Logs the first cut with the call stack, so that whatever stored such a range is found.
 static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLength, NSArray *fallback, NSTextView *view) {
     NSMutableArray *fitted = [NSMutableArray arrayWithCapacity: [ranges count]];
     BOOL changed = NO;
@@ -237,15 +238,22 @@ static NSArray *NSTextViewFitRangesToLength(NSArray *ranges, NSUInteger textLeng
             changed = YES;
         [fitted addObject: [NSValue valueWithRange: fit]];
     }
-    if (!changed)
+    if (!changed && [ranges count] > 0)
         return ranges;
 
     static BOOL logged = NO;
     if (!logged) {
         logged = YES;
-        NSLog(@"%@: a selection %@ does not fit the text of %lu characters and was cut to it", [view class], ranges, (unsigned long) textLength);
+        NSLog(@"%@: a selection %@ does not fit the text of %lu characters and was cut to it, from %@", [view class], ranges,
+              (unsigned long) textLength, [NSThread callStackSymbols]);
     }
-    return [fitted count] > 0 ? fitted : fallback;
+    if ([fitted count] > 0)
+        return fitted;
+
+    NSUInteger caret = 0;
+    if ([fallback count] > 0 && [[fallback objectAtIndex: 0] rangeValue].location != NSNotFound)
+        caret = MIN([[fallback objectAtIndex: 0] rangeValue].location, textLength);
+    return [NSArray arrayWithObject: [NSValue valueWithRange: NSMakeRange(caret, 0)]];
 }
 
 @implementation NSTextView
