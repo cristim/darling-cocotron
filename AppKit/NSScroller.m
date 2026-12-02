@@ -304,12 +304,18 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
     if (zeroToOneKnob < 0)
         zeroToOneKnob = 0;
 
+    BOOL proportionChanged = (_knobProportion != zeroToOneKnob);
+    BOOL valueChanged = (_floatValue != zeroToOneValue);
     _floatValue = zeroToOneValue;
     _knobProportion = zeroToOneKnob;
     if (_knobProportion > 1)
         _knobProportion = 1;
 
-    [self setNeedsDisplay: YES];
+    // Scrolling moves the knob along its track and leaves the arrows as they are: only the track is drawn again.
+    if (proportionChanged || [self isHidden] || ![self isEnabled])
+        [self setNeedsDisplay: YES];
+    else if (valueChanged)
+        [self setNeedsDisplayInRect: [self rectForPart: NSScrollerKnobSlot]];
 }
 
 - (double) doubleValue {
@@ -559,10 +565,13 @@ static inline CGFloat roundFloat(CGFloat value) {
     NSRect knob = [self rectForPart: NSScrollerKnob];
     BOOL high;
 
+    // The arrows are not in the rect when only the track was invalidated (see -setFloatValue:knobProportion:).
     high = (_hitPart == NSScrollerIncrementLine) && _isHighlighted;
-    [self drawArrow: NSScrollerIncrementArrow highlight: high];
+    if ([self needsToDrawRect: [self rectForPart: NSScrollerIncrementLine]])
+        [self drawArrow: NSScrollerIncrementArrow highlight: high];
     high = (_hitPart == NSScrollerDecrementLine) && _isHighlighted;
-    [self drawArrow: NSScrollerDecrementArrow highlight: high];
+    if ([self needsToDrawRect: [self rectForPart: NSScrollerDecrementLine]])
+        [self drawArrow: NSScrollerDecrementArrow highlight: high];
 
     if (!NSIsEmptyRect(decPage))
         [[self graphicsStyle] drawScrollerTrackInRect: decPage
