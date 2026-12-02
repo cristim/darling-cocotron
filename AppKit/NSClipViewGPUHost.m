@@ -520,6 +520,7 @@ static BOOL frameLogEnabled(void) {
     NSInteger first = (NSInteger) floor((MAX(visible.origin.y, bounds.origin.y) - bounds.origin.y) / BandRows);
     NSInteger last = (NSInteger) ceil((MIN(NSMaxY(visible), NSMaxY(bounds)) - bounds.origin.y) / BandRows) - 1;
     BOOL failed = NO;
+    CFAbsoluteTime bandTime = 0;
     for (NSInteger band = first; band <= last && !failed; band++) {
         NSClipViewGPUTile *tile = [self tileForBand: band];
         if (tile == nil) {
@@ -539,7 +540,9 @@ static BOOL frameLogEnabled(void) {
         CGFloat exactLo = MAX(0, lo), exactHi = MIN(tile->rows, hi);
         if (exactHi <= exactLo)
             continue;
+        CFAbsoluteTime bandStart = CFAbsoluteTimeGetCurrent();
         [self updateTile: tile visibleRows: floor(exactLo) to: ceil(exactHi)];
+        bandTime += CFAbsoluteTimeGetCurrent() - bandStart;
         // Where the rows are on screen, in device pixels.
         CGFloat top = (_flipped ? rect.origin.y + exactLo - visible.origin.y : NSMaxY(visible) - (NSMaxY(rect) - exactLo)) * scale;
         CGFloat bottom = top + (exactHi - exactLo) * scale;
@@ -572,7 +575,9 @@ static BOOL frameLogEnabled(void) {
 
     if (frameLogEnabled()) {
         CFAbsoluteTime end = CFAbsoluteTimeGetCurrent();
-        NSLog(@"frame-log gpu interval %.1f ms draw %.1f ms", _lastPresent > 0 ? (start - _lastPresent) * 1000.0 : 0.0, (end - start) * 1000.0);
+        // bands is the part of draw spent drawing the document into bitmaps and uploading them.
+        NSLog(@"frame-log gpu interval %.1f ms draw %.1f ms bands %.1f ms", _lastPresent > 0 ? (start - _lastPresent) * 1000.0 : 0.0,
+              (end - start) * 1000.0, bandTime * 1000.0);
         _lastPresent = start;
     }
     return YES;
