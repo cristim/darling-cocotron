@@ -2626,7 +2626,8 @@ static NSTextView *s_targetTextView = nil;
         NSRange effectiveRange;
         NSFont *font = [_textStorage attribute: NSFontAttributeName
                                        atIndex: selectedRange.location
-                                effectiveRange: &effectiveRange];
+                         longestEffectiveRange: &effectiveRange
+                                       inRange: selectedRange];
         BOOL isMultiple =
                 NSMaxRange(effectiveRange) < NSMaxRange(selectedRange);
         if (font) {
@@ -3209,6 +3210,7 @@ static NSTextView *s_targetTextView = nil;
                 }
 
                 [self didChangeText];
+                [self updateFontPanel];
             }
         }
     }

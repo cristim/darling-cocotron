@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "CocotronThreadShared.h"
 #import <objc/runtime.h>
+#import <CoreText/CTFont.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSFont.h>
@@ -35,6 +36,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 static Class _fontManagerFactory;
 static Class _fontPanelFactory;
+// Per-instance counter (associated object to preserve subclass ivar layout) tracking -setSelectedFont:isMultiple: calls.
+static const char NSFontManagerSelectionGenerationKey;
 
 + (NSFontManager *) sharedFontManager {
     NSString *name = @"NSFontManager";
@@ -265,10 +268,13 @@ static Class _fontPanelFactory;
 }
 
 - (NSFontTraitMask) traitsOfFont: (NSFont *) font {
+    if (font == nil)
+        return 0;
     NSFontTypeface *typeface =
             [NSFontFamily fontTypefaceWithName: [font fontName]];
-
-    return [typeface traits];
+    if (typeface != nil)
+        return [typeface traits];
+    return (NSFontTraitMask) CTFontGetSymbolicTraits((CTFontRef) font);
 }
 
 - (NSString *) localizedNameForFamily: (NSString *) family
@@ -327,7 +333,10 @@ static const char NSFontManagerEnabledKey;
     return _selectedFont;
 }
 
-- (void) _configureMenu: (NSMenu *) menu forFont: (NSFont *) font {
+- (void) _configureMenu: (NSMenu *) menu
+                forFont: (NSFont *) font
+             isMultiple: (BOOL) isMultiple
+{
     NSArray *items = [menu itemArray];
     int i, count = [items count];
 
@@ -335,11 +344,14 @@ static const char NSFontManagerEnabledKey;
         NSMenuItem *item = [items objectAtIndex: i];
 
         if ([item hasSubmenu])
-            [self _configureMenu: [item submenu] forFont: font];
+            [self _configureMenu: [item submenu]
+                         forFont: font
+                      isMultiple: isMultiple];
         else if (sel_isEqual([item action], @selector(addFontTrait:)) &&
                  [item target] == self) {
             unsigned tag = [item tag];
-            NSFontTraitMask traits = [self traitsOfFont: font];
+            // A mixed selection offers Bold/Italic rather than Unbold/Unitalic based on only the first run.
+            NSFontTraitMask traits = isMultiple ? 0 : [self traitsOfFont: font];
 
             if (tag & (NSItalicFontMask | NSUnitalicFontMask)) {
                 if (traits & NSItalicFontMask) {
@@ -383,13 +395,20 @@ static const char NSFontManagerEnabledKey;
     }
 }
 
+- (NSUInteger) _selectionGeneration {
+    return [objc_getAssociatedObject(self, &NSFontManagerSelectionGenerationKey) unsignedIntegerValue];
+}
+
 - (void) setSelectedFont: (NSFont *) font isMultiple: (BOOL) flag {
+    objc_setAssociatedObject(self, &NSFontManagerSelectionGenerationKey,
+                             [NSNumber numberWithUnsignedInteger: [self _selectionGeneration] + 1],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [_selectedFont autorelease];
     _selectedFont = [font retain];
     _isMultiple = flag;
 
     [[self fontPanel: NO] setPanelFont: font isMultiple: flag];
-    [self _configureMenu: [NSApp mainMenu] forFont: font];
+    [self _configureMenu: [NSApp mainMenu] forFont: font isMultiple: flag];
 }
 
 - (void) setSelectedAttributes: (NSDictionary *) attributes isMultiple: (BOOL) flag {
@@ -460,12 +479,35 @@ static const char NSFontManagerEnabledKey;
     return [NSFont fontWithName: [font fontName] size: size];
 }
 
+static BOOL isSystemPatternFont(NSFont *font) {
+    if (font == nil)
+        return NO;
+    NSArray *parts = [[font fontName] componentsSeparatedByString: @":"];
+    NSFont *systemFont = [NSFont systemFontOfSize: 12];
+    NSString *systemFamily = [[[systemFont fontName] componentsSeparatedByString: @":"] objectAtIndex: 0];
+    return [systemFamily length] > 0 && [parts count] > 0 &&
+           [[parts objectAtIndex: 0] isEqualToString: systemFamily];
+}
+
 - (BOOL) _canConvertFont: (NSFont *) font
              toHaveTrait: (NSFontTraitMask) addTraits
 {
+    if (font == nil)
+        return NO;
     NSFontFamily *family =
             [NSFontFamily fontFamilyWithTypefaceName: [font fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [font fontName]];
+    if (typeface == nil && isSystemPatternFont(font)) {
+        const NSFontTraitMask supportedPatternTraits =
+                NSBoldFontMask | NSUnboldFontMask | NSItalicFontMask | NSUnitalicFontMask;
+        BOOL conflictingWeight = (addTraits & (NSBoldFontMask | NSUnboldFontMask)) ==
+                                 (NSBoldFontMask | NSUnboldFontMask);
+        BOOL conflictingSlant = (addTraits & (NSItalicFontMask | NSUnitalicFontMask)) ==
+                                (NSItalicFontMask | NSUnitalicFontMask);
+        return !conflictingWeight && !conflictingSlant &&
+               (addTraits & supportedPatternTraits) != 0 &&
+               (addTraits & ~supportedPatternTraits) == 0;
+    }
     NSFontTraitMask traits = [typeface traits];
 
     if (addTraits & NSItalicFontMask) {
@@ -495,11 +537,9 @@ static const char NSFontManagerEnabledKey;
 // "X:style=Italic" keeps the bits that are not asked about: only its Bold/Regular words change for a weight, only Italic/Oblique
 // for a slant. Properties weight= and slant= are replaced the same way; a missing one is appended.
 static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTraitMask remove) {
-    NSMutableArray *parts = [NSMutableArray arrayWithArray: [[font fontName] componentsSeparatedByString: @":"]];
-    NSFont *systemFont = [NSFont systemFontOfSize: 12];
-    NSString *systemFamily = [[[systemFont fontName] componentsSeparatedByString: @":"] objectAtIndex: 0];
-    if (![[parts objectAtIndex: 0] isEqualToString: systemFamily])
+    if (!isSystemPatternFont(font))
         return nil;
+    NSMutableArray *parts = [NSMutableArray arrayWithArray: [[font fontName] componentsSeparatedByString: @":"]];
     BOOL bold = add & NSBoldFontMask, unbold = (add & NSUnboldFontMask) || (remove & NSBoldFontMask);
     BOOL italic = add & NSItalicFontMask, unitalic = (add & NSUnitalicFontMask) || (remove & NSItalicFontMask);
     BOOL weightDone = !(bold || unbold), slantDone = !(italic || unitalic);
@@ -548,6 +588,11 @@ static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTrait
     NSFontFamily *family =
             [NSFontFamily fontFamilyWithTypefaceName: [font fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [font fontName]];
+    if (typeface == nil && isSystemPatternFont(font)) {
+        NSFont *converted = convertPatternFont(font, addTraits, 0);
+        if (converted != nil)
+            return converted;
+    }
     NSFontTraitMask traits = [typeface traits];
     NSFontTypeface *newface;
 
@@ -565,11 +610,6 @@ static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTrait
     if (newface != nil) {
         return [NSFont fontWithName: [newface name] size: [font pointSize]];
     }
-    if (typeface == nil) {
-        NSFont *converted = convertPatternFont(font, addTraits, 0);
-        if (converted != nil)
-            return converted;
-    }
     NSLog(@"%s failed, %@ %d", sel_getName(_cmd), [font fontName], addTraits);
     return font;
 }
@@ -581,8 +621,14 @@ static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTrait
         return nil;
     }
 
-    NSFontFamily *family = [NSFontFamily fontFamilyWithName: [font familyName]];
+    NSFontFamily *family =
+            [NSFontFamily fontFamilyWithTypefaceName: [font fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [font fontName]];
+    if (typeface == nil && isSystemPatternFont(font)) {
+        NSFont *converted = convertPatternFont(font, 0, trait);
+        if (converted != nil)
+            return converted;
+    }
     NSFontTraitMask traits = [typeface traits];
     traits &= ~trait; // remove the traits
     NSFontTypeface *newface;
@@ -591,11 +637,6 @@ static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTrait
 
     if (newface != nil) {
         return [NSFont fontWithName: [newface name] size: [font pointSize]];
-    }
-    if (typeface == nil) {
-        NSFont *converted = convertPatternFont(font, 0, trait);
-        if (converted != nil)
-            return converted;
     }
     NSLog(@"%s failed, %@ %d", sel_getName(_cmd), [font fontName], trait);
     return font;
@@ -646,38 +687,37 @@ static NSFont *convertPatternFont(NSFont *font, NSFontTraitMask add, NSFontTrait
     return nil;
 }
 
+- (void) _sendActionAndUpdateSelectedFont {
+    NSUInteger gen = [self _selectionGeneration];
+    [self sendAction];
+    if ([self _selectionGeneration] == gen)
+        [self _udpdateSelectedFont];
+}
+
 - (void) addFontTrait: sender {
     _currentTrait = [sender tag];
     _currentFontAction = NSAddTraitFontAction;
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) modifyFont: sender {
     _currentFontAction = [sender tag];
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) modifyFontViaPanel: sender {
     _currentFontAction = NSViaPanelFontAction;
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) removeFontTrait: sender {
     _currentTrait = [sender tag];
     _currentFontAction = NSRemoveTraitFontAction;
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) orderFrontFontPanel: sender {
