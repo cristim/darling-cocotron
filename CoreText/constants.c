@@ -42,6 +42,13 @@ const CFStringRef kCTVerticalFormsAttributeName = CFSTR("CTVerticalForms");
 const CFStringRef kCTTrackingAttributeName = CFSTR("CTTracking");
 const CFStringRef kCTHorizontalInVerticalFormsAttributeName = CFSTR("CTHorizontalInVerticalForms");
 const CFStringRef kCTStrokeColorAttributeName = CFSTR("CTStrokeColor");
+// QUIRK: the two public color attributes of CTStringAttributes.h that were not exported (kCTBackgroundColorAttributeName,
+// macOS 10.12; kCTUnderlineColorAttributeName, macOS 10.5). Their values are not documented. Evidence tier: inference: they
+// are the names of the matching AppKit attributes (NSBackgroundColorAttributeName, NSUnderlineColorAttributeName), as
+// kCTUnderlineStyleAttributeName ("NSUnderline") and kCTStrokeWidthAttributeName ("NSStrokeWidth") already are.
+// Test: tests/coretext-string-attribute-colors.c
+const CFStringRef kCTBackgroundColorAttributeName = CFSTR("NSBackgroundColor");
+const CFStringRef kCTUnderlineColorAttributeName = CFSTR("NSUnderlineColor");
 const CFStringRef kCTWritingDirectionAttributeName = CFSTR("NSWritingDirection");
 const CFStringRef kCTTabColumnTerminatorsAttributeName = CFSTR("NSTabColumnTerminatorsAttributeName");
 const CFStringRef kCTFontWeightTrait = CFSTR("NSCTFontWeightTrait");
