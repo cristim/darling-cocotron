@@ -48,6 +48,10 @@ NSString *const _NSRecentDocumentsMenuName = @"Recents";
 NSString *const _NSServicesMenuName = @"Services";
 NSString *const _NSWindowsMenuName = @"Window";
 
+@interface NSEvent (CocotronUnshiftedCharacters)
+- (NSString *) _unshiftedCharacters;
+@end
+
 @implementation NSMenu
 
 @synthesize showsStateColumn = _showsStateColumn;
@@ -566,6 +570,37 @@ BOOL itemIsEnabled(NSMenuItem *item) {
                     userInfo: @{@"NSMenuItemIndex" : @(index)}];
 }
 
+static NSString *unshiftedCharacterForEvent(NSEvent *event) {
+    NSString *unshifted = [event _unshiftedCharacters];
+    if (unshifted != nil)
+        return [unshifted length] > 0 ? unshifted : nil;
+    NSString *chars = [event charactersIgnoringModifiers];
+    if ([chars length] != 1)
+        return nil;
+    unichar ch = [chars characterAtIndex: 0];
+    static const char shifted[] = "!@#$%^&*()_+{}|:\"<>?~";
+    static const char base[] = "1234567890-=[]\\;',./`";
+    for (size_t i = 0; shifted[i] != '\0'; i++) {
+        if (ch == (unichar) shifted[i]) {
+            unichar mapped = (unichar) base[i];
+            return [NSString stringWithCharacters: &mapped length: 1];
+        }
+    }
+    return nil;
+}
+
+static BOOL modifiersMatchItem(unsigned effectiveModifiers, unsigned itemModifiers) {
+    if (effectiveModifiers == itemModifiers)
+        return YES;
+    if ((itemModifiers & NSCommandKeyMask) && !(itemModifiers & NSControlKeyMask)) {
+        // On Linux / PC keyboards, allow Control to satisfy Command requirement when Command (Super) is not pressed
+        unsigned ctrlMapped = (effectiveModifiers & ~NSControlKeyMask) | NSCommandKeyMask;
+        if (ctrlMapped == itemModifiers)
+            return YES;
+    }
+    return NO;
+}
+
 - (BOOL) performKeyEquivalent: (NSEvent *) event {
     NSInteger i, count = [_itemArray count];
     NSString *characters = [event charactersIgnoringModifiers];
@@ -586,31 +621,41 @@ BOOL itemIsEnabled(NSMenuItem *item) {
             itemModifiers |= NSShiftKeyMask;
 
         unsigned effectiveModifiers = modifiers & keyModifiers;
-        BOOL modifierMatch = (effectiveModifiers == itemModifiers);
-        if (!modifierMatch && (itemModifiers & NSCommandKeyMask) && !(itemModifiers & NSControlKeyMask)) {
-            // On Linux / PC keyboards, allow Control to satisfy Command requirement when Command (Super) is not pressed
-            unsigned ctrlMapped = (effectiveModifiers & ~NSControlKeyMask) | NSCommandKeyMask;
-            if (ctrlMapped == itemModifiers)
-                modifierMatch = YES;
+        BOOL matches = NO;
+
+        if ([key length] != 0) {
+            if (modifiersMatchItem(effectiveModifiers, itemModifiers)) {
+                // Explicit Shift on a lowercase equivalent also accepts its
+                // uppercase event spelling. Keep the exact match for backends
+                // that report an unshifted charactersIgnoringModifiers value.
+                matches = [key isEqualToString: characters] ||
+                          [[key lowercaseString] isEqualToString: [characters lowercaseString]];
+                if (!matches && (itemModifiers & NSShiftKeyMask)) {
+                    NSString *unshifted = unshiftedCharacterForEvent(event);
+                    if (unshifted != nil)
+                        matches = [key isEqualToString: unshifted] ||
+                                  [[key lowercaseString] isEqualToString: [unshifted lowercaseString]];
+                }
+            } else if (!(itemModifiers & NSShiftKeyMask) &&
+                       (effectiveModifiers & NSShiftKeyMask) &&
+                       [[key uppercaseString] isEqualToString: [key lowercaseString]] &&
+                       modifiersMatchItem(effectiveModifiers & ~NSShiftKeyMask, itemModifiers) &&
+                       [key isEqualToString: characters]) {
+                // Allow shifted punctuation equivalents (e.g. Cmd+?) declared without NSShiftKeyMask.
+                NSString *unshifted = unshiftedCharacterForEvent(event);
+                matches = (unshifted != nil && ![key isEqualToString: unshifted]);
+            }
         }
 
-        if (modifierMatch && ([key length] != 0)) {
-
-            // Explicit Shift on a lowercase equivalent also accepts its
-            // uppercase event spelling. Keep the exact match for backends
-            // that report an unshifted charactersIgnoringModifiers value.
-            BOOL matches = [key isEqualToString: characters] ||
-                           [[key lowercaseString] isEqualToString: [characters lowercaseString]];
-            if (matches) {
-                /* This *must* accurately reflect menu validation when ignoring
-                   or processing key equivalents. Relying on update to keep
-                   isEnabled in the proper state is unfortunately too tenuous.
-                 */
-                if ([item isEnabled] && itemIsEnabled(item))
-                    return [NSApp sendAction: [item action]
-                                          to: [item target]
-                                        from: item];
-            }
+        if (matches) {
+            /* This *must* accurately reflect menu validation when ignoring
+               or processing key equivalents. Relying on update to keep
+               isEnabled in the proper state is unfortunately too tenuous.
+             */
+            if ([item isEnabled] && itemIsEnabled(item))
+                return [NSApp sendAction: [item action]
+                                      to: [item target]
+                                    from: item];
         }
 
         if ([[item submenu] performKeyEquivalent: event])

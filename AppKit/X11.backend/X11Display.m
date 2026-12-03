@@ -19,6 +19,7 @@
  SOFTWARE. */
 
 #import "X11Display.h"
+#import "NSEvent_keyboard.h"
 #import "NSEvent_mouse.h"
 #import "X11Cursor.h"
 #import "X11Pasteboard.h"
@@ -1550,6 +1551,13 @@ static BOOL relativeEventPoint(Display *dpy, X11Window *window, const X11Relativ
                  charactersIgnoringModifiers: strIg
                                    isARepeat: isARepeat
                                      keyCode: carbonKeyCode];
+        if ((modifierFlags & NSShiftKeyMask) && [event isKindOfClass: [NSEvent_keyboard class]]) {
+            uint16_t unshiftedCode = (uint16_t) X11KeySymToUCS(X11KeySymUnshifted(&ev->xkey));
+            NSString *unshifted = unshiftedCode != 0
+                    ? [NSString stringWithCharacters: &unshiftedCode length: 1]
+                    : @"";
+            [(NSEvent_keyboard *) event _setUnshiftedCharacters: unshifted];
+        }
 
         [self postEvent: event atStart: NO];
 

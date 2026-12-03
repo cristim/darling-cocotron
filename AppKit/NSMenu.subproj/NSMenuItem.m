@@ -476,16 +476,16 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
 }
 
 - (NSString *) _keyEquivalentDescription {
+    if ([_keyEquivalent length] == 0)
+        return @"";
     NSString *result = @"";
     NSString *uppercaseKey = [_keyEquivalent uppercaseString];
     NSString *lowercaseKey = [_keyEquivalent lowercaseString];
     NSDictionary *keyNames = [[self class] keyNames];
     NSString *keyName;
     NSString *command = nil, *alt = nil;
-    if (![_keyEquivalent
-                isEqualToString: lowercaseKey]) // [key
-                                                // isEqualToString:uppercaseKey]
-                                                // doesn't work for numbers
+    if ((_keyEquivalentModifierMask & NSShiftKeyMask) ||
+        ![_keyEquivalent isEqualToString: lowercaseKey])
         result = @"Shift+";
 
     if (_keyEquivalentModifierMask & NSCommandKeyMask)
