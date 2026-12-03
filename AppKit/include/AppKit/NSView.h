@@ -202,6 +202,7 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeAllScreens;
         BOOL _hasFrameTransform;
         // Set by -setMaskView:.
         NSView *_maskView;
+        BOOL _opaqueOverride;   // set by the private -setOpaque:, read by the base -isOpaque
     NS_EXTRA_IVARS_END(NSView)
 }
 

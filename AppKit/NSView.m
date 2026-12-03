@@ -1270,7 +1270,14 @@ static inline void buildTransformsIfNeeded(NSView *self) {
 }
 
 - (BOOL) isOpaque {
-    return NO;
+    return NS_EXTRA(NSView, self)->_opaqueOverride;
+}
+
+// QUIRK: private -setOpaque: (SwiftUI's views send it): the base -isOpaque answers what was set, NO until then; a subclass
+// that overrides -isOpaque keeps its own answer. Evidence tier: inference (name; a run of Xcode under Darling). Test:
+// tests/appkit-view-set-opaque.m
+- (void) setOpaque: (BOOL) flag {
+    NS_EXTRA(NSView, self)->_opaqueOverride = flag;
 }
 
 - (BOOL) isDrawingFindIndicator {

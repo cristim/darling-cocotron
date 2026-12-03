@@ -17,7 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AppKit/NSApplication.h>
 #import <AppKit/NSButton.h>
+#import <AppKit/NSTextField.h>
 #import <AppKit/NSView.h>
 #import <AppKit/NSWindow.h>
 #import "NSConstraintBasedLayoutHostingView.h"
@@ -84,6 +86,15 @@ static char contentStyleKey, glassContextKey, vibrantKey, propagatesKey, autolay
 
 // No glass ("Solarium") drawing exists here.
 - (BOOL) _hasSolariumAppearance { return NO; }
+
+// The size the view would take when laid out in the proposed size: the proposed dimension on a fixed axis, the view's
+// fitting size on the others (the axes are a mask of 1 << NSLayoutConstraintOrientation: 1 horizontal, 2 vertical).
+// Returns an NSSize (typed). Evidence tier: inference (name and the NSSize shape the collector run suggests).
+- (NSSize) _layoutSizeThatFits: (NSSize) size fixedAxes: (NSInteger) axes {
+    NSSize fitting = [self fittingSize];
+
+    return NSMakeSize((axes & 1) ? size.width : fitting.width, (axes & 2) ? size.height : fitting.height);
+}
 
 - (NSInteger) _focusGroupIdentifier { return storedInteger(self, &focusGroupIdentifierKey); }
 - (void) set_focusGroupIdentifier: (NSInteger) value { storeInteger(self, &focusGroupIdentifierKey, value); }
@@ -191,12 +202,48 @@ static char allowsAnyValidResponderKey, sharingButtonKey;
 
 @end
 
+// Private: whether the application should suppress HDR content (macOS 26 posts NSApplicationShouldBeginSuppressing...
+// notifications when it should). Nothing posts them here and there is no HDR display path, so the answer is NO.
+// Evidence tier: inference (name; the collector saw it sent to Xcode's application object). Test:
+// tests/appkit-application-suppress-hdr-content.m
+@interface NSApplication (DarlingHDRSuppression)
+@end
+
+@implementation NSApplication (DarlingHDRSuppression)
+
+- (BOOL) applicationShouldSuppressHDRContent { return NO; }
+
+@end
+
 static char cautionaryKey, controlEventTargetsKey;
 
 @interface NSButton (DarlingSwiftUISupport)
 @end
 
 @implementation NSButton (DarlingSwiftUISupport)
+
+// Public NSButton properties of macOS 10.12.2 and 10.15 (bezelColor, springLoaded) and the private contentView that
+// SwiftUI's button sets: stored as set (nil, NO and nil until then). Setting the content view makes it a subview of the
+// button (and removes the previous one); nothing here lays it out. Evidence tier for contentView: inference (collector).
+// Test: tests/appkit-button-stored-properties.m
+static char bezelColorKey, springLoadedKey, contentViewKey;
+
+- (NSColor *) bezelColor { return objc_getAssociatedObject(self, &bezelColorKey); }
+- (void) setBezelColor: (NSColor *) color { objc_setAssociatedObject(self, &bezelColorKey, color, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (BOOL) isSpringLoaded { return storedInteger(self, &springLoadedKey) != 0; }
+- (void) setSpringLoaded: (BOOL) flag { storeInteger(self, &springLoadedKey, flag); }
+
+- (NSView *) contentView { return objc_getAssociatedObject(self, &contentViewKey); }
+- (void) setContentView: (NSView *) view {
+    NSView *old = objc_getAssociatedObject(self, &contentViewKey);
+
+    if (old == view)
+        return;
+    [old removeFromSuperview];
+    objc_setAssociatedObject(self, &contentViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (view != nil)
+        [self addSubview: view];
+}
 
 - (BOOL) _usesCautionaryAppearanceWhenActionIsDestructive { return storedInteger(self, &cautionaryKey) != 0; }
 - (void) _setUsesCautionaryAppearanceWhenActionIsDestructive: (BOOL) flag { storeInteger(self, &cautionaryKey, flag); }
@@ -235,5 +282,21 @@ static char cautionaryKey, controlEventTargetsKey;
             count++;
     return count;
 }
+
+@end
+
+static char contentTypeKey, lineBreakStrategyKey;
+
+@interface NSTextField (DarlingSwiftUISupport)
+@end
+
+@implementation NSTextField (DarlingSwiftUISupport)
+
+// Public NSTextField properties (macOS 11 contentType, macOS 10.15 lineBreakStrategy), stored as set (nil and 0 until
+// then); the text system here does not use them. Test: tests/appkit-textfield-stored-properties.m
+- (NSString *) contentType { return objc_getAssociatedObject(self, &contentTypeKey); }
+- (void) setContentType: (NSString *) type { objc_setAssociatedObject(self, &contentTypeKey, type, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (NSUInteger) lineBreakStrategy { return (NSUInteger) storedInteger(self, &lineBreakStrategyKey); }
+- (void) setLineBreakStrategy: (NSUInteger) strategy { storeInteger(self, &lineBreakStrategyKey, (NSInteger) strategy); }
 
 @end
