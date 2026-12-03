@@ -40,6 +40,14 @@ NSString *const NSAppleMenuName = @"NSAppleMenuName";
 @synthesize allowsKeyEquivalentWhenHidden = _allowsKeyEquivalentWhenHidden;
 @synthesize identifier = _identifier;
 
+// QUIRK: the private class method +_systemImageNameForAction:tag: exists and answers nil instead of
+// raising for an unrecognized selector. Not documented. Evidence: inference (weakest tier), the selector was
+// seen in the unrecognized-selector exception raised while an application was launched under Darling; that nil
+// is what real AppKit answers is not observed. Test: appkit-view-menuitem-private-class-methods.m
++ (NSString *) _systemImageNameForAction: (SEL) action tag: (NSInteger) tag {
+    return nil;
+}
+
 + (NSMenuItem *) separatorItem {
     return [[[self alloc] initWithTitle: nil action: NULL
                           keyEquivalent: nil] autorelease];

@@ -233,6 +233,14 @@ static BOOL viewDrawsNothing(NSView *view) {
     return nil;
 }
 
+// QUIRK: a class method +clipsToBounds exists besides the instance property and answers NO.
+// Not documented. Evidence: inference (weakest tier), a class_getClassMethod() lookup of this selector
+// by an application launched under Darling returned NULL and the application then aborted; the value NO
+// is a choice, not observed on macOS. Test: appkit-view-menuitem-private-class-methods.m
++ (BOOL) clipsToBounds {
+    return NO;
+}
+
 + (NSFocusRingType) defaultFocusRingType {
     NSUnimplementedMethod();
     return 0;
