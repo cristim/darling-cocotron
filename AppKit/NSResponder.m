@@ -472,7 +472,7 @@ __attribute__((constructor)) static void installParagraphStyleCollector(void) {
         return;
     objectSignatureIMP = class_getMethodImplementation([NSObject class], @selector(methodSignatureForSelector:));
     objectForwardIMP = class_getMethodImplementation([NSObject class], @selector(forwardInvocation:));
-    const char *names[] = {"NSParagraphStyle", "NSImage", "NSStringDrawingContext"};
+    const char *names[] = {"NSParagraphStyle", "NSImage", "NSStringDrawingContext", "CALayer"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         Class collected = objc_getClass(names[i]);
         if (collected == Nil)
