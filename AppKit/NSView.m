@@ -2304,7 +2304,13 @@ static BOOL resizeAxis(CGFloat *origin, CGFloat *size, CGFloat oldSuperSize,
 }
 
 - (CALayer *) makeBackingLayer {
-    return [[[[[self class] layerClass] alloc] init] autorelease];
+    CALayer *layer = [[[[[self class] layerClass] alloc] init] autorelease];
+    // LOCAL EXPERIMENT, never for upstream. QUIRK: the backing layer's delegate is its view, as it is on macOS for a
+    // layer-backed view (documented for NSView's backing layer: the view is the delegate). SwiftUI reads it back.
+    // Evidence: inference (weakest tier); nothing observed. Test: tests/appkit-view-backing-layer-delegate.m
+    if ([layer delegate] == nil)
+        [layer setDelegate: (id) self];
+    return layer;
 }
 
 - (void) _removeLayerFromSuperlayer {
