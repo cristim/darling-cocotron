@@ -3769,7 +3769,12 @@ static const char NSTextViewListMarkerUpdatePendingKey;
     if (!differs || objc_getAssociatedObject(self, &NSTextViewListMarkerUpdatePendingKey) != nil)
         return;
     objc_setAssociatedObject(self, &NSTextViewListMarkerUpdatePendingKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [self performSelector: @selector(_darlingUpdateListMarkerViews) withObject: nil afterDelay: 0];
+    // Not the default mode only: dragging a scroller or tracking a menu runs the loop in another mode, the update would wait
+    // for the end of the drag (the pending flag stays set) and the markers would not follow the text.
+    [self performSelector: @selector(_darlingUpdateListMarkerViews)
+               withObject: nil
+               afterDelay: 0
+                  inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode]];
 }
 
 - (void) _darlingUpdateListMarkerViews {
