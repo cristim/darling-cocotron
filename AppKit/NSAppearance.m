@@ -56,6 +56,28 @@ BOOL NSSolariumEnabled(void) {
 
 static NSString *const NSAppearanceThreadKey = @"NSAppearanceCurrentDrawingAppearance";
 
+// DIAGNOSTIC AID, off by default: see NSResponder.m. In collection mode an unimplemented selector answers 0 and is
+// listed; otherwise both methods defer to the superclass.
+extern BOOL _DarlingCollectingSelectors(void);
+extern void _DarlingCollectSelector(id object, SEL selector);
+
+- (NSMethodSignature *) methodSignatureForSelector: (SEL) selector {
+    NSMethodSignature *signature = [super methodSignatureForSelector: selector];
+    if (signature == nil && _DarlingCollectingSelectors())
+        return [NSMethodSignature signatureWithObjCTypes: "q16@0:8"];
+    return signature;
+}
+
+- (void) forwardInvocation: (NSInvocation *) invocation {
+    if (!_DarlingCollectingSelectors()) {
+        [super forwardInvocation: invocation];
+        return;
+    }
+    _DarlingCollectSelector(self, [invocation selector]);
+    NSInteger zero = 0;
+    [invocation setReturnValue: &zero];
+}
+
 + (NSAppearance *) appearanceNamed: (NSAppearanceName) name {
     static NSMutableDictionary *appearances;
     @synchronized(self) {
