@@ -243,7 +243,7 @@ static int gGeometryObserverCount;
 @interface CALayer (DarlingLocalContentsSwizzle)
 @end
 
-static char contentsSwizzleKey, contentsMultiplyColorKey;
+static char contentsSwizzleKey, contentsMultiplyColorKey, contentsEDRKey, wantsEDRKey, contentsScalingKey;
 
 @implementation CALayer (DarlingLocalContentsSwizzle)
 - (NSString *) contentsSwizzle {
@@ -255,6 +255,12 @@ static char contentsSwizzleKey, contentsMultiplyColorKey;
 }
 // Also stored only: -contentsMultiplyColor (a CGColorRef, NULL until set) and its setter, the next property SwiftUI's
 // ImageLayer was sent (run sc9). Same QUIRK and test.
+- (CGFloat) contentsEDRStrength { return [objc_getAssociatedObject(self, &contentsEDRKey) doubleValue]; }
+- (void) setContentsEDRStrength: (CGFloat) value { objc_setAssociatedObject(self, &contentsEDRKey, [NSNumber numberWithDouble: value], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (BOOL) wantsExtendedDynamicRangeContent { return [objc_getAssociatedObject(self, &wantsEDRKey) boolValue]; }
+- (void) setWantsExtendedDynamicRangeContent: (BOOL) flag { objc_setAssociatedObject(self, &wantsEDRKey, [NSNumber numberWithBool: flag], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (NSString *) contentsScaling { NSString *v = objc_getAssociatedObject(self, &contentsScalingKey); return v != nil ? v : @"stretch"; }
+- (void) setContentsScaling: (NSString *) value { objc_setAssociatedObject(self, &contentsScalingKey, value, OBJC_ASSOCIATION_COPY_NONATOMIC); }
 - (CGColorRef) contentsMultiplyColor {
     return (CGColorRef) objc_getAssociatedObject(self, &contentsMultiplyColorKey);
 }
@@ -3935,7 +3941,45 @@ static void storeInteger(id object, const void *key, NSInteger value) {
     objc_setAssociatedObject(object, key, [NSNumber numberWithInteger: value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static char semanticContextKey, glassContextKey, vibrantKey, propagatesKey, autolayoutKey, contentStyleKey, ignoreHitTestKey;
+static char flippedStoredKey, focusGroupIdentifierKey, focusGroupPriorityKey, opaqueKey, semanticContextKey, glassContextKey, vibrantKey, propagatesKey, autolayoutKey, contentStyleKey, ignoreHitTestKey;
+
+// LOCAL EXPERIMENT, never for upstream. QUIRK: more private and SwiftUI-facing view methods with their real C types
+// (the collector's NSInteger 0 is wrong for a struct or an out parameter). Evidence: inference (weakest tier), names and
+// argument shapes seen in the selector collector while Xcode launched under Darling; nothing here is observed on macOS.
+// -_baselineOffsetsAtSize: answers two CGFloat baseline offsets (zero here); the artwork-size method writes zero sizes
+// and insets through its out parameters and answers YES (BOOL assumed); the rest store or do nothing.
+// Test: tests/appkit-nsview-typed-spi.m
+typedef struct { CGFloat first; CGFloat last; } DarlingBaselineOffsets;
+
+- (DarlingBaselineOffsets) _baselineOffsetsAtSize: (NSSize) size {
+    DarlingBaselineOffsets offsets = { 0, 0 };
+    return offsets;
+}
+
+- (BOOL) _getIntrinsicArtworkSize: (NSSize *) artwork alignmentRectInsets: (NSEdgeInsets *) alignment
+               idealContentInsets: (NSEdgeInsets *) ideal maxContentInsets: (NSEdgeInsets *) maximum
+{
+    if (artwork != NULL)
+        *artwork = NSZeroSize;
+    if (alignment != NULL)
+        *alignment = NSEdgeInsetsMake(0, 0, 0, 0);
+    if (ideal != NULL)
+        *ideal = NSEdgeInsetsMake(0, 0, 0, 0);
+    if (maximum != NULL)
+        *maximum = NSEdgeInsetsMake(0, 0, 0, 0);
+    return YES;
+}
+
+- (void) _primitiveSetNextKeyView: (NSView *) view { [self setNextKeyView: view]; }
+- (void) _recursiveSetDefaultKeyViewLoop {}
+- (void) noteFocusRingMaskChanged {}
+- (NSInteger) _focusGroupIdentifier { return storedInteger(self, &focusGroupIdentifierKey); }
+- (void) set_focusGroupIdentifier: (NSInteger) value { storeInteger(self, &focusGroupIdentifierKey, value); }
+- (NSInteger) _focusGroupPriority { return storedInteger(self, &focusGroupPriorityKey); }
+- (void) set_focusGroupPriority: (NSInteger) value { storeInteger(self, &focusGroupPriorityKey, value); }
+- (BOOL) isOpaqueStored { return storedInteger(self, &opaqueKey) != 0; }
+- (void) setOpaque: (BOOL) flag { storeInteger(self, &opaqueKey, flag); }
+
 
 - (NSInteger) _semanticContext { return storedInteger(self, &semanticContextKey); }
 - (void) _setSemanticContext: (NSInteger) context { storeInteger(self, &semanticContextKey, context); }
@@ -3950,6 +3994,8 @@ static char semanticContextKey, glassContextKey, vibrantKey, propagatesKey, auto
 
 - (BOOL) _userInterfaceLayoutDirectionPropagatesToDescendants { return storedInteger(self, &propagatesKey) != 0; }
 - (void) _setUserInterfaceLayoutDirectionPropagatesToDescendants: (BOOL) flag { storeInteger(self, &propagatesKey, flag); }
+
+- (void) setFlipped: (BOOL) flag { storeInteger(self, &flippedStoredKey, flag); }
 
 - (BOOL) _wantsToHostAutolayoutEngine { return storedInteger(self, &autolayoutKey) != 0; }
 - (void) _setWantsToHostAutolayoutEngine: (BOOL) flag { storeInteger(self, &autolayoutKey, flag); }

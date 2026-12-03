@@ -28,7 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSWindow.h>
 #import <objc/runtime.h>
 
-static char contentViewKey, bezelColorKey, springLoadedKey, cautionaryKey;
+static char borderShapeKey, contentViewKey, bezelColorKey, springLoadedKey, cautionaryKey;
 
 @implementation NSButton
 
@@ -66,6 +66,9 @@ static char contentViewKey, bezelColorKey, springLoadedKey, cautionaryKey;
 
 - (void) addTarget: (id) target action: (SEL) action forControlEvents: (NSUInteger) events {
 }
+
+- (NSInteger) borderShape { return [objc_getAssociatedObject(self, &borderShapeKey) integerValue]; }
+- (void) setBorderShape: (NSInteger) shape { objc_setAssociatedObject(self, &borderShapeKey, [NSNumber numberWithInteger: shape], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 
 - (void) removeTarget: (id) target action: (SEL) action forControlEvents: (NSUInteger) events {
 }

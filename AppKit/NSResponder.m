@@ -431,13 +431,25 @@ BOOL _DarlingCollectingSelectors(void) {
     return collectorPath != NULL;
 }
 
+// "private" or "public", plus NEEDS-TYPED for a name that suggests a struct or floating point return (read from other
+// registers than the NSInteger 0 the collector answers), so such selectors are seen and typed by hand.
+static NSString *collectorKind(SEL selector) {
+    const char *name = sel_getName(selector);
+    NSString *string = [NSString stringWithUTF8String: name];
+    BOOL typed = [string hasPrefix: @"measure"];
+    for (NSString *suffix in @[@"Size", @"Rect", @"Insets", @"Offsets", @"Strength", @"Scale", @"Alpha", @"Height", @"Width"])
+        if ([string hasSuffix: suffix] || [string rangeOfString: [suffix stringByAppendingString: @":"]].location != NSNotFound)
+            typed = YES;
+    return [NSString stringWithFormat: @"%s%s", name[0] == '_' ? "private" : "public", typed ? " NEEDS-TYPED" : ""];
+}
+
 void _DarlingCollectSelector(id object, SEL selector) {
     NSMutableString *chain = [NSMutableString string];
     for (Class c = object_getClass(object); c != Nil; c = class_getSuperclass(c))
         [chain appendFormat: @"%s%s", [chain length] ? ">" : "", class_getName(c)];
     NSString *key = [NSString stringWithFormat: @"%s\t%s\t%s\t%@\tcontentView=%c,setContentView:=%c",
             class_getName(object_getClass(object)), sel_getName(selector),
-            sel_getName(selector)[0] == '_' ? "private" : "public", chain,
+            [collectorKind(selector) UTF8String], chain,
             [object respondsToSelector: sel_registerName("contentView")] ? 'Y' : 'N',
             [object respondsToSelector: sel_registerName("setContentView:")] ? 'Y' : 'N'];
     BOOL isNew;
