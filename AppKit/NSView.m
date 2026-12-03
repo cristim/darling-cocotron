@@ -3835,6 +3835,14 @@ static NSInteger layoutPassDepth;
     }
 }
 
+// QUIRK: the private -_effectiveSemanticContext exists and answers 0 as an NSInteger. Not documented. Evidence:
+// inference (weakest tier), SwiftUI sent it to its hosting view while Xcode launched under Darling and the
+// unrecognized-selector exception ended the launch. The return type is UNKNOWN: 0 is chosen because an integer enum
+// default, NO and nil all read as zero; no macOS observation. Test: tests/appkit-nsview-effective-semantic-context.m
+- (NSInteger) _effectiveSemanticContext {
+    return 0;
+}
+
 - (BOOL) clipsToBounds {
     return _clipsToBounds;
 }
