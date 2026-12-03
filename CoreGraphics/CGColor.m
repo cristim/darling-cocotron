@@ -18,6 +18,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CGColor.h>
+#import <CoreGraphics/CGColorSpace.h>
+#import <CoreGraphics/CGImage.h>
 #import <Onyx2D/O2Color.h>
 #import <Onyx2D/O2ColorSpace.h>
 
@@ -45,6 +47,30 @@ void CGColorRelease(CGColorRef self) {
 CGColorRef CGColorCreate(CGColorSpaceRef colorSpace, const CGFloat *components)
 {
     return (CGColorRef)O2ColorCreate((O2ColorSpaceRef)colorSpace, components);
+}
+
+// macOS 26 (CGColor.h): a color carries a content headroom, 0 when unknown. The color space must be an HDR space or an
+// extended range RGB space (otherwise NULL); a headroom must be 0 or at least 1; with an HDR space, 0 requests the default
+// headroom the space implies (the same typical value CGImage uses). Not documented: a NULL space gives NULL here.
+// Evidence tier: documentation in the SDK header plus the CGImage sibling; Test: tests/coregraphics-color-content-headroom.c
+CGColorRef CGColorCreateWithContentHeadroom(float headroom, CGColorSpaceRef space, CGFloat red, CGFloat green, CGFloat blue, CGFloat alpha) {
+    if (space == NULL || !(headroom == 0 || headroom >= 1) ||
+        !(CGColorSpaceUsesITUR_2100TF(space) ||
+          (CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB && CGColorSpaceUsesExtendedRange(space))))
+        return NULL;
+    if (headroom == 0 && CGColorSpaceUsesITUR_2100TF(space))
+        headroom = kCGDefaultHDRImageContentHeadroom;
+
+    CGFloat components[4] = {red, green, blue, alpha};
+    CGColorRef base = CGColorCreate(space, components);
+    CGColorRef color = base != NULL ? (CGColorRef)O2ColorCreateCopyWithContentHeadroom((O2ColorRef)base, headroom) : NULL;
+
+    CGColorRelease(base);
+    return color;
+}
+
+float CGColorGetContentHeadroom(CGColorRef color) {
+    return O2ColorGetContentHeadroom((O2ColorRef)color);
 }
 
 CGColorRef CGColorCreateGenericGray(CGFloat gray, CGFloat a) {
