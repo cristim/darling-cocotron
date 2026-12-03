@@ -353,6 +353,7 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
             _headIndent == other->_headIndent &&
             _tailIndent == other->_tailIndent &&
             _alignment == other->_alignment &&
+            _horizontalAlignment == other->_horizontalAlignment &&
             _lineBreakMode == other->_lineBreakMode &&
             _minimumLineHeight == other->_minimumLineHeight &&
             _maximumLineHeight == other->_maximumLineHeight &&
@@ -372,6 +373,18 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
              [_textBlocks isEqual: other->_textBlocks]) &&
             (_textLists == other->_textLists ||
              [_textLists isEqual: other->_textLists]));
+}
+
+// Equal styles hash equal: only integer fields and counts that isEqual: compares (not the floats: 0.0 and -0.0 are equal).
+- (NSUInteger) hash {
+    NSUInteger hash = (NSUInteger) _alignment;
+    hash = hash * 31 + (NSUInteger) _horizontalAlignment;
+    hash = hash * 31 + (NSUInteger) _writingDirection;
+    hash = hash * 31 + (NSUInteger) _lineBreakMode;
+    hash = hash * 31 + (NSUInteger) _headerLevel;
+    hash = hash * 31 + [_tabStops count];
+    hash = hash * 31 + [_textLists count];
+    return hash;
 }
 
 - (NSString *) description {
