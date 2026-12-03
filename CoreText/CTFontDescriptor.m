@@ -446,3 +446,24 @@ CFStringRef CTFontDescriptorCopyNameForSystemFontOfWeight(CGFloat weight)
 {
     return CFStringCreateCopy(kCFAllocatorDefault, CFSTR("San Francisco"));
 }
+
+// Ported from upstream darling-cocotron commit 8b2ac25ef (CoreText SwiftUI SPIs), which this base predates; adapted to
+// this base's helpers (CTFontCopyTraits instead of fontTraits, no ktFont). Upstream's comments and tests are kept in
+// spirit: the values are placeholders, NEEDS-REAL-MAC for each. Test: tests/coretext-swiftui-font-spis.m
+
+CGFloat CTFontDescriptorGetWeight(CTFontDescriptorRef descriptor)
+{
+    if (descriptor == NULL)
+        return 0.0;
+    CGFloat weight = 0.0;
+    BOOL found = NO;
+    CFDictionaryRef traits = CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute);
+    if (traits != NULL && CFGetTypeID(traits) == CFDictionaryGetTypeID()) {
+        CFNumberRef value = CFDictionaryGetValue(traits, kCTFontWeightTrait);
+        if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID())
+            found = CFNumberGetValue(value, kCFNumberCGFloatType, &weight);
+    }
+    if (traits != NULL)
+        CFRelease(traits);
+    return found ? weight : 0.0; /* kCTFontWeightRegular; upstream also maps bold to kCTFontWeightBold, NEEDS-REAL-MAC */
+}

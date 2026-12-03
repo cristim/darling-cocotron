@@ -1237,3 +1237,58 @@ CGSize CTFontGetMaximumAdvance(CTFontRef font)
         return CGSizeZero;
     return CGSizeMake(scaled(font, face->max_advance_width), 0);
 }
+
+// Ported from upstream darling-cocotron commit 8b2ac25ef (CoreText SwiftUI SPIs), which this base predates; adapted to
+// this base's helpers (CTFontCopyTraits instead of fontTraits, no ktFont). Upstream's comments and tests are kept in
+// spirit: the values are placeholders, NEEDS-REAL-MAC for each. Test: tests/coretext-swiftui-font-spis.m
+
+CGFloat CTFontGetWeight(CTFontRef font)
+{
+    if (font == NULL)
+        return 0.0;
+    CGFloat weight = 0.0;
+    CFDictionaryRef traits = CTFontCopyTraits(font);
+    if (traits != NULL) {
+        CFNumberRef value = CFDictionaryGetValue(traits, kCTFontWeightTrait);
+        if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID())
+            CFNumberGetValue(value, kCFNumberCGFloatType, &weight);
+        CFRelease(traits);
+    }
+    return weight;
+}
+
+CFCharacterSetRef CTFontCopySystemUIFontExcessiveLineHeightCharacterSet(void)
+{
+    return CFCharacterSetCreateWithCharactersInRange(kCFAllocatorDefault, CFRangeMake(0, 0));
+}
+
+CFStringRef CTFontCopyTallestTextStyleLanguageForString(CFStringRef string)
+{
+    (void) string;
+    return NULL;
+}
+
+bool CTFontGetLanguageAwareOutsets(CTFontRef font, CGFloat *left, CGFloat *top, CGFloat *right, CGFloat *bottom)
+{
+    (void) font;
+    if (left != NULL)
+        *left = 0.0;
+    if (top != NULL)
+        *top = 0.0;
+    if (right != NULL)
+        *right = 0.0;
+    if (bottom != NULL)
+        *bottom = 0.0;
+    return false;
+}
+
+bool CTFontGetClippingMetrics(CTFontRef font, CGFloat *ascent, CGFloat *descent)
+{
+    if (font == NULL)
+        return false;
+    if (ascent != NULL)
+        *ascent = CTFontGetAscent(font);
+    if (descent != NULL)
+        *descent = CTFontGetDescent(font);
+    return false;
+}

@@ -444,7 +444,7 @@ void _DarlingCollectSelector(id object, SEL selector) {
         writeCollectedSelectors();
 }
 
-// The same overrides for NSParagraphStyle (UIFoundation, which cannot link to AppKit) and NSImage, added at load and
+// The same overrides for NSParagraphStyle (UIFoundation, which cannot link to AppKit) NSImage and NSStringDrawingContext, added at load and
 // only in collection mode; subclasses inherit them.
 static IMP objectSignatureIMP, objectForwardIMP;
 
@@ -466,7 +466,7 @@ __attribute__((constructor)) static void installParagraphStyleCollector(void) {
         return;
     objectSignatureIMP = class_getMethodImplementation([NSObject class], @selector(methodSignatureForSelector:));
     objectForwardIMP = class_getMethodImplementation([NSObject class], @selector(forwardInvocation:));
-    const char *names[] = {"NSParagraphStyle", "NSImage"};
+    const char *names[] = {"NSParagraphStyle", "NSImage", "NSStringDrawingContext"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         Class collected = objc_getClass(names[i]);
         if (collected == Nil)

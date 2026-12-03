@@ -152,3 +152,24 @@ bool CTParagraphStyleGetValueForSpecifier(CTParagraphStyleRef style, CTParagraph
     else memcpy(buffer, &style->values[spec], valueSize(spec));
     return true;
 }
+
+// Ported from upstream darling-cocotron commit 8b2ac25ef (CoreText SwiftUI SPIs), which this base predates; adapted to
+// this base's helpers (CTFontCopyTraits instead of fontTraits, no ktFont). Upstream's comments and tests are kept in
+// spirit: the values are placeholders, NEEDS-REAL-MAC for each. Test: tests/coretext-swiftui-font-spis.m
+
+uint8_t CTParagraphStyleGetCompositionLanguageForLanguage(CFStringRef language) {
+    if (language == NULL)
+        return 0; /* kCTCompositionLanguageUnset */
+    if (CFStringHasPrefix(language, CFSTR("ja")))
+        return 2; /* kCTCompositionLanguageJapanese */
+    if (CFStringHasPrefix(language, CFSTR("zh-Hans")) ||
+        CFStringHasPrefix(language, CFSTR("zh_Hans")) ||
+        CFEqual(language, CFSTR("zh-CN")))
+        return 3; /* kCTCompositionLanguageSimplifiedChinese */
+    if (CFStringHasPrefix(language, CFSTR("zh-Hant")) ||
+        CFStringHasPrefix(language, CFSTR("zh_Hant")) ||
+        CFEqual(language, CFSTR("zh-TW")) ||
+        CFEqual(language, CFSTR("zh-HK")))
+        return 4; /* kCTCompositionLanguageTraditionalChinese */
+    return 1; /* kCTCompositionLanguageNone */
+}
