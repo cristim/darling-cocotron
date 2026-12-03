@@ -28,7 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSWindow.h>
 #import <objc/runtime.h>
 
-static char contentViewKey, glassMaterialContextKey;
+static char contentViewKey, bezelColorKey, springLoadedKey, cautionaryKey;
 
 @implementation NSButton
 
@@ -67,8 +67,17 @@ static char contentViewKey, glassMaterialContextKey;
 - (void) addTarget: (id) target action: (SEL) action forControlEvents: (NSUInteger) events {
 }
 
-- (void) set_glassMaterialContext: (NSInteger) context {
-    objc_setAssociatedObject(self, &glassMaterialContextKey, [NSNumber numberWithInteger: context], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+- (void) removeTarget: (id) target action: (SEL) action forControlEvents: (NSUInteger) events {
+}
+
+// Stored only: SwiftUI's button sets these and nothing here draws with them.
+- (NSColor *) bezelColor { return objc_getAssociatedObject(self, &bezelColorKey); }
+- (void) setBezelColor: (NSColor *) color { objc_setAssociatedObject(self, &bezelColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (BOOL) isSpringLoaded { return [objc_getAssociatedObject(self, &springLoadedKey) boolValue]; }
+- (void) setSpringLoaded: (BOOL) flag { objc_setAssociatedObject(self, &springLoadedKey, [NSNumber numberWithBool: flag], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (BOOL) _usesCautionaryAppearanceWhenActionIsDestructive { return [objc_getAssociatedObject(self, &cautionaryKey) boolValue]; }
+- (void) _setUsesCautionaryAppearanceWhenActionIsDestructive: (BOOL) flag {
+    objc_setAssociatedObject(self, &cautionaryKey, [NSNumber numberWithBool: flag], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 + (Class) cellClass {

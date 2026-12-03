@@ -3835,25 +3835,69 @@ static NSInteger layoutPassDepth;
     }
 }
 
-// QUIRK: the private -_effectiveSemanticContext exists and answers 0 as an NSInteger. Not documented. Evidence:
-// inference (weakest tier), SwiftUI sent it to its hosting view while Xcode launched under Darling and the
-// unrecognized-selector exception ended the launch. The return type is UNKNOWN: 0 is chosen because an integer enum
-// default, NO and nil all read as zero; no macOS observation. Test: tests/appkit-nsview-effective-semantic-context.m
-- (NSInteger) _effectiveSemanticContext {
-    return 0;
+// LOCAL EXPERIMENT, never for upstream. QUIRK: private state that SwiftUI sets and reads on the views of its hosting
+// view is kept as stored values (a setter stores, the getter returns it, 0 or NO until set), instead of constant answers,
+// because a constant 0 for a value SwiftUI had set made it use a bad object. Not documented. Evidence: inference
+// (weakest tier), the selectors were sent to SwiftUI's views while Xcode launched under Darling (local selector
+// collector); what each means on macOS is not observed, and the "effective" values here are simply the stored ones.
+// Ported from upstream darling-cocotron (74826b6be, which this base predates), adapted to associated objects:
+// -_semanticContext/-_setSemanticContext:, -ignoreHitTest/-setIgnoreHitTest: (stored only; hit testing here does not
+// honour it) and -measureMin:max:ideal:. Test: tests/appkit-nsview-swiftui-stored-state.m
+static NSInteger storedInteger(id object, const void *key) {
+    return [objc_getAssociatedObject(object, key) integerValue];
 }
 
-// QUIRK: the private -_effectiveGlassMaterialContext and -_vibrantBlendingStyleForSubtree exist and answer 0 as an
-// NSInteger. Not documented. Evidence: inference (weakest tier), SwiftUI sent them to its hosting view while Xcode
-// launched under Darling (found by the local selector collector) and the unrecognized-selector exception ended the
-// launch. The return types are UNKNOWN: zero reads as an integer default, NO or nil; no macOS observation.
-// Test: tests/appkit-nsview-glass-vibrant-context.m
-- (NSInteger) _effectiveGlassMaterialContext {
-    return 0;
+static void storeInteger(id object, const void *key, NSInteger value) {
+    objc_setAssociatedObject(object, key, [NSNumber numberWithInteger: value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-- (NSInteger) _vibrantBlendingStyleForSubtree {
-    return 0;
+static char semanticContextKey, glassContextKey, vibrantKey, propagatesKey, autolayoutKey, contentStyleKey, ignoreHitTestKey;
+
+- (NSInteger) _semanticContext { return storedInteger(self, &semanticContextKey); }
+- (void) _setSemanticContext: (NSInteger) context { storeInteger(self, &semanticContextKey, context); }
+- (NSInteger) _effectiveSemanticContext { return storedInteger(self, &semanticContextKey); }
+
+- (NSInteger) _glassMaterialContext { return storedInteger(self, &glassContextKey); }
+- (void) set_glassMaterialContext: (NSInteger) context { storeInteger(self, &glassContextKey, context); }
+- (NSInteger) _effectiveGlassMaterialContext { return storedInteger(self, &glassContextKey); }
+
+- (NSInteger) _vibrantBlendingStyleForSubtree { return storedInteger(self, &vibrantKey); }
+- (void) _setVibrantBlendingStyleForSubtree: (NSInteger) style { storeInteger(self, &vibrantKey, style); }
+
+- (BOOL) _userInterfaceLayoutDirectionPropagatesToDescendants { return storedInteger(self, &propagatesKey) != 0; }
+- (void) _setUserInterfaceLayoutDirectionPropagatesToDescendants: (BOOL) flag { storeInteger(self, &propagatesKey, flag); }
+
+- (BOOL) _wantsToHostAutolayoutEngine { return storedInteger(self, &autolayoutKey) != 0; }
+- (void) _setWantsToHostAutolayoutEngine: (BOOL) flag { storeInteger(self, &autolayoutKey, flag); }
+
+- (NSInteger) contentStyle { return storedInteger(self, &contentStyleKey); }
+- (void) setContentStyle: (NSInteger) style { storeInteger(self, &contentStyleKey, style); }
+- (NSInteger) effectiveContentStyle { return storedInteger(self, &contentStyleKey); }
+
+- (BOOL) ignoreHitTest { return storedInteger(self, &ignoreHitTestKey) != 0; }
+- (void) setIgnoreHitTest: (BOOL) ignore { storeInteger(self, &ignoreHitTestKey, ignore); }
+
+- (void) measureMin: (NSSize *) min max: (NSSize *) max ideal: (NSSize *) ideal {
+    NSSize fitting = [self fittingSize];
+    NSSize intrinsic = [self intrinsicContentSize];
+    NSSize base = NSMakeSize(intrinsic.width != NSViewNoIntrinsicMetric ? intrinsic.width : fitting.width,
+                             intrinsic.height != NSViewNoIntrinsicMetric ? intrinsic.height : fitting.height);
+    NSSize compression = NSMakeSize([self contentCompressionResistancePriorityForOrientation: NSLayoutConstraintOrientationHorizontal],
+                                    [self contentCompressionResistancePriorityForOrientation: NSLayoutConstraintOrientationVertical]);
+    NSSize hugging = NSMakeSize([self contentHuggingPriorityForOrientation: NSLayoutConstraintOrientationHorizontal],
+                                [self contentHuggingPriorityForOrientation: NSLayoutConstraintOrientationVertical]);
+    if (ideal != NULL)
+        *ideal = base;
+    if (min != NULL)
+        *min = NSMakeSize(compression.width >= NSLayoutPriorityDefaultHigh ? base.width : 0,
+                          compression.height >= NSLayoutPriorityDefaultHigh ? base.height : 0);
+    if (max != NULL)
+        *max = NSMakeSize(hugging.width >= NSLayoutPriorityDefaultHigh ? base.width : CGFLOAT_MAX,
+                          hugging.height >= NSLayoutPriorityDefaultHigh ? base.height : CGFLOAT_MAX);
+}
+
+- (void) measureMin: (NSSize *) min max: (NSSize *) max ideal: (NSSize *) ideal stretchingPriority: (NSLayoutPriority) priority {
+    [self measureMin: min max: max ideal: ideal];
 }
 
 - (BOOL) clipsToBounds {

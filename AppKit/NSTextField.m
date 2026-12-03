@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import <objc/runtime.h>
 #import "NSKeyValueBinding/NSObject+BindingSupport.h"
 #import "NSKeyValueBinding/NSTextFieldBinder.h"
 #import <AppKit/NSApplication.h>
@@ -44,7 +45,26 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @end
 
+static char writingToolsKey, writingToolsAffordanceKey, contentTypeKey, lineBreakStrategyKey;
+
 @implementation NSTextField
+
+// LOCAL EXPERIMENT, never for upstream. QUIRK: -allowsWritingTools, -allowsWritingToolsAffordance, -contentType and
+// -lineBreakStrategy and their setters exist and only store their value (NO, nil, 0 until set). Not documented here.
+// Evidence: inference (weakest tier), SwiftUI's text field subclass was sent the setters while Xcode launched under
+// Darling; nothing here acts on them. Test: tests/appkit-nstextfield-stored-state.m
+- (BOOL) allowsWritingTools { return [objc_getAssociatedObject(self, &writingToolsKey) boolValue]; }
+- (void) setAllowsWritingTools: (BOOL) flag { objc_setAssociatedObject(self, &writingToolsKey, [NSNumber numberWithBool: flag], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (BOOL) allowsWritingToolsAffordance { return [objc_getAssociatedObject(self, &writingToolsAffordanceKey) boolValue]; }
+- (void) setAllowsWritingToolsAffordance: (BOOL) flag {
+    objc_setAssociatedObject(self, &writingToolsAffordanceKey, [NSNumber numberWithBool: flag], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (NSString *) contentType { return objc_getAssociatedObject(self, &contentTypeKey); }
+- (void) setContentType: (NSString *) type { objc_setAssociatedObject(self, &contentTypeKey, type, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (NSInteger) lineBreakStrategy { return [objc_getAssociatedObject(self, &lineBreakStrategyKey) integerValue]; }
+- (void) setLineBreakStrategy: (NSInteger) strategy {
+    objc_setAssociatedObject(self, &lineBreakStrategyKey, [NSNumber numberWithInteger: strategy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 @synthesize preferredMaxLayoutWidth = _preferredMaxLayoutWidth;
 
