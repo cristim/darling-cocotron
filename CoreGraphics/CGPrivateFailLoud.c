@@ -73,3 +73,24 @@ CG_FAIL_LOUD(CGPDFDocumentCopyOutputIntents)
 CG_FAIL_LOUD(CGSDisableUpdateToken)                // Calendar
 CG_FAIL_LOUD(CGSReenableUpdateToken)               // Calendar
 CG_FAIL_LOUD(CGFontGetParserFont)                  // Font Book
+
+// Private font-rasterizer and window-server functions that Xcode imports. No permitted source documents their
+// arguments or results (their names do not even say whether CGFontQuantumZero is a function or a constant), so a
+// call aborts instead of answering. Evidence tier: none beyond the imported names.
+CG_FAIL_LOUD(CGFontGetGlyphIdentifiers)
+CG_FAIL_LOUD(CGFontGetQuantizationLevelWithStyle)
+CG_FAIL_LOUD(CGFontQuantumZero)
+CG_FAIL_LOUD(CGFontRenderingGetCustomAntialiasingStyle)
+CG_FAIL_LOUD(CGGlyphBuilderCreate)
+CG_FAIL_LOUD(CGGlyphBuilderLockBitmaps)
+CG_FAIL_LOUD(CGGlyphBuilderRelease)
+CG_FAIL_LOUD(CGGlyphBuilderUnlockBitmaps)
+CG_FAIL_LOUD(CGPDFPageContainsWideGamutContent)
+CG_FAIL_LOUD(CGPDFPageGetColorSpace)
+CG_FAIL_LOUD(CGSAcceleratorForDisplayNumber)
+CG_FAIL_LOUD(CGSFindWindowAndOwner)
+CG_FAIL_LOUD(CGSGetCurrentCursorLocation)
+CG_FAIL_LOUD(CGSGetCurrentDisplayMode)
+CG_FAIL_LOUD(CGSGetDisplayBounds)
+CG_FAIL_LOUD(CGSGetDisplayModeDescriptionOfLength)
+CG_FAIL_LOUD(CGSInputButtonState)
