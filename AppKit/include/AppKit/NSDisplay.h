@@ -41,6 +41,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSArray *_screens;
     // Whether -_desktopShowsMainMenu looked for a desktop that shows application menus.
     BOOL _desktopMenuProbed;
+    // QUIRK: private instance variable that Xcode reads directly (an ivar offset it imports). Nothing here queues events
+    // through it; it stays nil and is retained, so a reader gets nil or an object that was stored. Evidence tier:
+    // inference (the imported name only). Test: tests/appkit-display-event-queue-ivar.m
+    id _eventQueue;
 }
 
 + (NSDisplay *) currentDisplay;

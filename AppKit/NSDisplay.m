@@ -205,6 +205,7 @@ static void displaysReconfigured(CGDirectDisplayID display, CGDisplayChangeSumma
 - (void) dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_mouseDeltaLock release];
+    [_eventQueue release];
     [super dealloc];
 }
 
