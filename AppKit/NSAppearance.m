@@ -53,6 +53,15 @@ BOOL NSSolariumEnabled(void) {
 
 @implementation NSAppearance
 
+// QUIRK: the private -tintColor exists and answers the default accent color ([NSColor controlAccentColor]). Not
+// documented. Evidence: inference (weakest tier), SwiftUI sent it to an appearance while Xcode launched under Darling
+// and the unrecognized-selector exception ended the launch; an NSColor return is assumed from the name and the value
+// is chosen as the default system accent, never nil because a caller may assume a color. No macOS observation.
+// Test: tests/appkit-nsappearance-tint-color.m
+- (NSColor *) tintColor {
+    return [NSColor controlAccentColor];
+}
+
 // Private: the shared cache's text code asks every appearance whether it is the Touch Bar function row's. Darling has no
 // Touch Bar and no function row, so no appearance is: the answer is NO. The name is demand from the guest apps; the
 // signature (no argument, a BOOL) is a GUESS from the name (rung 6: nothing public declares it).
