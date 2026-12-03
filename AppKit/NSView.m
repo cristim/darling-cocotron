@@ -243,7 +243,7 @@ static int gGeometryObserverCount;
 @interface CALayer (DarlingLocalContentsSwizzle)
 @end
 
-static char contentsSwizzleKey, contentsMultiplyColorKey, contentsEDRKey, wantsEDRKey, contentsScalingKey;
+static char contentsSwizzleKey, contentsMultiplyColorKey, contentsEDRKey, contentsCDRKey, wantsEDRKey, contentsScalingKey;
 
 @implementation CALayer (DarlingLocalContentsSwizzle)
 - (NSString *) contentsSwizzle {
@@ -257,6 +257,8 @@ static char contentsSwizzleKey, contentsMultiplyColorKey, contentsEDRKey, wantsE
 // ImageLayer was sent (run sc9). Same QUIRK and test.
 - (CGFloat) contentsEDRStrength { return [objc_getAssociatedObject(self, &contentsEDRKey) doubleValue]; }
 - (void) setContentsEDRStrength: (CGFloat) value { objc_setAssociatedObject(self, &contentsEDRKey, [NSNumber numberWithDouble: value], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+- (CGFloat) contentsCDRStrength { return [objc_getAssociatedObject(self, &contentsCDRKey) doubleValue]; }
+- (void) setContentsCDRStrength: (CGFloat) value { objc_setAssociatedObject(self, &contentsCDRKey, [NSNumber numberWithDouble: value], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 - (BOOL) wantsExtendedDynamicRangeContent { return [objc_getAssociatedObject(self, &wantsEDRKey) boolValue]; }
 - (void) setWantsExtendedDynamicRangeContent: (BOOL) flag { objc_setAssociatedObject(self, &wantsEDRKey, [NSNumber numberWithBool: flag], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 - (NSString *) contentsScaling { NSString *v = objc_getAssociatedObject(self, &contentsScalingKey); return v != nil ? v : @"stretch"; }

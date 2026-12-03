@@ -53,6 +53,14 @@ BOOL NSSolariumEnabled(void) {
 
 @implementation NSAppearance
 
+// LOCAL EXPERIMENT, never for upstream. QUIRK: -appearanceByApplyingTintColor: answers the receiver (the tint is not
+// applied). Not documented. Evidence: inference (weakest tier), SwiftUI sent it while Xcode launched under Darling
+// (selector collector, a nil answer is a likely cause of a later crash); the real result is a tinted appearance object,
+// which is not observed. Test: tests/appkit-nsappearance-apply-tint.m
+- (NSAppearance *) appearanceByApplyingTintColor: (NSColor *) color {
+    return self;
+}
+
 // DIAGNOSTIC AID, off by default: see NSResponder.m. In collection mode an unimplemented selector answers 0 and is
 // listed; otherwise both methods defer to the superclass.
 extern BOOL _DarlingCollectingSelectors(void);
