@@ -170,8 +170,21 @@ O2ColorRef O2ColorCreateCopyWithAlpha(O2ColorRef self, O2Float alpha) {
         components[i] = self->_components[i];
     components[i] = alpha;
 
-    return O2ColorInitWithColorSpace([[self class] alloc], self->_colorSpace,
-                                     components);
+    O2ColorRef copy = O2ColorInitWithColorSpace([[self class] alloc], self->_colorSpace, components);
+
+    copy->_contentHeadroom = self->_contentHeadroom;
+    return copy;
+}
+
+float O2ColorGetContentHeadroom(O2ColorRef self) {
+    return self != NULL ? self->_contentHeadroom : 0;
+}
+
+O2ColorRef O2ColorCreateCopyWithContentHeadroom(O2ColorRef self, float headroom) {
+    O2ColorRef copy = O2ColorInitWithColorSpace([[self class] alloc], self->_colorSpace, self->_components);
+
+    copy->_contentHeadroom = headroom;
+    return copy;
 }
 
 O2ColorRef O2ColorRetain(O2ColorRef self) {
@@ -204,6 +217,11 @@ O2PatternRef O2ColorGetPattern(O2ColorRef self) {
 }
 
 BOOL O2ColorEqualToColor(O2ColorRef self, O2ColorRef other) {
+    if (self == other)
+        return YES;
+    if (self == nil || other == nil || self->_numberOfComponents != other->_numberOfComponents ||
+        self->_pattern != other->_pattern)
+        return NO;
     if (![self->_colorSpace isEqualToColorSpace: other->_colorSpace])
         return NO;
 

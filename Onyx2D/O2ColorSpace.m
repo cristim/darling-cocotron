@@ -172,6 +172,21 @@ O2ColorSpaceRef O2ColorSpaceCreateWithName(CFStringRef name) {
         CFSTR("kCGColorSpaceExtendedLinearDisplayP3"),
         CFSTR("kCGColorSpaceITUR_2100_PQ"),
         CFSTR("kCGColorSpaceITUR_2100_HLG"),
+        // BT.2100 style transfer function variants and the other public names; like the named spaces above they are RGB
+        // spaces that keep their name (no profile of their own: conversions treat them as device RGB)
+        CFSTR("kCGColorSpaceDisplayP3_PQ"),
+        CFSTR("kCGColorSpaceDisplayP3_HLG"),
+        CFSTR("kCGColorSpaceDisplayP3_PQ_EOTF"),
+        CFSTR("kCGColorSpaceITUR_2020_PQ"),
+        CFSTR("kCGColorSpaceITUR_2020_HLG"),
+        CFSTR("kCGColorSpaceITUR_2020_PQ_EOTF"),
+        CFSTR("kCGColorSpaceITUR_2020_sRGBGamma"),
+        CFSTR("kCGColorSpaceITUR_709_PQ"),
+        CFSTR("kCGColorSpaceITUR_709_HLG"),
+        CFSTR("kCGColorSpaceCoreMedia709"),
+        kO2ColorSpaceROMMRGB,
+        kO2ColorSpaceDCIP3,
+        kO2ColorSpaceACESCGLinear,
         CFSTR("kCGColorSpaceExtendedLinearITUR_2020"),
         CFSTR("kCGColorSpaceExtendedITUR_2020"),
         CFSTR("kCGColorSpaceLinearITUR_2020"),
@@ -454,10 +469,24 @@ O2ColorSpaceModel O2ColorSpaceGetModel(O2ColorSpaceRef self) {
     return (NSUInteger) _type * 31 + (_name != NULL ? (NSUInteger) CFHash(_name) : 0);
 }
 
+// Two spaces are equal when they are the same object, or have the same model, platform flag and pattern base and either
+// the same name or no name and the same ICC profile data. (A device RGB space and sRGB, or two named spaces, are different
+// spaces although they have the same model.)
 - (BOOL) isEqualToColorSpace: (O2ColorSpaceRef) other {
-    if (self->_type != other->_type)
+    if (self == other)
+        return YES;
+    if (other == nil || self->_type != other->_type || self->_isPlatformRGB != other->_isPlatformRGB)
         return NO;
-    return YES;
+    if ((self->_name == NULL) != (other->_name == NULL))
+        return NO;
+    if (self->_name != NULL && !CFEqual(self->_name, other->_name))
+        return NO;
+    if (self->_name == NULL && (self->_iccData != NULL || other->_iccData != NULL) &&
+        (self->_iccData == NULL || other->_iccData == NULL || !CFEqual(self->_iccData, other->_iccData)))
+        return NO;
+    if ((self->_patternBase == nil) != (other->_patternBase == nil))
+        return NO;
+    return self->_patternBase == nil || [self->_patternBase isEqualToColorSpace: other->_patternBase];
 }
 
 - (NSString *) description {
@@ -492,7 +521,11 @@ O2ColorSpaceModel O2ColorSpaceGetModel(O2ColorSpaceRef self) {
 }
 
 - (BOOL) isEqualToColorSpace: (O2ColorSpaceRef) otherX {
-    O2ColorSpace_indexed *other = (O2ColorSpace_indexed *) other;
+    if (self == otherX)
+        return YES;
+    if (otherX == nil || otherX->_type != self->_type)
+        return NO;
+    O2ColorSpace_indexed *other = (O2ColorSpace_indexed *) otherX;
     if (self->_type != other->_type)
         return NO;
 

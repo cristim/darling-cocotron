@@ -48,6 +48,18 @@ const CFStringRef kCGColorSpaceITUR_709 = CFSTR("kCGColorSpaceITUR_709");
 const CFStringRef kCGColorSpaceITUR_2020 = CFSTR("kCGColorSpaceITUR_2020");
 const CFStringRef kCGColorSpaceITUR_2100_PQ = CFSTR("kCGColorSpaceITUR_2100_PQ");
 const CFStringRef kCGColorSpaceITUR_2100_HLG = CFSTR("kCGColorSpaceITUR_2100_HLG");
+// QUIRK: public names of CGColorSpace.h that were not exported; the values are the names themselves, like the others here.
+// Evidence tier: inference. Test: tests/coregraphics-colorspace-names-and-equality.c
+const CFStringRef kCGColorSpaceDisplayP3_PQ = CFSTR("kCGColorSpaceDisplayP3_PQ");
+const CFStringRef kCGColorSpaceDisplayP3_HLG = CFSTR("kCGColorSpaceDisplayP3_HLG");
+const CFStringRef kCGColorSpaceDisplayP3_PQ_EOTF = CFSTR("kCGColorSpaceDisplayP3_PQ_EOTF");
+const CFStringRef kCGColorSpaceITUR_2020_PQ = CFSTR("kCGColorSpaceITUR_2020_PQ");
+const CFStringRef kCGColorSpaceITUR_2020_HLG = CFSTR("kCGColorSpaceITUR_2020_HLG");
+const CFStringRef kCGColorSpaceITUR_2020_PQ_EOTF = CFSTR("kCGColorSpaceITUR_2020_PQ_EOTF");
+const CFStringRef kCGColorSpaceITUR_2020_sRGBGamma = CFSTR("kCGColorSpaceITUR_2020_sRGBGamma");
+const CFStringRef kCGColorSpaceITUR_709_PQ = CFSTR("kCGColorSpaceITUR_709_PQ");
+const CFStringRef kCGColorSpaceITUR_709_HLG = CFSTR("kCGColorSpaceITUR_709_HLG");
+const CFStringRef kCGColorSpaceCoreMedia709 = CFSTR("kCGColorSpaceCoreMedia709");
 const CFStringRef kCGColorSpaceROMMRGB = CFSTR("kCGColorSpaceROMMRGB");
 const CFStringRef kCGColorSpaceDCIP3 = CFSTR("kCGColorSpaceDCIP3");
 const CFStringRef kCGColorSpaceExtendedSRGB =
@@ -314,13 +326,28 @@ bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef space) {
     CFStringRef name = space != NULL ? CGColorSpaceGetName(space) : NULL;
     if (name == NULL)
         return false;
-    return CFEqual(name, kCGColorSpaceITUR_2100_PQ) ||
-           CFEqual(name, kCGColorSpaceITUR_2100_HLG);
+    return CGColorSpaceIsPQBased(space) || CGColorSpaceIsHLGBased(space);
+}
+
+// The PQ and HLG names (the BT.2100 transfer functions) with and without a gamut prefix.
+static bool nameIsOneOf(CGColorSpaceRef space, const CFStringRef *names, size_t count) {
+    CFStringRef name = space != NULL ? CGColorSpaceGetName(space) : NULL;
+    for (size_t i = 0; name != NULL && i < count; i++)
+        if (CFEqual(name, names[i]))
+            return true;
+    return false;
+}
+
+bool CGColorSpaceIsPQBased(CGColorSpaceRef space) {
+    const CFStringRef names[] = {kCGColorSpaceITUR_2100_PQ, kCGColorSpaceDisplayP3_PQ, kCGColorSpaceDisplayP3_PQ_EOTF,
+                                 kCGColorSpaceITUR_2020_PQ, kCGColorSpaceITUR_2020_PQ_EOTF, kCGColorSpaceITUR_709_PQ};
+    return nameIsOneOf(space, names, sizeof names / sizeof names[0]);
 }
 
 bool CGColorSpaceIsHLGBased(CGColorSpaceRef space) {
-    CFStringRef name = space != NULL ? CGColorSpaceGetName(space) : NULL;
-    return name != NULL && CFEqual(name, kCGColorSpaceITUR_2100_HLG);
+    const CFStringRef names[] = {kCGColorSpaceITUR_2100_HLG, kCGColorSpaceDisplayP3_HLG, kCGColorSpaceITUR_2020_HLG,
+                                 kCGColorSpaceITUR_709_HLG};
+    return nameIsOneOf(space, names, sizeof names / sizeof names[0]);
 }
 
 // QUIRK: which spaces count as HDR is not documented. Observed on macOS 26.7.3
