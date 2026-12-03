@@ -42,6 +42,11 @@ const CFStringRef kCTVerticalFormsAttributeName = CFSTR("CTVerticalForms");
 const CFStringRef kCTTrackingAttributeName = CFSTR("CTTracking");
 const CFStringRef kCTHorizontalInVerticalFormsAttributeName = CFSTR("CTHorizontalInVerticalForms");
 const CFStringRef kCTStrokeColorAttributeName = CFSTR("CTStrokeColor");
+// QUIRK: the two public color attributes of CTStringAttributes.h (macOS 10.12 and 10.5) follow the naming of the
+// neighbouring CTForegroundColor and CTStrokeColor. The values themselves are not documented. Evidence tier:
+// inference. Test: tests/coretext-xcode-constants.c
+const CFStringRef kCTBackgroundColorAttributeName = CFSTR("CTBackgroundColor");
+const CFStringRef kCTUnderlineColorAttributeName = CFSTR("CTUnderlineColor");
 const CFStringRef kCTWritingDirectionAttributeName = CFSTR("NSWritingDirection");
 const CFStringRef kCTTabColumnTerminatorsAttributeName = CFSTR("NSTabColumnTerminatorsAttributeName");
 const CFStringRef kCTFontWeightTrait = CFSTR("NSCTFontWeightTrait");
@@ -63,6 +68,10 @@ const CFStringRef NSTextEncapsulationAttributeName = CFSTR("NSTextEncapsulation"
 // widths other than Condensed, Standard and Expanded (which 10.14.4 holds as single-precision values).
 // Test: tests/coretext-spi-constants.c
 const CFStringRef kCTFontDescriptorTextStyleAttribute = CFSTR("NSCTFontUIUsageAttribute");
+// QUIRK: kCTFontDescriptorTextStyleRegular is the regular value of kCTFontDescriptorTextStyleAttribute (not in the
+// SDK headers). Evidence tier: inference, the string is the "regular usage" value that font descriptors print in
+// public write-ups for that attribute. Test: tests/coretext-xcode-constants.c
+const CFStringRef kCTFontDescriptorTextStyleRegular = CFSTR("CTFontRegularUsage");
 const CFStringRef kCTFontUIFontDesignTrait = CFSTR("NSCTFontUIFontDesignTrait");
 const CFStringRef kCTFontUIFontDesignDefault = CFSTR("NSCTFontUIFontDesignDefault");
 const CFStringRef kCTFontUIFontDesignMonospaced = CFSTR("NSCTFontUIFontDesignMonospaced");

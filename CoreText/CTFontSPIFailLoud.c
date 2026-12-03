@@ -21,3 +21,7 @@ FAIL_LOUD(CTFontDescriptorIsVisible)
 FAIL_LOUD(CTFontGetDefaultAscent)
 FAIL_LOUD(CTFontManagerCompareFontDescriptors2)
 FAIL_LOUD(CTFontManagerValidateFonts)
+
+// Private functions that Xcode imports. Nothing permitted documents their arguments or results.
+FAIL_LOUD(CTFontCopyImageForGlyph)
+FAIL_LOUD(CTRunDrawDecorations)
