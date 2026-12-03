@@ -53,6 +53,28 @@ BOOL NSSolariumEnabled(void) {
 
 @implementation NSAppearance
 
+// DIAGNOSTIC AID, off by default: see NSResponder.m. In collection mode an unimplemented selector answers 0 and is
+// listed; otherwise both methods defer to the superclass.
+extern BOOL _DarlingCollectingSelectors(void);
+extern void _DarlingCollectSelector(id object, SEL selector);
+
+- (NSMethodSignature *) methodSignatureForSelector: (SEL) selector {
+    NSMethodSignature *signature = [super methodSignatureForSelector: selector];
+    if (signature == nil && _DarlingCollectingSelectors())
+        return [NSMethodSignature signatureWithObjCTypes: "q16@0:8"];
+    return signature;
+}
+
+- (void) forwardInvocation: (NSInvocation *) invocation {
+    if (!_DarlingCollectingSelectors()) {
+        [super forwardInvocation: invocation];
+        return;
+    }
+    _DarlingCollectSelector(self, [invocation selector]);
+    NSInteger zero = 0;
+    [invocation setReturnValue: &zero];
+}
+
 // QUIRK: the private -tintColor exists and answers the default accent color ([NSColor controlAccentColor]). Not
 // documented. Evidence: inference (weakest tier), SwiftUI sent it to an appearance while Xcode launched under Darling
 // and the unrecognized-selector exception ended the launch; an NSColor return is assumed from the name and the value
