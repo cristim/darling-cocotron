@@ -3156,41 +3156,42 @@ static NSTextView *s_targetTextView = nil;
             return;
         }
 
-        if (![self shouldChangeTextInRange: range replacementString: nil]) {
-            return;
-        }
-
-        int nextCharIndex = range.location;
-        int maxCharIndex = NSMaxRange(range);
-
-        // Get each block of font attribute and switch to the font using the one
-        // converted by the sender
-        [_textStorage beginEditing];
-
-        while (nextCharIndex <= maxCharIndex) {
-            NSRange effectiveRange = NSMakeRange(0, 0);
-
-            NSFont *font = [_textStorage attribute: NSFontAttributeName
-                                           atIndex: nextCharIndex
-                                    effectiveRange: &effectiveRange];
-            font = [sender convertFont: font];
-            if (font) {
-                NSRange changeRange =
-                        NSIntersectionRange(effectiveRange, range);
-                [_textStorage addAttribute: NSFontAttributeName
-                                     value: font
-                                     range: changeRange];
+        // A caret has no text to change: only the typing attributes below.
+        if (range.length > 0) {
+            if (![self shouldChangeTextInRange: range replacementString: nil]) {
+                return;
             }
-            if (effectiveRange.location != NSNotFound &&
-                effectiveRange.length > 0) {
-                nextCharIndex = NSMaxRange(effectiveRange);
-            } else {
-                nextCharIndex++;
+
+            // Convert before editing: the runs are read from the storage, which the edits below change.
+            NSMutableArray *changes = [NSMutableArray array];
+            [_textStorage enumerateAttribute: NSFontAttributeName
+                                     inRange: range
+                                     options: 0
+                                  usingBlock: ^(id value, NSRange runRange, BOOL *stop) {
+                                      NSFont *font = [sender convertFont: value];
+                                      if (font) {
+                                          [changes addObject: @[ [NSValue valueWithRange: runRange], font ]];
+                                      }
+                                  }];
+
+            if ([changes count] > 0) {
+                // One undo step for the whole change, and editing always ends: an open editing count makes the
+                // storage skip every later edit.
+                [self _registerAttributesUndoForRange: range];
+                [_textStorage beginEditing];
+                @try {
+                    for (NSArray *change in changes) {
+                        [_textStorage addAttribute: NSFontAttributeName
+                                             value: change[1]
+                                             range: [change[0] rangeValue]];
+                    }
+                } @finally {
+                    [_textStorage endEditing];
+                }
+
+                [self didChangeText];
             }
         }
-        [_textStorage endEditing];
-
-        [self didChangeText];
     }
     NSFont *font = [[self typingAttributes] objectForKey: NSFontAttributeName];
     if (font) {
