@@ -17,6 +17,7 @@ typedef struct { CGFloat first, last; } Offsets;
 - (NSInteger)_focusGroupIdentifier; - (void)set_focusGroupIdentifier:(NSInteger)v; - (NSInteger)_focusGroupPriority; - (void)set_focusGroupPriority:(NSInteger)v;
 - (void)_primitiveSetNextKeyView:(NSView *)v; - (void)_recursiveSetDefaultKeyViewLoop;
 - (Offsets)_baselineOffsetsAtSize:(NSSize)size;
+- (NSSize)_layoutSizeThatFits:(NSSize)size fixedAxes:(NSInteger)axes;
 - (BOOL)_getIntrinsicArtworkSize:(NSSize *)a alignmentRectInsets:(NSEdgeInsets *)b idealContentInsets:(NSEdgeInsets *)c maxContentInsets:(NSEdgeInsets *)d;
 @end
 
@@ -47,6 +48,10 @@ int main(void) {
         [child _recursiveSetDefaultKeyViewLoop];   // no window: nothing to recompute
         Offsets o = [child _baselineOffsetsAtSize:NSMakeSize(10, 10)];
         CHECK(o.first == child.firstBaselineOffsetFromTop && o.last == child.lastBaselineOffsetFromBottom);
+        NSSize fit = [child fittingSize], both = [child _layoutSizeThatFits:NSMakeSize(30, 40) fixedAxes:3];
+        CHECK(both.width == 30 && both.height == 40);
+        NSSize horizontal = [child _layoutSizeThatFits:NSMakeSize(30, 40) fixedAxes:1], none = [child _layoutSizeThatFits:NSMakeSize(30, 40) fixedAxes:0];
+        CHECK(horizontal.width == 30 && horizontal.height == fit.height && none.width == fit.width && none.height == fit.height);
         NSSize artwork = NSMakeSize(1, 1); NSEdgeInsets i1 = {1, 1, 1, 1};
         CHECK([child _getIntrinsicArtworkSize:&artwork alignmentRectInsets:&i1 idealContentInsets:NULL maxContentInsets:NULL]);
         CHECK(artwork.width == 0 && artwork.height == 0 && i1.top == 0 && i1.left == 0);

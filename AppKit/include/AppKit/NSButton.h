@@ -52,6 +52,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property(nonatomic) NSBezelStyle bezelStyle;
 @property(nullable, nonatomic, copy) NSColor *bezelColor API_AVAILABLE(macos(10.12.2));
+// Stored only (macOS 10.15 springLoaded); implemented in NSViewSwiftUISupport.m
+- (BOOL) isSpringLoaded;
+- (void) setSpringLoaded: (BOOL) flag;
 @property(nonatomic, copy) NSString *alternateTitle;
 @property(nullable, nonatomic, retain) NSImage *alternateImage;
 @property(nonatomic, copy) NSAttributedString *attributedTitle;
