@@ -4907,6 +4907,19 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
     return 0;
 }
 
+// QUIRK: the private -_effectiveGlassMaterialContext and -_vibrantBlendingStyleForSubtree exist and answer 0 as an
+// NSInteger. Not documented. Evidence: inference (weakest tier), SwiftUI sent them to its hosting view while Xcode
+// launched under Darling (found by the local selector collector) and the unrecognized-selector exception ended the
+// launch. The return types are UNKNOWN: zero reads as an integer default, NO or nil; no macOS observation.
+// Test: tests/appkit-nsview-glass-vibrant-context.m
+- (NSInteger) _effectiveGlassMaterialContext {
+    return 0;
+}
+
+- (NSInteger) _vibrantBlendingStyleForSubtree {
+    return 0;
+}
+
 - (BOOL) clipsToBounds {
     return NS_EXTRA(NSView, self)->_clipsToBounds;
 }
