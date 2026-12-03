@@ -45,6 +45,9 @@ typedef NS_ENUM(NSUInteger, NSAssetCatalogColorSpace) {
 // default appearance's first. nil if the catalog has no color of that name.
 - (NSArray *) colorsNamed: (NSString *) name;
 
+// YES if the catalog lists the name, whether or not its renditions can be read.
+- (BOOL) _listsName: (NSString *) name;
+
 // A new image of the named image set: a bitmap representation for each scale
 // (and the PDF when the set keeps its vector data). nil if the catalog has no
 // image of that name. A name whose non-color renditions cannot be read (a

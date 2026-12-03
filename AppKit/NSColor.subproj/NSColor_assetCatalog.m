@@ -1,6 +1,7 @@
 /*
  * Copyright (C) 2026 Darling Developers
  */
+#import <objc/runtime.h>
 #import "NSAssetCatalog.h"
 #import <AppKit/NSAppearance.h>
 #import <AppKit/NSColor.h>
@@ -25,14 +26,33 @@ static NSColor *colorFromCatalogValue(NSAssetCatalogColor *value) {
     }
 }
 
+static char placeholderColorKey;
+
 @implementation NSColor (NSAssetCatalog)
+
+- (BOOL) _isPlaceholderColor {
+    return objc_getAssociatedObject(self, &placeholderColorKey) != nil;
+}
+
 
 // A color with one stored value is a catalog color of the bundle; one with default and dark values follows
 // the appearance it is used with.
 + (NSColor *) _colorNamedInAssetCatalog: (NSString *) name bundle: (NSBundle *) bundle {
     NSArray *values = [[NSAssetCatalog catalogForBundle: bundle] colorsNamed: name];
-    if ([values count] == 0)
-        return nil;
+    if ([values count] == 0) {
+        if (![[NSAssetCatalog catalogForBundle: bundle] _listsName: name])
+            return nil;
+        // QUIRK: a name the catalog lists but of which this reader finds no readable color gives a flagged
+        // neutral grey (white 0.5) instead of nil, so callers that treat nil as a missing asset can go on. Not
+        // documented. Evidence: inference (weakest tier), an application launched under Darling aborted on a
+        // nil color for a listed name whose renditions the reader does not index; that macOS never answers nil
+        // for it is not observed. Set DARLING_LOG_IMAGE_PLACEHOLDER to log. Test: appkit-catalog-placeholder-color.m
+        if (getenv("DARLING_LOG_IMAGE_PLACEHOLDER") != NULL)
+            NSLog(@"NSColor: '%@' is listed but has no readable color, returning a grey placeholder", name);
+        NSColor *grey = [NSColor colorWithCalibratedWhite: 0.5 alpha: 1];
+        objc_setAssociatedObject(grey, &placeholderColorKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return grey;
+    }
 
     NSColor *normal = colorFromCatalogValue([values objectAtIndex: 0]);
     if ([values count] > 1) {
