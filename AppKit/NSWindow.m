@@ -1731,6 +1731,14 @@ static BOOL _allowsAutomaticWindowTabbing;
     return displayGamut == 1;
 }
 
+// QUIRK: the private -_hasActiveAppearanceIgnoringKeyFocus exists and answers YES. Not documented. Evidence: inference
+// (weakest tier), SwiftUI sent it to a window while Xcode launched under Darling and the unrecognized-selector
+// exception ended the launch; the BOOL type and the value are chosen from the selector name (a visible window keeps
+// its active look), no macOS observation. Test: tests/appkit-nswindow-has-active-appearance.m
+- (BOOL) _hasActiveAppearanceIgnoringKeyFocus {
+    return YES;
+}
+
 - (BOOL) isOnActiveSpace {
     NSUnimplementedMethod();
     return YES;
