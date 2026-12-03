@@ -12,6 +12,9 @@ CORETEXT_EXPORT const CFStringRef kCTTrackingAttributeName;
 CORETEXT_EXPORT const CFStringRef kCTKernAttributeName;
 CORETEXT_EXPORT const CFStringRef kCTHorizontalInVerticalFormsAttributeName;
 CORETEXT_EXPORT const CFStringRef kCTStrokeColorAttributeName;
+// CGColorRef: the background of the run, and the color of its underline (the foreground color when absent)
+CORETEXT_EXPORT const CFStringRef kCTBackgroundColorAttributeName;
+CORETEXT_EXPORT const CFStringRef kCTUnderlineColorAttributeName;
 CORETEXT_EXPORT const CFStringRef kCTWritingDirectionAttributeName;
 CORETEXT_EXPORT const CFStringRef kCTStrokeWidthAttributeName;
 // CFBoolean: whether the text uses vertical glyph forms
