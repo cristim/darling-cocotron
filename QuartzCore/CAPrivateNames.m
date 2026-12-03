@@ -38,6 +38,15 @@ NSString *const kCASnapshotTransform = @"transform";
 NSString *const kCAPackageTypeArchive = @"com.apple.coreanimation-archive";
 NSString *const kCAContentsFormatRGBA8ColorRGBA8LinearGlyphMask = @"RGBA8ColorRGBA8Mask";
 
+// QUIRK: the private display mode properties that Xcode imports. Nothing documents the values; each is the part of
+// the name after kCADisplayMode. Evidence tier: inference (the naming of the neighbouring constants whose values
+// were observed). Nothing in Cocotron reads them. Test: tests/quartzcore-display-mode-names.m
+NSString *const kCADisplayModeHDR10 = @"HDR10";
+NSString *const kCADisplayModeHLG = @"HLG";
+NSString *const kCADisplayModeDolby = @"Dolby";
+NSString *const kCADisplayModeGamutP3 = @"GamutP3";
+NSString *const kCADisplayModeGamutBT2020 = @"GamutBT2020";
+
 // Private layer class (Podcasts). It exists on the real Mac (probe 12, darling_probe12.txt line 21). GUESS, not in
 // the public documentation and not observed: the superclass is CALayer (type) and the class has no interface of
 // its own (meaning: it behaves as a plain layer).
