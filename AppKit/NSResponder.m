@@ -442,11 +442,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 
 // DIAGNOSTIC AID, off by default, local use only. With DARLING_COLLECT_PRIVATE_SELECTORS=<file> in the environment,
-// a message to a responder whose selector starts with an underscore and that nothing implements is answered with
-// the NSInteger 0 instead of raising unrecognized selector, and "class<TAB>selector<TAB>count" lines are written to
-// the file (rewritten on each new selector and at exit). This lists the private selectors an application needs in one
-// run instead of one per run. Public (non-underscore) misses stay fail-loud. Without the variable nothing changes:
-// both methods defer to the superclass. Test: tests/appkit-collect-private-selectors.m
+// a message to a responder (or, see NSAppearance.m, an appearance) that nothing implements is answered with the
+// NSInteger 0 instead of raising unrecognized selector, and "class<TAB>selector<TAB>private|public<TAB>count" lines
+// are written to the file (rewritten on each new selector and at exit; private = the selector starts with an
+// underscore). This lists the selectors an application needs in one run instead of one per run. Without the
+// variable nothing changes: the overrides defer to the superclass. Test: tests/appkit-collect-private-selectors.m
 static NSMutableDictionary *collectedSelectors;
 static const char *collectorPath;
 
@@ -457,11 +457,11 @@ static void writeCollectedSelectors(void) {
             [text appendFormat: @"%@\t%@\n", key, [collectedSelectors objectForKey: key]];
         NSError *error = nil;
         if (![text writeToFile: [NSString stringWithUTF8String: collectorPath] atomically: NO encoding: NSUTF8StringEncoding error: &error])
-            NSLog(@"NSResponder: cannot write the private selector list: %@", error);
+            NSLog(@"NSResponder: cannot write the selector list: %@", error);
     }
 }
 
-static BOOL collectingPrivateSelector(SEL selector) {
+BOOL _DarlingCollectingSelectors(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         collectorPath = getenv("DARLING_COLLECT_PRIVATE_SELECTORS");
@@ -472,23 +472,12 @@ static BOOL collectingPrivateSelector(SEL selector) {
             collectorPath = NULL;
         }
     });
-    return collectorPath != NULL && sel_getName(selector)[0] == '_';
+    return collectorPath != NULL;
 }
 
-- (NSMethodSignature *) methodSignatureForSelector: (SEL) selector {
-    NSMethodSignature *signature = [super methodSignatureForSelector: selector];
-    if (signature == nil && collectingPrivateSelector(selector))
-        return [NSMethodSignature signatureWithObjCTypes: "q16@0:8"];
-    return signature;
-}
-
-- (void) forwardInvocation: (NSInvocation *) invocation {
-    SEL selector = [invocation selector];
-    if (!collectingPrivateSelector(selector)) {
-        [super forwardInvocation: invocation];
-        return;
-    }
-    NSString *key = [NSString stringWithFormat: @"%s\t%s", class_getName(object_getClass(self)), sel_getName(selector)];
+void _DarlingCollectSelector(id object, SEL selector) {
+    NSString *key = [NSString stringWithFormat: @"%s\t%s\t%s", class_getName(object_getClass(object)), sel_getName(selector),
+            sel_getName(selector)[0] == '_' ? "private" : "public"];
     BOOL isNew;
     @synchronized([NSResponder class]) {
         NSNumber *count = [collectedSelectors objectForKey: key];
@@ -497,6 +486,53 @@ static BOOL collectingPrivateSelector(SEL selector) {
     }
     if (isNew)
         writeCollectedSelectors();
+}
+
+// The same overrides for NSParagraphStyle (UIFoundation, which cannot link to AppKit) and NSImage, added at load and
+// only in collection mode; subclasses inherit them.
+static IMP objectSignatureIMP, objectForwardIMP;
+
+static NSMethodSignature *collectingSignature(id self, SEL _cmd, SEL selector) {
+    NSMethodSignature *signature = ((NSMethodSignature *(*)(id, SEL, SEL)) objectSignatureIMP)(self, _cmd, selector);
+    return signature != nil ? signature : [NSMethodSignature signatureWithObjCTypes: "q16@0:8"];
+}
+
+static void collectingForward(id self, SEL _cmd, NSInvocation *invocation) {
+    if (collectedSelectors == nil)
+        return ((void (*)(id, SEL, NSInvocation *)) objectForwardIMP)(self, _cmd, invocation);
+    _DarlingCollectSelector(self, [invocation selector]);
+    NSInteger zero = 0;
+    [invocation setReturnValue: &zero];
+}
+
+__attribute__((constructor)) static void installParagraphStyleCollector(void) {
+    if (!_DarlingCollectingSelectors())
+        return;
+    objectSignatureIMP = class_getMethodImplementation([NSObject class], @selector(methodSignatureForSelector:));
+    objectForwardIMP = class_getMethodImplementation([NSObject class], @selector(forwardInvocation:));
+    const char *names[] = {"NSParagraphStyle", "NSImage"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        Class collected = objc_getClass(names[i]);
+        if (collected == Nil)
+            continue;
+        class_addMethod(collected, @selector(methodSignatureForSelector:), (IMP) collectingSignature, "@24@0:8:16");
+        class_addMethod(collected, @selector(forwardInvocation:), (IMP) collectingForward, "v24@0:8@16");
+    }
+}
+
+- (NSMethodSignature *) methodSignatureForSelector: (SEL) selector {
+    NSMethodSignature *signature = [super methodSignatureForSelector: selector];
+    if (signature == nil && _DarlingCollectingSelectors())
+        return [NSMethodSignature signatureWithObjCTypes: "q16@0:8"];
+    return signature;
+}
+
+- (void) forwardInvocation: (NSInvocation *) invocation {
+    if (!_DarlingCollectingSelectors()) {
+        [super forwardInvocation: invocation];
+        return;
+    }
+    _DarlingCollectSelector(self, [invocation selector]);
     NSInteger zero = 0;
     [invocation setReturnValue: &zero];
 }
