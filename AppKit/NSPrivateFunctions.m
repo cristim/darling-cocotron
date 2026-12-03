@@ -35,10 +35,13 @@ APPKIT_EXPORT void NSSidebarMetricsForRowSize(void) {
     notImplemented("NSSidebarMetricsForRowSize");
 }
 
-// Imported by Notes. NSTableViewRowSizeStyle is public, but the system-wide style this would report (the
-// sidebar icon size setting) is not documented as such.
-APPKIT_EXPORT void NSTableViewCurrentRowSizeStyle(void) {
-    notImplemented("NSTableViewCurrentRowSizeStyle");
+// Imported by Notes and SwiftUI. QUIRK: answers NSTableViewRowSizeStyleMedium (2, the public enum of NSTableView.h),
+// as an NSInteger, whatever the arguments (none are read). Not documented: the name suggests the current row size
+// style, and Medium is taken to be the system default. Evidence: inference (weakest tier), an application launched
+// under Darling called it from SwiftUI and aborted on the fail-loud stub; what macOS answers, and whether the real
+// function takes arguments, is not observed. Needs maintainer approval. Test: tests/appkit-private-fail-loud-batch3.m
+APPKIT_EXPORT long NSTableViewCurrentRowSizeStyle(void) {
+    return 2; // NSTableViewRowSizeStyleMedium
 }
 
 // Imported by Contacts. The C name starts with an underscore, so the binary symbol starts with two.

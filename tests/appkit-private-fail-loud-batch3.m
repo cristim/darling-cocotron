@@ -35,9 +35,13 @@ static int abortsWhenCalled(const char *name) {
 int main(void) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     int ok = abortsWhenCalled("NSSidebarMetricsForRowSize");
-    ok &= abortsWhenCalled("NSTableViewCurrentRowSizeStyle");
     ok &= abortsWhenCalled("_nsBeginNSPSupport");
-    EXPECT(ok, "every private function is exported and aborts when called");
+    EXPECT(ok, "every other private function is exported and aborts when called");
+
+    // QUIRK pinned: the row size style function answers NSTableViewRowSizeStyleMedium (2) instead of aborting.
+    long (*style)(void) = (long (*)(void)) dlsym(RTLD_DEFAULT, "NSTableViewCurrentRowSizeStyle");
+    EXPECT(style != NULL, "NSTableViewCurrentRowSizeStyle is exported");
+    EXPECT(style() == 2, "NSTableViewCurrentRowSizeStyle answers NSTableViewRowSizeStyleMedium");
 
     // A notification name Notes binds next to the style function.
     NSString *const *note = (NSString *const *) dlsym(RTLD_DEFAULT, "NSTableViewCurrentRowSizeStyleDidChange");

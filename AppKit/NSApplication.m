@@ -361,6 +361,14 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
     return NO;
 }
 
+// QUIRK: the private -applicationShouldSuppressHDRContent exists and answers NO. Not documented. Evidence: inference
+// (weakest tier), SwiftUI sent it to the application object while Xcode launched under Darling and the
+// unrecognized-selector exception ended the launch; that the answer is a BOOL, and NO, is a choice from the name, not
+// observed. Needs maintainer approval. Test: tests/appkit-application-suppress-hdr.m
+- (BOOL) applicationShouldSuppressHDRContent {
+    return NO;
+}
+
 - (BOOL) isActive {
     return [self isActiveExcludingWindow: nil];
 }
