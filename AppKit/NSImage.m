@@ -2525,7 +2525,8 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
 // QUIRK: private +imageWithPrivateSystemSymbolName:accessibilityDescription:, the class method Xcode calls for symbols of
 // AppKit's private set. Evidence tier: inference (the name against the public sibling; a run of Xcode ends on
 // "unrecognized selector" without it). It answers as the public method does: the placeholder or drawn symbol image,
-// nil for a nil or empty name. Test: tests/appkit-image-private-system-symbol.m
+// nil for a nil or empty name. An unknown (non-empty) name therefore also gets the placeholder image, not nil: there is no
+// separate private artwork here to tell known from unknown names. Test: tests/appkit-image-private-system-symbol.m
 + (instancetype) imageWithPrivateSystemSymbolName: (NSString *) name
                          accessibilityDescription: (NSString *) description
 {
