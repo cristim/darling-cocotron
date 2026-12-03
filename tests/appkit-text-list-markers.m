@@ -39,22 +39,29 @@ int main(void) {
         expect([marker(@"{unknown}", 1) isEqualToString:@"{unknown}"], "an unknown token is returned unchanged");
         expect([marker(@"plain", 1) isEqualToString:@"plain"], "a format without a token is returned unchanged");
 
-        // "a\nb\nc\n" are items of a decimal list (a separate but equal list object on each paragraph), "plain\n" is not, "d\n" starts again.
-        NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"a\nb\nc\nplain\nd\n"];
-        NSUInteger starts[] = {0, 2, 4, 12};
-        NSUInteger lengths[] = {2, 2, 2, 2};
-        for (int i = 0; i < 4; i++) {
-            NSMutableParagraphStyle *style = [[[NSMutableParagraphStyle alloc] init] autorelease];
-            [style setTextLists:@[[[[NSTextList alloc] initWithMarkerFormat:@"{decimal}." options:0] autorelease]]];
-            [text addAttribute:NSParagraphStyleAttributeName value:style range:NSMakeRange(starts[i], lengths[i])];
-        }
+        // "a\nb\nc\n" are items of one decimal list (one list object shared by the paragraphs), "plain\n" is not, "d\n" starts again in
+        // a second list object, and "e\nf\n" directly after it is a third list with the same format, which restarts the numbering.
+        NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"a\nb\nc\nplain\nd\ne\nf\n"];
         NSTextList *list = [[[NSTextList alloc] initWithMarkerFormat:@"{decimal}." options:0] autorelease];
+        NSTextList *second = [[[NSTextList alloc] initWithMarkerFormat:@"{decimal}." options:0] autorelease];
+        NSTextList *third = [[[NSTextList alloc] initWithMarkerFormat:@"{decimal}." options:0] autorelease];
+        NSTextList *owners[] = {list, list, list, second, third, third};
+        NSUInteger starts[] = {0, 2, 4, 12, 14, 16};
+        for (int i = 0; i < 6; i++) {
+            NSMutableParagraphStyle *style = [[[NSMutableParagraphStyle alloc] init] autorelease];
+            [style setTextLists:@[owners[i]]];
+            [text addAttribute:NSParagraphStyleAttributeName value:style range:NSMakeRange(starts[i], 2)];
+        }
         expect([text itemNumberInTextList:list atIndex:0] == 1, "first item is 1");
         expect([text itemNumberInTextList:list atIndex:5] == 3, "third item is 3");
         expect(NSEqualRanges([text rangeOfTextList:list atIndex:2], NSMakeRange(0, 6)), "the list spans its three paragraphs");
         expect([text itemNumberInTextList:list atIndex:8] == NSNotFound, "a paragraph outside the list has no item number");
         expect(NSEqualRanges([text rangeOfTextList:list atIndex:8], NSMakeRange(NSNotFound, 0)), "no range for a paragraph outside the list");
-        expect([text itemNumberInTextList:list atIndex:12] == 1, "a list restarts after a plain paragraph");
+        expect([text itemNumberInTextList:second atIndex:12] == 1, "a list restarts after a plain paragraph");
+        expect([text itemNumberInTextList:second atIndex:14] == NSNotFound, "an adjacent list with the same format is another list");
+        expect([text itemNumberInTextList:third atIndex:14] == 1 && [text itemNumberInTextList:third atIndex:16] == 2,
+               "and numbers its own items from 1");
+        expect(NSEqualRanges([text rangeOfTextList:second atIndex:12], NSMakeRange(12, 2)), "the first list ends where the next list object starts");
 
         // Nested lists: "a" (decimal), "sub" (decimal, then lower-alpha inside it), "b" (decimal again). "sub2" nests a decimal list in a decimal list.
         NSTextList *(^decimal)(void) = ^NSTextList *{ return [[[NSTextList alloc] initWithMarkerFormat:@"{decimal}." options:0] autorelease]; };
@@ -62,7 +69,8 @@ int main(void) {
         NSTextList *innerDecimal = decimal();
         NSArray *styles[4];
         NSMutableAttributedString *nested = [[[NSMutableAttributedString alloc] initWithString:@"a\nsub\nb\nsub2\n"] autorelease];
-        styles[0] = @[decimal()]; styles[1] = @[decimal(), alpha]; styles[2] = @[decimal()]; styles[3] = @[decimal(), innerDecimal];
+        NSTextList *outer = decimal();
+        styles[0] = @[outer]; styles[1] = @[outer, alpha]; styles[2] = @[outer]; styles[3] = @[outer, innerDecimal];
         NSUInteger nestedStarts[] = {0, 2, 6, 8};
         NSUInteger nestedLengths[] = {2, 4, 2, 5};
         for (int i = 0; i < 4; i++) {
@@ -70,26 +78,20 @@ int main(void) {
             [style setTextLists:styles[i]];
             [nested addAttribute:NSParagraphStyleAttributeName value:style range:NSMakeRange(nestedStarts[i], nestedLengths[i])];
         }
-        NSTextList *outer = decimal();
         expect([nested itemNumberInTextList:outer atIndex:6] == 2, "an item after a nested item is number 2 of the outer list, not 3");
         expect([nested itemNumberInTextList:alpha atIndex:2] == 1, "the nested list numbers its own item 1");
         expect(NSEqualRanges([nested rangeOfTextList:outer atIndex:0], NSMakeRange(0, [nested length])), "the outer list's run goes through its nested items");
         expect(NSEqualRanges([nested rangeOfTextList:alpha atIndex:2], NSMakeRange(2, 4)), "the nested list's run is only its own paragraph");
         expect([nested itemNumberInTextList:innerDecimal atIndex:8] == 1, "a decimal list inside a decimal list is not merged with its parent");
 
-        // Lists with the same format but different marker attachments are different lists.
+        // Lists are told apart by instance (as on macOS), whatever their format and marker attachment; a hash that does not depend on the
+        // attachment keeps a list findable in a set after the attachment is set.
         NSTextList *one = [[[NSTextList alloc] initWithMarkerFormat:@"x" options:0] autorelease];
         NSTextList *two = [[[NSTextList alloc] initWithMarkerFormat:@"x" options:0] autorelease];
-        expect([one isEqual:two] && [one hash] == [two hash], "lists with equal formats and no attachments are equal");
-        NSUInteger hashBefore = [one hash];
-        NSTextAttachment *attachmentOne = [[[NSTextAttachment alloc] init] autorelease];
-        NSTextAttachment *attachmentTwo = [[[NSTextAttachment alloc] init] autorelease];
-        [(id) one setMarkerTextAttachment:attachmentOne];
-        [(id) two setMarkerTextAttachment:attachmentTwo];
-        expect(![one isEqual:two], "lists with different marker attachments are not equal");
-        expect([one hash] == hashBefore, "setting the marker attachment does not change the hash (the list may sit in a set)");
-        [(id) two setMarkerTextAttachment:attachmentOne];
-        expect([one isEqual:two] && [one hash] == [two hash], "lists with the same marker attachment are equal");
+        expect([one isEqual:one] && ![one isEqual:two], "a list equals itself, not another list with the same format");
+        NSSet *set = [NSSet setWithObject:one];
+        [(id) one setMarkerTextAttachment:[[[NSTextAttachment alloc] init] autorelease]];
+        expect([set containsObject:one], "setting the marker attachment does not lose the list in a set");
         fprintf(stderr, "RESULT failures=%d\n", failures);
     }
     return failures ? 1 : 0;
