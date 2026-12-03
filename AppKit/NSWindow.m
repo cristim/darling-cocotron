@@ -2435,6 +2435,14 @@ static NSArray *onScreenWindowDescriptions(void) {
     return YES;
 }
 
+// QUIRK: the private -hasMainAppearance exists and answers YES. Not documented. Evidence: inference (weakest tier),
+// SwiftUI sent it to a window while Xcode launched under Darling and the unrecognized-selector exception ended the
+// launch; the BOOL type and the value are chosen from the selector name (a visible window keeps its main look), no
+// macOS observation. Test: tests/appkit-nswindow-has-main-appearance.m
+- (BOOL) hasMainAppearance {
+    return YES;
+}
+
 // There is a single space, so every window is on the active one.
 - (BOOL) isOnActiveSpace {
     return YES;
