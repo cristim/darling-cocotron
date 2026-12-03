@@ -750,6 +750,25 @@ static char placeholderKey;
     }
 }
 
+// Whether the catalog lists the name at all, whatever its renditions are. When DARLING_LOG_IMAGE_PLACEHOLDER is set,
+// logs the layout and pixel format words that the reader already extracts for each rendition of the name.
+- (BOOL) _listsName: (NSString *) name {
+    if (name == nil)
+        return NO;
+    @synchronized(self) {
+        [self _indexImages];
+        NSNumber *identifier = [_identifiers objectForKey: name];
+        if (getenv("DARLING_LOG_IMAGE_PLACEHOLDER") != NULL) {
+            NSMutableString *kinds = [NSMutableString string];
+            for (NSAssetCatalogRendition *rendition in identifier ? [_renditions objectForKey: identifier] : nil)
+                [kinds appendFormat: @" (layout %u, pixel format 0x%x)", le16(rendition->value.bytes + 36),
+                        le32(rendition->value.bytes + 24)];
+            NSLog(@"NSAssetCatalog: '%@' %@%@", name, identifier ? @"is listed; renditions:" : @"is not listed", kinds);
+        }
+        return identifier != nil;
+    }
+}
+
 - (NSArray *) colorsNamed: (NSString *) name {
     return name == nil ? nil : [_colors objectForKey: name];
 }
