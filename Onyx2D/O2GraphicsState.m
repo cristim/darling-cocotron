@@ -98,6 +98,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (_style != NULL)
         CFRelease(_style);
     O2ColorRelease(_focusRingColor);
+    O2ColorRelease(_fontSmoothingBackgroundColor);
     NSDeallocateObject(self);
     return;
     [super dealloc];
@@ -131,6 +132,7 @@ O2GState *O2GStateCopyWithZone(O2GState *self, NSZone *zone) {
     if (self->_style != NULL)
         CFRetain(self->_style);
     O2ColorRetain(self->_focusRingColor);
+    O2ColorRetain(self->_fontSmoothingBackgroundColor);
 
     return copy;
 }
@@ -490,6 +492,24 @@ void O2GStateSetTextHorizontalScaling(O2GState *self, O2Float value) {
 
 - (void) setFontSmoothingStyle: (uint32_t) style {
     _fontSmoothingStyle = style;
+}
+
+- (uint32_t) fontRenderingStyle {
+    return _fontRenderingStyle;
+}
+
+- (void) setFontRenderingStyle: (uint32_t) style {
+    _fontRenderingStyle = style;
+}
+
+- (O2ColorRef) fontSmoothingBackgroundColor {
+    return _fontSmoothingBackgroundColor;
+}
+
+- (void) setFontSmoothingBackgroundColor: (O2ColorRef) color {
+    O2ColorRetain(color);
+    O2ColorRelease(_fontSmoothingBackgroundColor);
+    _fontSmoothingBackgroundColor = color;
 }
 
 void O2GStateSetLineWidth(O2GState *self, O2Float width) {
