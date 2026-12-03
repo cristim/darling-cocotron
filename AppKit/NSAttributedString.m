@@ -514,25 +514,18 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 #pragma mark Calculating Ranges
 
 // Nested lists: a paragraph's textLists run from the outermost list to the innermost, so a list has a nesting position (an index
-// into textLists). The position of `list` in the paragraph at `index`: the list itself, else the innermost equal one.
+// into textLists). The position of `list` in the paragraph at `index`: the list itself. Lists are told apart by instance, as
+// on macOS: two list objects with the same format are two lists, and the second restarts the numbering.
 static NSUInteger textListPosition(NSAttributedString *self, NSUInteger index, NSTextList *list) {
     NSArray *lists = [[self attribute: NSParagraphStyleAttributeName atIndex: index effectiveRange: NULL] textLists];
-    if ([lists count] == 0)
-        return NSNotFound;
-    NSUInteger position = [lists indexOfObjectIdenticalTo: list];
-    if (position != NSNotFound)
-        return position;
-    for (position = [lists count]; position > 0; position--)
-        if ([[lists objectAtIndex: position - 1] isEqual: list])
-            return position - 1;
-    return NSNotFound;
+    return [lists count] == 0 ? NSNotFound : [lists indexOfObjectIdenticalTo: list];
 }
 
 // The paragraph starting at `location` holds `list` at nesting position `position`: it is an item of the list, or of a list nested
-// inside it. An equal list at another position (a decimal list inside a decimal list) is not this list.
+// inside it. The same format at another position (a decimal list inside a decimal list) is another list.
 static BOOL paragraphHasTextList(NSAttributedString *self, NSUInteger location, NSTextList *list, NSUInteger position, NSUInteger *depth) {
     NSArray *lists = [[self attribute: NSParagraphStyleAttributeName atIndex: location effectiveRange: NULL] textLists];
-    if ([lists count] <= position || ![[lists objectAtIndex: position] isEqual: list])
+    if ([lists count] <= position || [lists objectAtIndex: position] != list)
         return NO;
     if (depth != NULL)
         *depth = [lists count];

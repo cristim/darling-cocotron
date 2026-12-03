@@ -123,22 +123,6 @@ static NSString *markerForToken(NSString *token, NSInteger number) {
                                                   withString: marker];
 }
 
-// GUESS (rung 6): lists are equal when their format and options are, so the paragraphs of one list are counted together even
-// when an app gave each paragraph its own list object (as RTF reading does).
-- (BOOL) isEqual: (id) other {
-    if (other == self)
-        return YES;
-    if (![other isKindOfClass: [NSTextList class]])
-        return NO;
-    // NSParagraphStyle compares its lists with isEqual:, so lists with different marker attachments (two checklist items) must differ.
-    return [_markerFormat isEqualToString: [other markerFormat]] && _options == [other listOptions] &&
-           [self markerTextAttachment] == [other markerTextAttachment];
-}
-
-- (NSUInteger) hash {
-    return [_markerFormat hash] ^ _options ^ (NSUInteger) [self markerTextAttachment];
-}
-
 @end
 
 @implementation NSTextList (MarkerTextAttachment)
