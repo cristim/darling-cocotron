@@ -2291,6 +2291,25 @@ static id<CAAction> actionInStyle(NSDictionary *style, NSString *key) {
     NS_EXTRA(CALayer, self)->_contentsSwizzle = value;
 }
 
+// QUIRK: private contentsEDRStrength and contentsCDRStrength (SwiftUI's image layer sets and reads them). Stored as set
+// (0 until then); nothing here renders with them. Evidence tier: inference (names and a run of Xcode under Darling that
+// sent them). Test: tests/quartzcore-contents-edr-cdr-strength.m
+- (CGFloat) contentsEDRStrength {
+    return NS_EXTRA(CALayer, self)->_contentsEDRStrength;
+}
+
+- (void) setContentsEDRStrength: (CGFloat) value {
+    NS_EXTRA(CALayer, self)->_contentsEDRStrength = value;
+}
+
+- (CGFloat) contentsCDRStrength {
+    return NS_EXTRA(CALayer, self)->_contentsCDRStrength;
+}
+
+- (void) setContentsCDRStrength: (CGFloat) value {
+    NS_EXTRA(CALayer, self)->_contentsCDRStrength = value;
+}
+
 - (NSString *) contentsScaling {
     return NS_EXTRA(CALayer, self)->_contentsScaling;
 }

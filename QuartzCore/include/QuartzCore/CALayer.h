@@ -181,6 +181,8 @@ CA_EXPORT CAToneMapMode const CAToneMapModeIfSupported;
         CGColorRef _contentsMultiplyColor;
         BOOL _layerWantsExtendedDynamicRangeContent;
         CGFloat _contentsMaximumDesiredEDR;
+        CGFloat _contentsEDRStrength;
+        CGFloat _contentsCDRStrength;
         NSMutableArray *_presentationModifiers;
         BOOL _allowsGroupBlending;
         BOOL _needsLayoutOnGeometryChange;
