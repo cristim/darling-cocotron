@@ -46,6 +46,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) dealloc {
     [_characters release];
     [_charactersIgnoringModifiers release];
+    [_unshiftedCharacters release];
     [super dealloc];
 }
 
@@ -55,6 +56,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSString *) charactersIgnoringModifiers {
     return _charactersIgnoringModifiers;
+}
+
+- (NSString *) _unshiftedCharacters {
+    return _unshiftedCharacters;
+}
+
+- (void) _setUnshiftedCharacters: (NSString *) characters {
+    characters = [characters copy];
+    [_unshiftedCharacters release];
+    _unshiftedCharacters = characters;
 }
 
 - (unsigned short) keyCode {

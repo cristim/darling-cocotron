@@ -18,4 +18,13 @@ static inline KeySym X11KeySymIgnoringModifiers(const XKeyEvent *event) {
     return symbol;
 }
 
+static inline KeySym X11KeySymUnshifted(const XKeyEvent *event) {
+    XKeyEvent lookup = *event;
+    lookup.state = XkbBuildCoreState(0, XkbGroupForCoreState(event->state));
+    KeySym symbol = NoSymbol;
+    char ignored[32];
+    XLookupString(&lookup, ignored, sizeof(ignored), &symbol, NULL);
+    return symbol;
+}
+
 #endif

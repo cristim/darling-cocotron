@@ -322,6 +322,10 @@ static char scrollPhaseKey;
     return nil;
 }
 
+- (NSString *) _unshiftedCharacters {
+    return nil;
+}
+
 - (unsigned short) keyCode {
     return 0xFFFF;
 }

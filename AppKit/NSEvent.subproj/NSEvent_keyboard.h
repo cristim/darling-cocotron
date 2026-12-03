@@ -22,6 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @interface NSEvent_keyboard : NSEvent {
     NSString *_characters;
     NSString *_charactersIgnoringModifiers;
+    NSString *_unshiftedCharacters;
     BOOL _isARepeat;
     unsigned short _keyCode;
 }
@@ -34,5 +35,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         charactersIgnoringModifiers: (NSString *) charactersIgnoringModifiers
                           isARepeat: (BOOL) isARepeat
                             keyCode: (unsigned short) keyCode;
+
+- (NSString *) _unshiftedCharacters;
+- (void) _setUnshiftedCharacters: (NSString *) characters;
 
 @end

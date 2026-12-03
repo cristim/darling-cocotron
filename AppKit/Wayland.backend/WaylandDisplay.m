@@ -19,6 +19,7 @@
 #import "WaylandDisplay.h"
 #import "CarbonKeys.h"
 #import "NSEvent_gesture.h"
+#import "NSEvent_keyboard.h"
 #import "NSEvent_mouse.h"
 #import "WaylandCursor.h"
 #import "WaylandScale.h"
@@ -1853,6 +1854,11 @@ static NSUInteger modifierDeviceMask(int code) {
      charactersIgnoringModifiers: charactersIgnoringModifiers
                        isARepeat: repeat
                          keyCode: keycode < 256 ? x11ToCarbon[keycode] : 0];
+    if (level != 0 && [event isKindOfClass: [NSEvent_keyboard class]]) {
+        NSString *unshifted = stringWithCodepoint(
+                [self codepointForKeysym: [self keysymForKeycode: keycode level: 0]]);
+        [(NSEvent_keyboard *) event _setUnshiftedCharacters: unshifted];
+    }
     if (pressed && !repeat) {
         _inputEvent = [event retain];
         _inputWindow = window;
