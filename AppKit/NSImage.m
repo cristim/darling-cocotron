@@ -2552,6 +2552,27 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
     return [self imageWithSystemSymbolName: name accessibilityDescription: description];
 }
 
+// QUIRK: private -initWithISIcon: (an IconServices ISIcon, Apple's class, which nothing here can render): an empty 32 by 32
+// point template image flagged as a placeholder, an image object of a sane size instead of an abort. The ISIcon is not
+// asked for a size (no accessor for it is declared in this tree or the SDK headers). nil only when -initWithSize: fails.
+// Private -_isSymbolImage: YES for a symbol image (symbol name or configuration) and for that placeholder, NO otherwise;
+// the flag lives in the extra ivars, so copies keep it. Evidence tier: inference (a run of Xcode under Darling sent
+// -initWithISIcon: and ended; the old local experiment answered the same). Test: tests/appkit-image-isicon.m
+- (instancetype) initWithISIcon: (id) icon {
+    if (getenv("DARLING_LOG_PRIVATE_SYMBOLS") != NULL)
+        NSLog(@"AppKit: private -[NSImage initWithISIcon:] called, answering an empty placeholder image");
+    if ((self = [self initWithSize: NSMakeSize(32, 32)]) != nil) {
+        [self setTemplate: YES];
+        NS_EXTRA(NSImage, self)->_isPlaceholderImage = YES;
+    }
+    return self;
+}
+
+- (BOOL) _isSymbolImage {
+    return NS_EXTRA(NSImage, self)->_symbolName != nil || NS_EXTRA(NSImage, self)->_symbolConfiguration != nil ||
+           NS_EXTRA(NSImage, self)->_isPlaceholderImage;
+}
+
 // QUIRK: private -_defaultAccessibilityDescription, the description an image has when none was set: the symbol name of a
 // symbol image, else the image's name, else nil. Evidence tier: inference (the name; a run of Xcode under Darling sent
 // it to an image). Test: tests/appkit-image-private-system-symbol.m
