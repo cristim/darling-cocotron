@@ -475,9 +475,30 @@ BOOL _DarlingCollectingSelectors(void) {
     return collectorPath != NULL;
 }
 
+// "private" or "public", plus NEEDS-TYPED for a name that suggests a struct or floating point return (read from other
+// registers than the NSInteger 0 the collector answers), so such selectors are seen and typed by hand.
+static NSString *collectorKind(SEL selector) {
+    const char *name = sel_getName(selector);
+    NSString *string = [NSString stringWithUTF8String: name];
+    BOOL typed = [string hasPrefix: @"measure"];
+    for (NSString *suffix in @[@"Size", @"Rect", @"Insets", @"Offsets", @"Strength", @"Scale", @"Alpha", @"Height", @"Width"])
+        if ([string hasSuffix: suffix] || [string rangeOfString: [suffix stringByAppendingString: @":"]].location != NSNotFound)
+            typed = YES;
+    return [NSString stringWithFormat: @"%s%s", name[0] == '_' ? "private" : "public", typed ? " NEEDS-TYPED" : ""];
+}
+
+// A line is "class<TAB>selector<TAB>kind<TAB>superclass chain<TAB>contentView=Y/N,setContentView:=Y/N"; a class method
+// (the receiver is a class) has a "+" in front of its class name.
 void _DarlingCollectSelector(id object, SEL selector) {
-    NSString *key = [NSString stringWithFormat: @"%s\t%s\t%s", class_getName(object_getClass(object)), sel_getName(selector),
-            sel_getName(selector)[0] == '_' ? "private" : "public"];
+    Class receiver = object_getClass(object);
+    const char *prefix = class_isMetaClass(receiver) ? "+" : "";
+    NSMutableString *chain = [NSMutableString string];
+    for (Class c = receiver; c != Nil; c = class_getSuperclass(c))
+        [chain appendFormat: @"%s%s", [chain length] ? ">" : "", class_getName(c)];
+    NSString *key = [NSString stringWithFormat: @"%s%s\t%s\t%s\t%@\tcontentView=%c,setContentView:=%c",
+            prefix, class_getName(receiver), sel_getName(selector), [collectorKind(selector) UTF8String], chain,
+            [object respondsToSelector: sel_registerName("contentView")] ? 'Y' : 'N',
+            [object respondsToSelector: sel_registerName("setContentView:")] ? 'Y' : 'N'];
     BOOL isNew;
     @synchronized([NSResponder class]) {
         NSNumber *count = [collectedSelectors objectForKey: key];
@@ -510,13 +531,16 @@ __attribute__((constructor)) static void installParagraphStyleCollector(void) {
         return;
     objectSignatureIMP = class_getMethodImplementation([NSObject class], @selector(methodSignatureForSelector:));
     objectForwardIMP = class_getMethodImplementation([NSObject class], @selector(forwardInvocation:));
-    const char *names[] = {"NSParagraphStyle", "NSImage"};
+    const char *names[] = {"NSParagraphStyle", "NSImage", "NSStringDrawingContext", "CALayer", "NSAppearance"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         Class collected = objc_getClass(names[i]);
         if (collected == Nil)
             continue;
         class_addMethod(collected, @selector(methodSignatureForSelector:), (IMP) collectingSignature, "@24@0:8:16");
         class_addMethod(collected, @selector(forwardInvocation:), (IMP) collectingForward, "v24@0:8@16");
+        // class methods too (+imageWith..., a class method that is missing)
+        class_addMethod(object_getClass(collected), @selector(methodSignatureForSelector:), (IMP) collectingSignature, "@24@0:8:16");
+        class_addMethod(object_getClass(collected), @selector(forwardInvocation:), (IMP) collectingForward, "v24@0:8@16");
     }
 }
 
