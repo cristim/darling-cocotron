@@ -6,7 +6,7 @@
 // or NSAppearance answers any unimplemented selector with the NSInteger 0 and lists
 // "class<TAB>selector<TAB>count" in the file. Checked, by running this program as a child in each mode:
 // - on: a made-up private selector returns 0 twice, a made-up public selector returns 0 once, and an NSAppearance
-//   answers a made-up selector with 0; the file holds one line each, "class selector private|public count";
+//   answers a made-up selector with 0; the file holds one line each, "class selector kind chain contentView count";
 // - off (variable unset): the made-up private and public selectors, and the NSAppearance one, raise
 //   NSInvalidArgumentException.
 // Needs no window server. Prints PASS, or FAIL lines on stderr and exit status 1. No ARC.
@@ -42,6 +42,10 @@ int main(int argc, char **argv)
 				CHECK(((NSInteger (*)(id, SEL)) objc_msgSend)(responder, sel_registerName("darlingMadeUpPublicSelector")) == 0);
 				id appearance = [NSAppearance appearanceNamed: NSAppearanceNameAqua];
 				CHECK(((NSInteger (*)(id, SEL)) objc_msgSend)(appearance, sel_registerName("darlingMadeUpAppearanceSelector")) == 0);
+				// an image instance, a class method of NSImage, and a name that looks typed (a size)
+				CHECK(((NSInteger (*)(id, SEL)) objc_msgSend)([[[NSImage alloc] init] autorelease], sel_registerName("_darlingMadeUpImageSelector")) == 0);
+				CHECK(((NSInteger (*)(id, SEL)) objc_msgSend)([NSImage class], sel_registerName("_darlingMadeUpImageClassSelector")) == 0);
+				CHECK(((NSInteger (*)(id, SEL)) objc_msgSend)(responder, sel_registerName("_darlingMadeUpSize")) == 0);
 			} else {
 				CHECK(raises(responder, "_darlingMadeUpPrivateSelector"));
 				CHECK(raises(responder, "darlingMadeUpPublicSelector"));
@@ -59,8 +63,15 @@ int main(int argc, char **argv)
 	CHECK(system(command) == 0);
 	@autoreleasepool {
 		NSString *text = [NSString stringWithContentsOfFile: [NSString stringWithUTF8String: file] encoding: NSUTF8StringEncoding error: NULL];
-		CHECK([text isEqualToString: @"NSAppearance\tdarlingMadeUpAppearanceSelector\tpublic\t1\n"
-				@"NSResponder\t_darlingMadeUpPrivateSelector\tprivate\t2\nNSResponder\tdarlingMadeUpPublicSelector\tpublic\t1\n"]);
+		NSString *none = @"contentView=N,setContentView:=N";
+		CHECK([text isEqualToString: [NSString stringWithFormat:
+				@"+NSImage\t_darlingMadeUpImageClassSelector\tprivate\tNSImage>NSObject\t%@\t1\n"
+				@"NSAppearance\tdarlingMadeUpAppearanceSelector\tpublic\tNSAppearance>NSObject\t%@\t1\n"
+				@"NSImage\t_darlingMadeUpImageSelector\tprivate\tNSImage>NSObject\t%@\t1\n"
+				@"NSResponder\t_darlingMadeUpPrivateSelector\tprivate\tNSResponder>NSObject\t%@\t2\n"
+				@"NSResponder\t_darlingMadeUpSize\tprivate NEEDS-TYPED\tNSResponder>NSObject\t%@\t1\n"
+				@"NSResponder\tdarlingMadeUpPublicSelector\tpublic\tNSResponder>NSObject\t%@\t1\n",
+				none, none, none, none, none, none]]);
 	}
 	remove(file);
 	if (failures)
