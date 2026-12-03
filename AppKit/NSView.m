@@ -179,6 +179,62 @@ static BOOL subtreeNeedsDisplay(NSView *view) {
     return NO;
 }
 
+// Ported from upstream darling-cocotron (AppKit/NSView.m, 74826b6be), which this base predates, with the hook that posts
+// _NSViewMovedInWindowNotification left out (this base has none): the observer here runs for frame, bounds and window
+// resize changes only. LOCAL: kept with the SwiftUI experiments. Test: tests/appkit-view-geometry-observer-ported.m
+// What -[NSView _observerForChangesInGeometryInWindow:] returns: while it is alive, the block runs (with the view) once at the start
+// and then after the frame or bounds of the view or of one of its ancestors changed, after the view or one of its ancestors was
+// added to or removed from a superview, and after the window was resized. Moving the window alone does not run it.
+// (Here the observer keeps the view alive: see _view.)
+// QUIRK: the block also runs once, at once, inside the call that makes the observer, and a move of the window that does not resize it
+// does not run it. Not documented (a private method). Evidence: black-box observation on macOS 26.7.3 (tier 2): the call count of
+// the block after creating the observer, after a frame, bounds, ancestor frame, sibling frame, window move and window resize
+// change, after removing the view from its superview and after moving it to another one. macOS 10.14.4 has no such method.
+// Test: appkit-view-geometry-observer.
+static NSString *const NSViewMovedInWindowNotification = @"_NSViewMovedInWindowNotification";
+static int gGeometryObserverCount;
+
+@interface _NSViewGeometryObserver : NSObject {
+    NSArray *_view; // retains the view here: this base's weak hash table did not keep the entry (adaptation)
+    void (^_block)(NSView *);
+}
+- (instancetype) initWithView: (NSView *) view block: (void (^)(NSView *)) block;
+@end
+
+@implementation _NSViewGeometryObserver
+- (instancetype) initWithView: (NSView *) view block: (void (^)(NSView *)) block {
+    if ((self = [super init]) == nil)
+        return nil;
+    _view = [[NSArray alloc] initWithObjects: view, nil];
+    _block = [block copy];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    for (NSString *name in @[NSViewFrameDidChangeNotification, NSViewBoundsDidChangeNotification, NSViewMovedInWindowNotification,
+                             NSWindowDidResizeNotification])
+        [center addObserver: self selector: @selector(_changed:) name: name object: nil];
+    __atomic_fetch_add(&gGeometryObserverCount, 1, __ATOMIC_RELAXED);
+    // The call at the start (QUIRK above).
+    _block(view);
+    return self;
+}
+- (void) _changed: (NSNotification *) note {
+    NSView *view = [_view lastObject];
+    id source = [note object];
+
+    if (view == nil)
+        return;
+    if ([source isKindOfClass: [NSView class]] ? ![view isDescendantOf: source] : [view window] != source)
+        return;
+    _block(view);
+}
+- (void) dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver: self];
+    __atomic_fetch_sub(&gGeometryObserverCount, 1, __ATOMIC_RELAXED);
+    [_view release];
+    [_block release];
+    [super dealloc];
+}
+@end
+
 @implementation NSView
 
 @synthesize identifier = _identifier;
@@ -3898,6 +3954,12 @@ static char semanticContextKey, glassContextKey, vibrantKey, propagatesKey, auto
 
 - (void) measureMin: (NSSize *) min max: (NSSize *) max ideal: (NSSize *) ideal stretchingPriority: (NSLayoutPriority) priority {
     [self measureMin: min max: max ideal: ideal];
+}
+
+// A method that is not in the public headers (SwiftUI's hosting view registers one to learn when its geometry in the window changed).
+// The token is retained by the caller; releasing it stops the callbacks. Ported from upstream, see _NSViewGeometryObserver.
+- (id) _observerForChangesInGeometryInWindow: (void (^)(NSView *)) block {
+    return [[[_NSViewGeometryObserver alloc] initWithView: self block: block] autorelease];
 }
 
 - (BOOL) clipsToBounds {
