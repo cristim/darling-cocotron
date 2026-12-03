@@ -460,6 +460,7 @@ set(AppKit_sources
 	NSTextContent.m
 	NSInspectorBarItemIdentifiers.m
 	NSSpeechSynthesizer.m
+	NSButtonTouchBarItem.m
 	NSCustomTouchBarItem.m
 	NSGestureRecognizer.m
 	NSClickGestureRecognizer.m
