@@ -628,12 +628,14 @@ typedef struct __VFlags {
 static void unlinkKeyViews(NSView *view);
 
 - (void) dealloc {
+    // First, so that nothing below can leave a key view pointing at this view.
+    unlinkKeyViews(self);
+
     [NSLayoutConstraint deactivateConstraints:[self constraints]];
 
     // Do this first?
     [self _unbindAllBindings];
 
-    unlinkKeyViews(self);
     _window = nil;
     [_menu release];
     [_accessibilityTitle release];
@@ -1658,6 +1660,8 @@ static const char NSViewViewControllerKey;
 
 // The two links are not retained, so a pair is only ever linked in both directions or in neither: a view that is released or
 // relinked must not leave the view at the other end pointing at it, or the next -setNextKeyView: messages freed memory.
+// Unlike macOS, making a view the next key view of a second view takes the link away from the first: the links are
+// single back pointers, and a link left behind would dangle once the shared view is released.
 static void unlinkKeyViews(NSView *view) {
     if (view->_nextKeyView != nil)
         view->_nextKeyView->_previousKeyView = nil;
