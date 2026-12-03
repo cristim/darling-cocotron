@@ -396,4 +396,65 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) restoreUserActivityState: (NSUserActivity *) userActivity {
 }
 
+
+// DIAGNOSTIC AID, off by default, local use only. With DARLING_COLLECT_PRIVATE_SELECTORS=<file> in the environment,
+// a message to a responder whose selector starts with an underscore and that nothing implements is answered with
+// the NSInteger 0 instead of raising unrecognized selector, and "class<TAB>selector<TAB>count" lines are written to
+// the file (rewritten on each new selector and at exit). This lists the private selectors an application needs in one
+// run instead of one per run. Public (non-underscore) misses stay fail-loud. Without the variable nothing changes:
+// both methods defer to the superclass. Test: tests/appkit-collect-private-selectors.m
+static NSMutableDictionary *collectedSelectors;
+static const char *collectorPath;
+
+static void writeCollectedSelectors(void) {
+    @synchronized([NSResponder class]) {
+        NSMutableString *text = [NSMutableString string];
+        for (NSString *key in [[collectedSelectors allKeys] sortedArrayUsingSelector: @selector(compare:)])
+            [text appendFormat: @"%@\t%@\n", key, [collectedSelectors objectForKey: key]];
+        NSError *error = nil;
+        if (![text writeToFile: [NSString stringWithUTF8String: collectorPath] atomically: NO encoding: NSUTF8StringEncoding error: &error])
+            NSLog(@"NSResponder: cannot write the private selector list: %@", error);
+    }
+}
+
+static BOOL collectingPrivateSelector(SEL selector) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        collectorPath = getenv("DARLING_COLLECT_PRIVATE_SELECTORS");
+        if (collectorPath != NULL && collectorPath[0] != 0) {
+            collectedSelectors = [[NSMutableDictionary alloc] init];
+            atexit(writeCollectedSelectors);
+        } else {
+            collectorPath = NULL;
+        }
+    });
+    return collectorPath != NULL && sel_getName(selector)[0] == '_';
+}
+
+- (NSMethodSignature *) methodSignatureForSelector: (SEL) selector {
+    NSMethodSignature *signature = [super methodSignatureForSelector: selector];
+    if (signature == nil && collectingPrivateSelector(selector))
+        return [NSMethodSignature signatureWithObjCTypes: "q16@0:8"];
+    return signature;
+}
+
+- (void) forwardInvocation: (NSInvocation *) invocation {
+    SEL selector = [invocation selector];
+    if (!collectingPrivateSelector(selector)) {
+        [super forwardInvocation: invocation];
+        return;
+    }
+    NSString *key = [NSString stringWithFormat: @"%s\t%s", class_getName(object_getClass(self)), sel_getName(selector)];
+    BOOL isNew;
+    @synchronized([NSResponder class]) {
+        NSNumber *count = [collectedSelectors objectForKey: key];
+        isNew = count == nil;
+        [collectedSelectors setObject: [NSNumber numberWithInteger: [count integerValue] + 1] forKey: key];
+    }
+    if (isNew)
+        writeCollectedSelectors();
+    NSInteger zero = 0;
+    [invocation setReturnValue: &zero];
+}
+
 @end
