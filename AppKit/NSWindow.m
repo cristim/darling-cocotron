@@ -1723,6 +1723,14 @@ static BOOL _allowsAutomaticWindowTabbing;
     NSUnimplementedMethod();
 }
 
+// Public API (NSWindow, macOS 10.12): whether the window can show colors of the display gamut. NSDisplayGamut is
+// NSDisplayGamutSRGB = 1 and NSDisplayGamutP3 = 2 in the public NSGraphics.h; the enum is not declared by this
+// repo's framework headers yet, so the argument is an NSInteger here (the same ABI). Darling's screens and backends
+// report no wide gamut, so only sRGB is representable; any other value answers NO.
+- (BOOL) canRepresentDisplayGamut: (NSInteger) displayGamut {
+    return displayGamut == 1;
+}
+
 - (BOOL) isOnActiveSpace {
     NSUnimplementedMethod();
     return YES;
