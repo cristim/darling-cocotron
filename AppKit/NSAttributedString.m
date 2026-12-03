@@ -738,8 +738,27 @@ static BOOL paragraphHasTextList(NSAttributedString *self, NSUInteger location, 
 - (NSRect) boundingRectWithSize: (NSSize) size
                         options: (NSStringDrawingOptions) options
 {
-    NSUnimplementedMethod();
-    return NSMakeRect(0, 0, 0, 0);
+    return [self boundingRectWithSize: size options: options context: nil];
+}
+
+// Adapted from upstream darling-cocotron's -boundingRectWithSize:options:context: (AppKit/NSStringDrawing.m), which this
+// base predates: this base has no line-fragment layout, so the rect is what the shared string drawer measures for the
+// text in the given size (a size side of 0 or less is unlimited), with its origin at zero. GUESS / NEEDS-REAL-MAC:
+// the options, the line limit and the truncation wrapping of the context are not honoured, and the context's
+// totalBounds is the returned rect.
+- (NSRect) boundingRectWithSize: (NSSize) size
+                        options: (NSStringDrawingOptions) options
+                        context: (NSStringDrawingContext *) context
+{
+    (void) options;
+    if (size.width <= 0)
+        size.width = NSStringDrawerLargeDimension;
+    if (size.height <= 0)
+        size.height = NSStringDrawerLargeDimension;
+    NSSize measured = [[NSStringDrawer sharedStringDrawer] sizeOfAttributedString: self inSize: size];
+    NSRect rect = NSMakeRect(0, 0, measured.width, measured.height);
+    [context _setTotalBounds: rect];
+    return rect;
 }
 
 #pragma mark -

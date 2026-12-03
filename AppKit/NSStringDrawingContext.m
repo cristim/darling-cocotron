@@ -1,6 +1,22 @@
 #import <AppKit/NSStringDrawing.h>
 
+// Properties as upstream darling-cocotron declares them in a class extension (AppKit/NSStringDrawing.m): the line limit
+// and the wrapping of truncating modes that drawing reads, and what it reports back. This base's drawing does not read
+// or set them yet; they only keep what the caller stored (found missing when an application launched under Darling
+// sent the setters).
+@interface NSStringDrawingContext ()
+@property NSInteger maximumNumberOfLines;
+@property BOOL wrapsForTruncationMode;
+@property NSInteger numberOfLineFragments;
+@property BOOL hasTruncatedRanges;
+@end
+
 @implementation NSStringDrawingContext
+
+@synthesize maximumNumberOfLines = _maximumNumberOfLines;
+@synthesize wrapsForTruncationMode = _wrapsForTruncationMode;
+@synthesize numberOfLineFragments = _numberOfLineFragments;
+@synthesize hasTruncatedRanges = _hasTruncatedRanges;
 
 @synthesize minimumScaleFactor = _minimumScaleFactor;
 @synthesize minimumTrackingAdjustment = _minimumTrackingAdjustment;

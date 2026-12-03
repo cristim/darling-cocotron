@@ -60,6 +60,10 @@ typedef NSInteger NSStringDrawingOptions;
     CGFloat _actualScaleFactor;
     CGFloat _actualTrackingAdjustment;
     NSRect _totalBounds;
+    NSInteger _maximumNumberOfLines;
+    BOOL _wrapsForTruncationMode;
+    NSInteger _numberOfLineFragments;
+    BOOL _hasTruncatedRanges;
 }
 
 @property CGFloat minimumScaleFactor;

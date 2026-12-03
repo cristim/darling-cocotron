@@ -287,6 +287,9 @@ enum {
 
 - (NSRect) boundingRectWithSize: (NSSize) size
                         options: (NSStringDrawingOptions) options;
+- (NSRect) boundingRectWithSize: (NSSize) size
+                        options: (NSStringDrawingOptions) options
+                        context: (NSStringDrawingContext * _Nullable) context;
 
 #pragma mark -
 #pragma mark Getting Attribute Data
