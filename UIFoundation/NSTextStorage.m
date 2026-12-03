@@ -37,8 +37,17 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     return NSAllocateObject(self, 0, zone);
 }
 
+- init {
+    if ((self = [super init]) == nil)
+        return nil;
+    _layoutManagers = [NSMutableArray new];
+    _editedRange = NSMakeRange(NSNotFound, 0);
+    return self;
+}
+
 - initWithCoder: (NSCoder *) coder {
     _layoutManagers = [NSMutableArray new];
+    _editedRange = NSMakeRange(NSNotFound, 0);
     return self;
 }
 
@@ -47,6 +56,7 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 
 - initWithString: (NSString *) string {
     _layoutManagers = [NSMutableArray new];
+    _editedRange = NSMakeRange(NSNotFound, 0);
     return self;
 }
 
@@ -63,11 +73,11 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     return _layoutManagers ?: [NSArray array];
 }
 
-- (int) changeInLength {
+- (NSInteger) changeInLength {
     return _changeInLength;
 }
 
-- (unsigned) editedMask {
+- (NSUInteger) editedMask {
     return _editedMask;
 }
 
@@ -98,9 +108,9 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 
 - (void) beginEditing {
 
-    if (_beginEditing == 0) {
+    if (_beginEditing == 0 && !_flags._isProcessingEditing) {
         _editedMask = 0;
-        _editedRange = NSMakeRange(-1, -1);
+        _editedRange = NSMakeRange(NSNotFound, 0);
         _changeInLength = 0;
     }
 
@@ -108,13 +118,25 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 }
 
 - (void) endEditing {
+    if (_beginEditing <= 0)
+        return;
     _beginEditing--;
     // With nothing edited the edited range is still the "none" value, which a delegate must not see.
-    if (_beginEditing == 0 && _editedMask != 0) {
-        // Prevent any change to trigger more notification
-        _beginEditing++;
-        [self processEditing];
-        _beginEditing--;
+    if (_beginEditing == 0 && !_flags._isProcessingEditing) {
+        if (_editedMask != 0) {
+            _flags._isProcessingEditing = 1;
+            @try {
+                [self processEditing];
+            } @finally {
+                _flags._isProcessingEditing = 0;
+                _editedMask = 0;
+                _editedRange = NSMakeRange(NSNotFound, 0);
+                _changeInLength = 0;
+            }
+        } else {
+            _editedRange = NSMakeRange(NSNotFound, 0);
+            _changeInLength = 0;
+        }
     }
 }
 
@@ -185,30 +207,62 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     }
 }
 
-- (void) edited: (unsigned) editedMask
+- (void) edited: (NSUInteger) editedMask
                  range: (NSRange) range
-        changeInLength: (int) delta
+        changeInLength: (NSInteger) delta
 {
-
-    if (_beginEditing == 0) {
-        _editedMask = editedMask;
-        _changeInLength = delta;
-        range.length += delta;
-        _editedRange = range;
-
-        // Prevent any change to trigger more notification
-        _beginEditing++;
-        [self processEditing];
-        _beginEditing--;
+    NSUInteger postLength;
+    if (delta >= 0) {
+        postLength = range.length + (NSUInteger) delta;
     } else {
-        _editedMask |= editedMask;
-        _changeInLength += delta;
-        range.length += delta;
+        NSUInteger shrink = (NSUInteger) 0 - (NSUInteger) delta;
+        postLength = range.length > shrink ? range.length - shrink : 0;
+    }
 
-        if (_editedRange.location == -1 && _editedRange.length == -1)
-            _editedRange = range;
-        else
-            _editedRange = NSUnionRange(_editedRange, range);
+    if (_beginEditing == 0 && !_flags._isProcessingEditing) {
+        _editedMask = (unsigned) editedMask;
+        _changeInLength = delta;
+        _editedRange = NSMakeRange(range.location, postLength);
+
+        _flags._isProcessingEditing = 1;
+        @try {
+            [self processEditing];
+        } @finally {
+            _flags._isProcessingEditing = 0;
+            _editedMask = 0;
+            _editedRange = NSMakeRange(NSNotFound, 0);
+            _changeInLength = 0;
+        }
+    } else {
+        _editedMask |= (unsigned) editedMask;
+        _changeInLength += delta;
+
+        NSUInteger editStart = range.location;
+        NSUInteger editEndBefore = NSMaxRange(range);
+        NSUInteger editEndAfter = editStart + postLength;
+
+        if (_editedRange.location == NSNotFound) {
+            _editedRange = NSMakeRange(editStart, postLength);
+        } else {
+            // Map the existing pre-edit range into post-edit coordinates before taking the union.
+            NSUInteger oldStart = _editedRange.location;
+            NSUInteger oldEnd = NSMaxRange(_editedRange);
+            NSUInteger newStart = MIN(oldStart, editStart);
+            NSUInteger newEnd;
+            if (oldEnd > editEndBefore) {
+                if (delta >= 0) {
+                    newEnd = oldEnd + (NSUInteger) delta;
+                } else {
+                    NSUInteger shrink = (NSUInteger) 0 - (NSUInteger) delta;
+                    newEnd = (oldEnd > editEndAfter && oldEnd - editEndAfter > shrink)
+                            ? oldEnd - shrink
+                            : editEndAfter;
+                }
+            } else {
+                newEnd = editEndAfter;
+            }
+            _editedRange = NSMakeRange(newStart, newEnd - newStart);
+        }
     }
 }
 
