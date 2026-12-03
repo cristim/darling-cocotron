@@ -4,7 +4,7 @@
 //
 // LOCAL EXPERIMENT (QUIRK, inference, nothing here was observed on macOS). SwiftUI's ImageLayer was sent
 // -setContentsSwizzle: while Xcode launched under Darling. Checked: a CALayer answers "RGBA" until it is set, then
-// the value set. Needs no window server. Prints PASS, or FAIL lines on stderr and exit status 1. No ARC.
+// the value set; the same for contentsMultiplyColor (NULL until set). Needs no window server. Prints PASS, or FAIL lines on stderr and exit status 1. No ARC.
 // Build: clang -framework AppKit -framework QuartzCore appkit-calayer-contents-swizzle.m
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -29,6 +29,22 @@ int main(void)
 			fprintf(stderr, "FAIL: value not stored\n");
 			return 1;
 		}
+		SEL setColor = sel_registerName("setContentsMultiplyColor:"), color = sel_registerName("contentsMultiplyColor");
+		if (![layer respondsToSelector: setColor] || ![layer respondsToSelector: color]) {
+			fprintf(stderr, "FAIL: CALayer lacks contentsMultiplyColor\n");
+			return 1;
+		}
+		if (((void *(*)(id, SEL)) objc_msgSend)(layer, color) != NULL) {
+			fprintf(stderr, "FAIL: multiply color does not start NULL\n");
+			return 1;
+		}
+		CGColorRef red = CGColorCreateGenericRGB(1, 0, 0, 1);
+		((void (*)(id, SEL, CGColorRef)) objc_msgSend)(layer, setColor, red);
+		if (((void *(*)(id, SEL)) objc_msgSend)(layer, color) != (void *) red) {
+			fprintf(stderr, "FAIL: multiply color not stored\n");
+			return 1;
+		}
+		CGColorRelease(red);
 	}
 	printf("PASS\n");
 	return 0;

@@ -243,7 +243,7 @@ static int gGeometryObserverCount;
 @interface CALayer (DarlingLocalContentsSwizzle)
 @end
 
-static char contentsSwizzleKey;
+static char contentsSwizzleKey, contentsMultiplyColorKey;
 
 @implementation CALayer (DarlingLocalContentsSwizzle)
 - (NSString *) contentsSwizzle {
@@ -252,6 +252,14 @@ static char contentsSwizzleKey;
 }
 - (void) setContentsSwizzle: (NSString *) value {
     objc_setAssociatedObject(self, &contentsSwizzleKey, value, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+// Also stored only: -contentsMultiplyColor (a CGColorRef, NULL until set) and its setter, the next property SwiftUI's
+// ImageLayer was sent (run sc9). Same QUIRK and test.
+- (CGColorRef) contentsMultiplyColor {
+    return (CGColorRef) objc_getAssociatedObject(self, &contentsMultiplyColorKey);
+}
+- (void) setContentsMultiplyColor: (CGColorRef) color {
+    objc_setAssociatedObject(self, &contentsMultiplyColorKey, (id) color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 @end
 
