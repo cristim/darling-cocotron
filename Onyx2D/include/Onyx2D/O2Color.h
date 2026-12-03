@@ -33,6 +33,7 @@ typedef O2Color *O2ColorRef;
     unsigned _numberOfComponents;
     O2Float *_components;
     O2Pattern *_pattern;
+    float _contentHeadroom;   // 0 when unknown (macOS 26 CGColorCreateWithContentHeadroom)
 }
 
 O2ColorRef O2ColorRetain(O2ColorRef self);
@@ -49,6 +50,9 @@ O2ColorRef O2ColorCreateWithPattern(O2ColorSpaceRef colorSpace,
 
 O2ColorRef O2ColorCreateCopy(O2ColorRef self);
 O2ColorRef O2ColorCreateCopyWithAlpha(O2ColorRef self, O2Float a);
+// The content headroom the color carries, 0 when unknown; the creating call sets it
+float O2ColorGetContentHeadroom(O2ColorRef self);
+O2ColorRef O2ColorCreateCopyWithContentHeadroom(O2ColorRef self, float headroom);
 
 BOOL O2ColorEqualToColor(O2ColorRef self, O2ColorRef other);
 
