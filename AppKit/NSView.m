@@ -57,6 +57,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSLayoutGuide.h>
 #import "NSGestureRecognizer-Private.h"
 #import <objc/runtime.h>
+#import <QuartzCore/CALayer.h>
 #include <math.h>
 #import "DarlingLayout.h"
 #import "NSCoder+AppKit.h"
@@ -232,6 +233,25 @@ static int gGeometryObserverCount;
     [_view release];
     [_block release];
     [super dealloc];
+}
+@end
+
+// LOCAL EXPERIMENT, never for upstream. QUIRK: CALayer answers -contentsSwizzle (an NSString, "RGBA" until set) and
+// -setContentsSwizzle: from AppKit, because this base's QuartzCore lacks them and upstream's has them (it has the
+// constants too). Only stored; nothing draws with it. Evidence: inference (weakest tier), SwiftUI's ImageLayer was
+// sent the setter while Xcode launched under Darling. Test: tests/appkit-calayer-contents-swizzle.m
+@interface CALayer (DarlingLocalContentsSwizzle)
+@end
+
+static char contentsSwizzleKey;
+
+@implementation CALayer (DarlingLocalContentsSwizzle)
+- (NSString *) contentsSwizzle {
+    NSString *value = objc_getAssociatedObject(self, &contentsSwizzleKey);
+    return value != nil ? value : @"RGBA";
+}
+- (void) setContentsSwizzle: (NSString *) value {
+    objc_setAssociatedObject(self, &contentsSwizzleKey, value, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 @end
 
