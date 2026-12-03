@@ -42,7 +42,8 @@ APPKIT_EXPORT NSString *const NSTextStorageDidProcessEditingNotification;
     struct {
         unsigned int _isUnarchiving:1;
         unsigned int _wrappedBySuper:1;
-        unsigned int _reserved:30;
+        unsigned int _isProcessingEditing:1;
+        unsigned int _reserved:29;
     } _flags;
     void *_sideData;
 }
@@ -50,8 +51,8 @@ APPKIT_EXPORT NSString *const NSTextStorageDidProcessEditingNotification;
 - delegate;
 - (NSArray *) layoutManagers;
 
-- (int) changeInLength;
-- (unsigned) editedMask;
+- (NSInteger) changeInLength;
+- (NSUInteger) editedMask;
 - (NSRange) editedRange;
 
 - (void) setDelegate: delegate;
@@ -60,12 +61,11 @@ APPKIT_EXPORT NSString *const NSTextStorageDidProcessEditingNotification;
 
 - (void) processEditing;
 
-- (void) edited: (unsigned) editedMask
+- (void) edited: (NSUInteger) editedMask
                  range: (NSRange) range
-        changeInLength: (int) delta;
+        changeInLength: (NSInteger) delta;
 
 - (void) setFont: (NSFont *) font;
-- (void) ensureAttributesAreFixedInRange: (NSRange) range;
 - (void) ensureAttributesAreFixedInRange: (NSRange) range;
 
 @end
