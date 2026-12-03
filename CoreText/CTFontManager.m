@@ -75,9 +75,28 @@ CFArrayRef CTFontManagerCreateFontDescriptorsFromURL(CFURLRef fontURL)
     return CTFontManagerCreateFontDescriptorsFromData((CFDataRef)data);
 }
 
+bool CTFontManagerIsSupportedFont(CFURLRef fontURL);
+
+// QUIRK: a supported font file (CTFontManagerIsSupportedFont) answers true although nothing is registered (no font of
+// it becomes available by name); any other URL answers false with *error set to a FileNotFound error carrying the URL,
+// as a failed registration must set it. Not documented beyond the public header; the earlier stub answered false and
+// left *error untouched. Evidence: inference (weakest tier), an application launched under Darling called this with
+// process scope and a non-NULL error pointer, then released the untouched *error and trapped (the call was seen by a
+// log line in this function; the release is inferred from the trap site CFRelease called by the application). That
+// macOS answers true for such a file is not observed here. Test: tests/coretext-font-manager-register-url.m
 bool CTFontManagerRegisterFontsForURL(CFURLRef fontURL, CTFontManagerScope scope, CFErrorRef * error)
 {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
+    if (CTFontManagerIsSupportedFont(fontURL)) return true;
+    if (error != NULL) {
+        const void *urlValues[] = {fontURL};
+        CFArrayRef urls = CFArrayCreate(NULL, urlValues, fontURL != NULL ? 1 : 0, &kCFTypeArrayCallBacks);
+        const void *keys[] = {kCTFontManagerErrorFontURLsKey};
+        const void *values[] = {urls};
+        CFDictionaryRef info = CFDictionaryCreate(NULL, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        *error = CFErrorCreate(NULL, kCTFontManagerErrorDomain, kCTFontManagerErrorFileNotFound, info);
+        CFRelease(info);
+        CFRelease(urls);
+    }
     return false;
 }
 
