@@ -4,6 +4,7 @@
  * Private reader for compiled asset catalogs (Assets.car), shared by the AppKit
  * classes that load named assets from a bundle.
  */
+#import <AppKit/NSImage.h>
 #import <Foundation/Foundation.h>
 
 // The color space a catalog color is stored in.
@@ -46,7 +47,14 @@ typedef NS_ENUM(NSUInteger, NSAssetCatalogColorSpace) {
 
 // A new image of the named image set: a bitmap representation for each scale
 // (and the PDF when the set keeps its vector data). nil if the catalog has no
-// image of that name or none of its renditions can be read.
+// image of that name. A name whose non-color renditions cannot be read (a
+// vector or symbol rendition) gives an empty placeholder image.
 - (NSImage *) imageNamed: (NSString *) name;
 
+@end
+
+@interface NSImage (NSImagePlaceholder)
+// YES for an empty stand-in image: the answer of -imageNamed: for an unreadable rendition, or -initWithISIcon:.
+- (BOOL) _isPlaceholderImage;
+- (void) _markPlaceholderImage;
 @end

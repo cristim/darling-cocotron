@@ -454,6 +454,8 @@ static NSUInteger missingImageBundleCount;
 
     if (image == nil) {
         image = [self _drawnTemplateNamed: name];
+        if (image == nil && getenv("DARLING_LOG_IMAGE_PLACEHOLDER") != NULL)
+            NSLog(@"NSImage: +imageNamed: '%@' found nothing in any bundle or asset catalog", name);
         if (image == nil) {
             NSUInteger bundleCount = [[NSBundle allBundles] count] + [[NSBundle allFrameworks] count];
             @synchronized(self) {
@@ -2010,6 +2012,28 @@ static NSImage *tintedImage(NSImage *source, NSColor *color, NSSize size) {
 
 + (instancetype) _imageWithSystemSymbolName: (NSString *) name {
     return [self imageWithSystemSymbolName: name accessibilityDescription: nil];
+}
+
+// QUIRK: private -_isSymbolImage exists; it answers YES for a system symbol image and for the placeholder
+// that the asset catalog gives for an unreadable vector rendition, NO for any other image. Not documented.
+// Evidence: inference (weakest tier), a doesNotRecognizeSelector: probe saw an application launched under
+// Darling send it to the catalog placeholder and then abort; what macOS answers for each case is not observed.
+// Test: appkit-catalog-placeholder-image.m
+- (BOOL) _isSymbolImage {
+    return _symbolConfiguration != nil || [self _isPlaceholderImage];
+}
+
+// QUIRK: private -initWithISIcon: exists; it ignores the icon and gives an empty 32 by 32 point placeholder image
+// (flagged by -_isPlaceholderImage) that draws nothing. Not documented. Evidence: inference (weakest tier), a
+// doesNotRecognizeSelector: probe saw an application launched under Darling send it and then abort; that
+// IconServices artwork is not rendered here is a choice, macOS was not asked. Set DARLING_LOG_IMAGE_PLACEHOLDER
+// to log each call. Test: appkit-catalog-placeholder-image.m
+- (instancetype) initWithISIcon: (id) icon {
+    if (getenv("DARLING_LOG_IMAGE_PLACEHOLDER") != NULL)
+        NSLog(@"NSImage: -initWithISIcon: is not backed by IconServices artwork, returning an empty placeholder image");
+    self = [self initWithSize: NSMakeSize(32, 32)];
+    [self _markPlaceholderImage];
+    return self;
 }
 
 - (NSImage *) imageWithSymbolConfiguration:

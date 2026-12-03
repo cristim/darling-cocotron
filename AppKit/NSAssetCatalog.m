@@ -5,6 +5,7 @@
 #import <AppKit/NSBitmapImageRep.h>
 #import <AppKit/NSImage.h>
 #import <AppKit/NSPDFImageRep.h>
+#import <objc/runtime.h>
 #include <compression.h>
 #include <stdlib.h>
 #include <string.h>
@@ -495,6 +496,20 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
     return rep;
 }
 
+static char placeholderKey;
+
+@implementation NSImage (NSImagePlaceholder)
+
+- (BOOL) _isPlaceholderImage {
+    return objc_getAssociatedObject(self, &placeholderKey) != nil;
+}
+
+- (void) _markPlaceholderImage {
+    objc_setAssociatedObject(self, &placeholderKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+@end
+
 @implementation NSAssetCatalog
 
 - (void) _indexImages {
@@ -616,6 +631,23 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
     return bitmapFromPixels(pixels, stride, pixelFormat, 0, 0, le32(value.bytes + 12), le32(value.bytes + 16), scale);
 }
 
+// QUIRK: a name the catalog lists with a non-color rendition that this reader cannot decode (a vector or symbol rendition)
+// yields an empty template image of 16 by 16 points, flagged by -_isPlaceholderImage, instead of nil, so callers
+// that treat a nil image as a missing asset can go on. Not documented. Evidence: inference (weakest tier), an
+// application launched under Darling aborted on a nil image for such a name; that macOS never answers nil for it
+// is not observed. Set DARLING_LOG_IMAGE_PLACEHOLDER to log one line per name. Test: appkit-catalog-placeholder-image.m
+- (NSImage *) _placeholderImageForName: (NSString *) name {
+    if (getenv("DARLING_LOG_IMAGE_PLACEHOLDER") != NULL)
+        NSLog(@"NSAssetCatalog: no decodable rendition for '%@', returning an empty placeholder image", name);
+    NSImage *image = [NSImage imageWithSize: NSMakeSize(16, 16)
+                                    flipped: NO
+                             drawingHandler: ^BOOL(NSRect rect) {
+        return YES;
+    }];
+    [image _markPlaceholderImage];
+    return image;
+}
+
 - (NSImage *) imageNamed: (NSString *) name {
     KeyFormat format;
     if (name == nil || ![self _keyFormat: &format])
@@ -629,11 +661,16 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
         // gamut), the rendition of the default appearance and the standard
         // gamut if there is one.
         NSMutableDictionary *chosen = [NSMutableDictionary dictionary];
+        BOOL hasUndecodableImage = NO;
         for (NSAssetCatalogRendition *rendition in renditions) {
             uint32_t pixelFormat = le32(rendition->value.bytes + 24);
             uint16_t layout = le16(rendition->value.bytes + 36);
-            if (layout == RenditionLayoutColor || (bytesPerPixel(pixelFormat) == 0 && pixelFormat != PixelFormatPDF))
+            if (layout == RenditionLayoutColor)
                 continue;
+            if (bytesPerPixel(pixelFormat) == 0 && pixelFormat != PixelFormatPDF) {
+                hasUndecodableImage = YES;
+                continue;
+            }
             NSMutableData *variant = [NSMutableData dataWithBytes: rendition->key.bytes length: rendition->key.length];
             uint16_t zero = 0;
             for (unsigned attribute = 0; attribute < 32; attribute++) {
@@ -669,6 +706,10 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
             [image addRepresentation: rep];
             if (bytesPerPixel(le32(rendition->value.bytes + 24)) != 0 && ((le32(rendition->value.bytes + 8) >> 3) & 3) == 1)
                 template = YES;
+        }
+        if (image == nil && hasUndecodableImage) {
+            image = [self _placeholderImageForName: name];
+            template = YES;
         }
         [image setTemplate: template];
         return image;
