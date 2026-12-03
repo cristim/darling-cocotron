@@ -742,8 +742,10 @@ static NSLock *_cacheLock = nil;
     NSFontFamily *family =
             [UIFAppKitClass(NSFontFamily) fontFamilyWithTypefaceName: [self fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [self fontName]];
-    NSFontTraitMask symbolicTraits = [typeface traits];
-    [traitsDictionary setObject: [NSNumber numberWithInt: symbolicTraits]
+    NSFontTraitMask symbolicTraits = typeface != nil
+            ? [typeface traits]
+            : (NSFontTraitMask) CTFontGetSymbolicTraits((CTFontRef) self);
+    [traitsDictionary setObject: [NSNumber numberWithUnsignedInt: symbolicTraits]
                          forKey: NSFontSymbolicTrait];
     [traitsDictionary
             setObject: [NSNumber numberWithInt: [fm weightOfFont: self]]
@@ -780,7 +782,7 @@ static void UIFSetAttribute(NSMutableDictionary *attributes, NSString *key, id v
 - (NSFontDescriptor *) fontDescriptor {
 
     NSFontFamily *fontFamily =
-            [UIFAppKitClass(NSFontFamily) fontFamilyWithName: [self familyName]];
+            [UIFAppKitClass(NSFontFamily) fontFamilyWithTypefaceName: [self fontName]];
     NSFontTypeface *typeface = [fontFamily typefaceWithName: [self fontName]];
 
     // A font no family lists, such as the system font ("San Francisco"), has no typeface and so no trait name; its face is then
