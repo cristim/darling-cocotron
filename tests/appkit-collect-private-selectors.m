@@ -64,14 +64,15 @@ int main(int argc, char **argv)
 	@autoreleasepool {
 		NSString *text = [NSString stringWithContentsOfFile: [NSString stringWithUTF8String: file] encoding: NSUTF8StringEncoding error: NULL];
 		NSString *none = @"contentView=N,setContentView:=N";
-		CHECK([text isEqualToString: [NSString stringWithFormat:
+		NSString *expected = [NSString stringWithFormat:
 				@"+NSImage\t_darlingMadeUpImageClassSelector\tprivate\tNSImage>NSObject\t%@\t1\n"
 				@"NSAppearance\tdarlingMadeUpAppearanceSelector\tpublic\tNSAppearance>NSObject\t%@\t1\n"
 				@"NSImage\t_darlingMadeUpImageSelector\tprivate\tNSImage>NSObject\t%@\t1\n"
 				@"NSResponder\t_darlingMadeUpPrivateSelector\tprivate\tNSResponder>NSObject\t%@\t2\n"
 				@"NSResponder\t_darlingMadeUpSize\tprivate NEEDS-TYPED\tNSResponder>NSObject\t%@\t1\n"
 				@"NSResponder\tdarlingMadeUpPublicSelector\tpublic\tNSResponder>NSObject\t%@\t1\n",
-				none, none, none, none, none, none]]);
+				none, none, none, none, none, none];
+		CHECK([text isEqualToString: expected]);
 	}
 	remove(file);
 	if (failures)

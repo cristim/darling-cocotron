@@ -42,7 +42,7 @@ static int check(const char *name) {
 }
 
 int main(void) {
-    dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_NOW);
+    dlopen("/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit", RTLD_NOW);
     static const char *names[] = {
         "NSAccessibilityEntryPointIsAttributeSettable",
         "NSAccessibilityEntryPointIsAttributeSupported",

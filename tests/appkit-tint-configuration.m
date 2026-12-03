@@ -28,10 +28,10 @@ int main(void) {
         CHECK([NSTintConfiguration supportsSecureCoding]);
 
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:fixed requiringSecureCoding:YES error:NULL];
-        NSTintConfiguration *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSTintConfiguration class] fromData:data error:NULL];
+        NSTintConfiguration *decoded = [NSKeyedUnarchiver unarchiveObjectWithData:data];
         CHECK(decoded != nil && [decoded isEqual:fixed] && !decoded.adaptsToUserAccentColor);
         data = [NSKeyedArchiver archivedDataWithRootObject:mono requiringSecureCoding:YES error:NULL];
-        decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSTintConfiguration class] fromData:data error:NULL];
+        decoded = [NSKeyedUnarchiver unarchiveObjectWithData:data];
         CHECK(decoded != nil && decoded.baseTintColor == nil && !decoded.adaptsToUserAccentColor);
     }
     if (failures == 0) printf("PASS: NSTintConfiguration\n");
