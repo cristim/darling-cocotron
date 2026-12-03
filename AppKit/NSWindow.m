@@ -1747,6 +1747,14 @@ static BOOL _allowsAutomaticWindowTabbing;
     return YES;
 }
 
+// QUIRK: the private -hasKeyAppearance exists and answers YES. Not documented. Evidence: inference (weakest tier),
+// SwiftUI sent it to a window while Xcode launched under Darling and the unrecognized-selector exception ended the
+// launch; the BOOL type and the value are chosen from the selector name (a visible window keeps its key look), no
+// macOS observation. Test: tests/appkit-nswindow-has-key-appearance.m
+- (BOOL) hasKeyAppearance {
+    return YES;
+}
+
 - (BOOL) isOnActiveSpace {
     NSUnimplementedMethod();
     return YES;
