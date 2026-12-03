@@ -245,6 +245,10 @@ typedef NS_ENUM(NSUInteger, NSImageLoadStatus) {
 - (nullable NSImage *) imageWithSymbolConfiguration:
         (NSImageSymbolConfiguration *) configuration;
 @property(nonatomic, readonly) NSImageSymbolConfiguration *symbolConfiguration;
+// Private AppKit spelling of imageWithSystemSymbolName:accessibilityDescription: for the private symbol set;
+// there is no separate private artwork here, so it answers exactly like the public method (nil for a nil or empty name).
++ (null_unspecified instancetype) imageWithPrivateSystemSymbolName: (null_unspecified NSString *) name
+                                          accessibilityDescription: (null_unspecified NSString *) description;
 // Private AppKit spelling of imageWithSystemSymbolName:accessibilityDescription:.
 + (null_unspecified instancetype) _imageWithSystemSymbolName: (null_unspecified NSString *) name;
 // Private: a new image of the receiver's size whose drawn pixels take the color, alpha kept.
