@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AppKit/NSTextAttachmentCell.h>
 #import <AppKit/NSView.h>
 #import "NSStubForwarding-Private.h"
 
@@ -53,5 +54,40 @@ NS_STUB_FORWARDING
 @interface _NSCloudSharingParticipantDetails : NSObject
 @end
 @implementation _NSCloudSharingParticipantDetails
+NS_STUB_FORWARDING
+@end
+
+// More private classes that Xcode imports by name (demand analysis only, the superclasses are GUESSes by their
+// names): a banner view, a tab bar, the style data of a table view, a user interface theme and the cell that holds
+// a view inside a text attachment (a text attachment cell, going by its name). Test:
+// tests/appkit-private-stub-classes-xcode.m
+
+@interface NSBannerView : NSView
+@end
+@implementation NSBannerView
+NS_STUB_FORWARDING
+@end
+
+@interface NSTabBar : NSView
+@end
+@implementation NSTabBar
+NS_STUB_FORWARDING
+@end
+
+@interface NSTableViewStyleData : NSObject
+@end
+@implementation NSTableViewStyleData
+NS_STUB_FORWARDING
+@end
+
+@interface NSUserInterfaceTheme : NSObject
+@end
+@implementation NSUserInterfaceTheme
+NS_STUB_FORWARDING
+@end
+
+@interface NSViewTextAttachmentCell : NSTextAttachmentCell
+@end
+@implementation NSViewTextAttachmentCell
 NS_STUB_FORWARDING
 @end
