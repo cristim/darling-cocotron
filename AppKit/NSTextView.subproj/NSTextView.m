@@ -2971,29 +2971,48 @@ static NSTextView *s_targetTextView = nil;
     }
 }
 
+// Sets the alignment of the paragraph styles in the range, each on a copy of its own style: lists, indents and spacing of a
+// paragraph stay as they are. An empty range (the empty last paragraph) has no style to change, so only the typing attributes
+// get the alignment.
 - (void) _setAlignment: (NSTextAlignment) alignment range: (NSRange) range {
-    NSMutableParagraphStyle *style = nil;
+    NSTextStorage *storage = [self textStorage];
 
-    if ([[self textStorage] length] > 0)
-        style = [[[[self textStorage] attribute: NSParagraphStyleAttributeName
-                                        atIndex: range.location
-                                 effectiveRange: NULL] mutableCopy]
-                autorelease];
+    if (range.length > 0) {
+        // Collected first: the runs are read from the storage, which the edits below change.
+        NSMutableArray *changes = [NSMutableArray array];
+        [storage enumerateAttribute: NSParagraphStyleAttributeName
+                            inRange: range
+                            options: 0
+                         usingBlock: ^(id value, NSRange runRange, BOOL *stop) {
+                             NSMutableParagraphStyle *style = [[(value ? value : [NSParagraphStyle defaultParagraphStyle])
+                                     mutableCopy] autorelease];
+                             [style setAlignment: alignment];
+                             [changes addObject: @[ [NSValue valueWithRange: runRange], style ]];
+                         }];
 
-    if (style == nil)
-        style = [[[NSParagraphStyle defaultParagraphStyle] mutableCopy]
-                autorelease];
-
-    [style setAlignment: alignment];
-
-    [self _addAttribute: NSParagraphStyleAttributeName
-                  value: style
-                  range: range];
+        [self _registerAttributesUndoForRange: range];
+        [storage beginEditing];
+        @try {
+            for (NSArray *change in changes) {
+                [storage addAttribute: NSParagraphStyleAttributeName
+                                value: change[1]
+                                range: [change[0] rangeValue]];
+            }
+        } @finally {
+            [storage endEditing];
+        }
+    }
 
     // This method is always been called with the selected range - so update the
     // typing attributes with that
-    NSMutableDictionary *attributes =
-            [[[self typingAttributes] mutableCopy] autorelease];
+    NSMutableDictionary *attributes = [[[self typingAttributes] mutableCopy] autorelease];
+    if (attributes == nil) {
+        attributes = [NSMutableDictionary dictionary];
+    }
+    NSParagraphStyle *typingStyle = [attributes objectForKey: NSParagraphStyleAttributeName];
+    NSMutableParagraphStyle *style =
+            [[(typingStyle ? typingStyle : [NSParagraphStyle defaultParagraphStyle]) mutableCopy] autorelease];
+    [style setAlignment: alignment];
     [attributes setObject: style forKey: NSParagraphStyleAttributeName];
     [self setTypingAttributes: attributes];
 }
@@ -3205,46 +3224,40 @@ static NSTextView *s_targetTextView = nil;
     }
 }
 
-// making changes to textstorage attributes seems to wipe out the selection in
-// this codebase, the setSelectedRange calls shouldn't be neccessary
-- (void) alignCenter: sender {
-    NSRange range = [self rangeForUserParagraphAttributeChange];
-    if (range.location == NSNotFound) {
+// Aligns the paragraphs of the selection and leaves the selection as it was (a caret stays a caret). Changing the
+// attributes of the storage seems to wipe out the selection in this codebase, so it is set again.
+- (void) _alignSelectedParagraphs: (NSTextAlignment) alignment {
+    if ([self rangeForUserParagraphAttributeChange].location == NSNotFound) {
         return;
     }
-    [self _setAlignment: NSCenterTextAlignment
-                  range: [self _rangeForSelectedParagraph]];
-    [self setSelectedRange: range];
+    NSRange selection = [self selectedRange];
+    NSRange paragraphs = [self _rangeForSelectedParagraph];
+
+    if (paragraphs.length > 0 &&
+        ![self shouldChangeTextInRange: paragraphs replacementString: nil]) {
+        return;
+    }
+    [self _setAlignment: alignment range: paragraphs];
+    if (paragraphs.length > 0) {
+        [self didChangeText];
+    }
+    [self setSelectedRange: selection];
+}
+
+- (void) alignCenter: sender {
+    [self _alignSelectedParagraphs: NSCenterTextAlignment];
 }
 
 - (void) alignLeft: sender {
-    NSRange range = [self rangeForUserParagraphAttributeChange];
-    if (range.location == NSNotFound) {
-        return;
-    }
-    [self _setAlignment: NSLeftTextAlignment
-                  range: [self _rangeForSelectedParagraph]];
-    [self setSelectedRange: range];
+    [self _alignSelectedParagraphs: NSLeftTextAlignment];
 }
 
 - (void) alignRight: sender {
-    NSRange range = [self rangeForUserParagraphAttributeChange];
-    if (range.location == NSNotFound) {
-        return;
-    }
-    [self _setAlignment: NSRightTextAlignment
-                  range: [self _rangeForSelectedParagraph]];
-    [self setSelectedRange: range];
+    [self _alignSelectedParagraphs: NSRightTextAlignment];
 }
 
 - (void) alignJustified: sender {
-    NSRange range = [self rangeForUserParagraphAttributeChange];
-    if (range.location == NSNotFound) {
-        return;
-    }
-    [self _setAlignment: NSJustifiedTextAlignment
-                  range: [self _rangeForSelectedParagraph]];
-    [self setSelectedRange: range];
+    [self _alignSelectedParagraphs: NSJustifiedTextAlignment];
 }
 
 // Like TextEdit: when every character of the selection is underlined the command removes the underline, otherwise it
@@ -3282,7 +3295,7 @@ static NSTextView *s_targetTextView = nil;
                           range: range];
         }
         [self didChangeText];
-        // Changing the attributes loses the selection in this codebase (see alignCenter:).
+        // Changing the attributes loses the selection in this codebase (see _alignSelectedParagraphs:).
         [self setSelectedRange: selection];
     }
 
