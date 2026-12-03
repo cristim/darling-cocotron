@@ -41,6 +41,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (NS_NONATOMIC_IOSONLY) CGFloat defaultTabInterval;
 @property (NS_NONATOMIC_IOSONLY) BOOL allowsDefaultTighteningForTruncation;
 @property (NS_NONATOMIC_IOSONLY) NSLineBreakStrategy lineBreakStrategy;
+@property NSInteger compositionLanguage;
+@property BOOL fullyJustified;
+@property NSLineBreakMode secondaryLineBreakMode;
+@property BOOL spansAllLines;
 @property (NS_NONATOMIC_IOSONLY, copy) NSArray<NSTextList *> *textLists;
 
 - (void)addTabStop:(NSTextTab *)anObject;
