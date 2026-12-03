@@ -26,8 +26,50 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFontManager.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSWindow.h>
+#import <objc/runtime.h>
+
+static char contentViewKey, glassMaterialContextKey;
 
 @implementation NSButton
+
+// LOCAL EXPERIMENT, never for upstream. QUIRK: -contentView, -setContentView:, -addTarget:action:forControlEvents: and
+// -set_glassMaterialContext: exist on NSButton. Not documented for NSButton. Evidence: inference (weakest tier),
+// SwiftUI's own button subclass was sent all four while Xcode launched under Darling (local selector collector) and
+// the first-launch view then trapped in a button update; what they do on macOS is not observed.
+// -contentView is a plain view made on demand, a subview of the button filling its bounds; -setContentView: swaps it
+// (nil is allowed, the next -contentView makes a new one); -addTarget:action:forControlEvents: does nothing and leaves
+// the target and action alone; -set_glassMaterialContext: only stores its NSInteger.
+// Test: tests/appkit-nsbutton-content-view.m
+- (NSView *) contentView {
+    NSView *view = objc_getAssociatedObject(self, &contentViewKey);
+    if (view == nil) {
+        view = [[[NSView alloc] initWithFrame: [self bounds]] autorelease];
+        [view setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+        objc_setAssociatedObject(self, &contentViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self addSubview: view];
+    }
+    return view;
+}
+
+- (void) setContentView: (NSView *) view {
+    NSView *old = objc_getAssociatedObject(self, &contentViewKey);
+    if (old == view)
+        return;
+    [old removeFromSuperview];
+    objc_setAssociatedObject(self, &contentViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (view != nil) {
+        [view setFrame: [self bounds]];
+        [view setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+        [self addSubview: view];
+    }
+}
+
+- (void) addTarget: (id) target action: (SEL) action forControlEvents: (NSUInteger) events {
+}
+
+- (void) set_glassMaterialContext: (NSInteger) context {
+    objc_setAssociatedObject(self, &glassMaterialContextKey, [NSNumber numberWithInteger: context], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 + (Class) cellClass {
     return [NSButtonCell class];
