@@ -58,6 +58,11 @@ const NSNotificationName NSWorkspaceDidDeactivateApplicationNotification =
         @"NSWorkspaceDidDeactivateApplicationNotification";
 const NSNotificationName NSWorkspaceDidWakeNotification = 
         @"NSWorkspaceDidWakeNotification";
+// QUIRK: private notification that Xcode imports; its name is the notification name (the convention of the public
+// notifications around it). Evidence tier: inference. Test: tests/appkit-xcode-constants.m
+APPKIT_EXPORT NSString *const NSWorkspaceMenuBarAppearanceDidChangeNotification;
+NSString *const NSWorkspaceMenuBarAppearanceDidChangeNotification =
+        @"NSWorkspaceMenuBarAppearanceDidChangeNotification";
 NSString *const NSWorkspaceDidLaunchApplicationNotification =
         @"NSWorkspaceDidLaunchApplicationNotification";
 NSString *const NSWorkspaceDidTerminateApplicationNotification =

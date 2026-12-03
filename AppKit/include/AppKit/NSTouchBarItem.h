@@ -42,6 +42,11 @@ APPKIT_EXPORT NSTouchBarItemIdentifier const
 APPKIT_EXPORT NSTouchBarItemIdentifier const
         NSTouchBarItemIdentifierCharacterPicker;
 
+// The width of the accessory of a slider touch bar item (macOS 10.12.2)
+typedef CGFloat NSSliderAccessoryWidth NS_TYPED_EXTENSIBLE_ENUM;
+APPKIT_EXPORT const NSSliderAccessoryWidth NSSliderAccessoryWidthDefault;
+APPKIT_EXPORT const NSSliderAccessoryWidth NSSliderAccessoryWidthWide;
+
 @interface NSTouchBarItem : NSObject <NSCoding> {
     NSTouchBarItemIdentifier _identifier;
     NS_LEGACY_IVAR_PAD(_NSTouchBarItemReserved, 28)
