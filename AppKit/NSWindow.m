@@ -2459,6 +2459,14 @@ static NSArray *onScreenWindowDescriptions(void) {
     return NO;
 }
 
+// QUIRK: the private -showsWindowSharingTitlebarButton exists and answers NO. Not documented. Evidence: inference
+// (weakest tier), SwiftUI sent it to a window while Xcode launched under Darling and the unrecognized-selector
+// exception ended the launch. The return type is unknown (BOOL is assumed from "shows"); NO is zero; no macOS
+// observation. Test: tests/appkit-nswindow-shows-window-sharing-titlebar-button.m
+- (BOOL) showsWindowSharingTitlebarButton {
+    return NO;
+}
+
 // There is a single space, so every window is on the active one.
 - (BOOL) isOnActiveSpace {
     return YES;
