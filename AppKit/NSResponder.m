@@ -399,7 +399,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 // DIAGNOSTIC AID, off by default, local use only. With DARLING_COLLECT_PRIVATE_SELECTORS=<file> in the environment,
 // a message to a responder (or, see NSAppearance.m, an appearance) that nothing implements is answered with the
-// NSInteger 0 instead of raising unrecognized selector, and "class<TAB>selector<TAB>private|public<TAB>count" lines
+// NSInteger 0 instead of raising unrecognized selector, and "class<TAB>selector<TAB>private|public<TAB>superclass chain<TAB>contentView=Y/N,setContentView:=Y/N<TAB>count" lines
 // are written to the file (rewritten on each new selector and at exit; private = the selector starts with an
 // underscore). This lists the selectors an application needs in one run instead of one per run. Without the
 // variable nothing changes: the overrides defer to the superclass. Test: tests/appkit-collect-private-selectors.m
@@ -432,8 +432,14 @@ BOOL _DarlingCollectingSelectors(void) {
 }
 
 void _DarlingCollectSelector(id object, SEL selector) {
-    NSString *key = [NSString stringWithFormat: @"%s\t%s\t%s", class_getName(object_getClass(object)), sel_getName(selector),
-            sel_getName(selector)[0] == '_' ? "private" : "public"];
+    NSMutableString *chain = [NSMutableString string];
+    for (Class c = object_getClass(object); c != Nil; c = class_getSuperclass(c))
+        [chain appendFormat: @"%s%s", [chain length] ? ">" : "", class_getName(c)];
+    NSString *key = [NSString stringWithFormat: @"%s\t%s\t%s\t%@\tcontentView=%c,setContentView:=%c",
+            class_getName(object_getClass(object)), sel_getName(selector),
+            sel_getName(selector)[0] == '_' ? "private" : "public", chain,
+            [object respondsToSelector: sel_registerName("contentView")] ? 'Y' : 'N',
+            [object respondsToSelector: sel_registerName("setContentView:")] ? 'Y' : 'N'];
     BOOL isNew;
     @synchronized([NSResponder class]) {
         NSNumber *count = [collectedSelectors objectForKey: key];

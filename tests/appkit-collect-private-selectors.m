@@ -59,8 +59,9 @@ int main(int argc, char **argv)
 	CHECK(system(command) == 0);
 	@autoreleasepool {
 		NSString *text = [NSString stringWithContentsOfFile: [NSString stringWithUTF8String: file] encoding: NSUTF8StringEncoding error: NULL];
-		CHECK([text isEqualToString: @"NSAppearance\tdarlingMadeUpAppearanceSelector\tpublic\t1\n"
-				@"NSResponder\t_darlingMadeUpPrivateSelector\tprivate\t2\nNSResponder\tdarlingMadeUpPublicSelector\tpublic\t1\n"]);
+		CHECK([text isEqualToString: @"NSAppearance\tdarlingMadeUpAppearanceSelector\tpublic\tNSAppearance>NSObject\tcontentView=N,setContentView:=N\t1\n"
+				@"NSResponder\t_darlingMadeUpPrivateSelector\tprivate\tNSResponder>NSObject\tcontentView=N,setContentView:=N\t2\n"
+				@"NSResponder\tdarlingMadeUpPublicSelector\tpublic\tNSResponder>NSObject\tcontentView=N,setContentView:=N\t1\n"]);
 	}
 	remove(file);
 	if (failures)
