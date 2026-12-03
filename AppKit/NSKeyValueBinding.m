@@ -18,6 +18,7 @@
 */
 
 #import <AppKit/NSKeyValueBinding.h>
+#import <AppKit/NSController.h>
 
 NSBindingInfoKey NSObservedObjectKey = @"NSObservedObject";
 NSBindingInfoKey NSObservedKeyPathKey = @"NSObservedKeyPath";
@@ -81,6 +82,84 @@ NSBindingOption NSValueTransformerNameBindingOption = @"NSValueTransformerName";
 - (NSArray<NSString *> *) exposedBindings
 {
         return @[];
+}
+
+@end
+
+// QUIRK: NSBindingSelectionMarker answers with the three marker objects of NSController (NSNoSelectionMarker and
+// its siblings, which are _NSControllerMarker strings) instead of instances of itself, so that a marker handed out
+// through the class properties is the same object the controllers and bindings compare against. Evidence tier:
+// inference (the class properties are documented as the replacement of the three global markers, which they must
+// therefore equal). The default placeholders are kept per marker, class and binding for the life of the process.
+// Test: tests/appkit-binding-selection-marker.m
+static id markerNamed(id *marker) {
+    [NSController class];   // +initialize creates the markers
+    return *marker;
+}
+
+static NSMutableDictionary *defaultPlaceholders(void) {
+    static NSMutableDictionary *placeholders;
+    static dispatch_once_t once;
+
+    dispatch_once(&once, ^{
+        placeholders = [[NSMutableDictionary alloc] init];
+    });
+    return placeholders;
+}
+
+static NSString *placeholderKey(id marker, Class objectClass, NSBindingName binding) {
+    return [NSString stringWithFormat: @"%@/%@/%@", marker ? [NSString stringWithString: marker] : @"",
+                                       NSStringFromClass(objectClass), binding];
+}
+
+@implementation NSBindingSelectionMarker
+
++ (NSBindingSelectionMarker *) multipleValuesSelectionMarker {
+    return markerNamed(&NSMultipleValuesMarker);
+}
+
++ (NSBindingSelectionMarker *) noSelectionMarker {
+    return markerNamed(&NSNoSelectionMarker);
+}
+
++ (NSBindingSelectionMarker *) notApplicableSelectionMarker {
+    return markerNamed(&NSNotApplicableMarker);
+}
+
++ (void) setDefaultPlaceholder: (id) placeholder
+                     forMarker: (NSBindingSelectionMarker *) marker
+                       onClass: (Class) objectClass
+                   withBinding: (NSBindingName) binding
+{
+    NSMutableDictionary *placeholders = defaultPlaceholders();
+
+    @synchronized(placeholders) {
+        NSString *key = placeholderKey(marker, objectClass, binding);
+
+        if (placeholder == nil)
+            [placeholders removeObjectForKey: key];
+        else
+            [placeholders setObject: placeholder forKey: key];
+    }
+}
+
++ (id) defaultPlaceholderForMarker: (NSBindingSelectionMarker *) marker
+                           onClass: (Class) objectClass
+                       withBinding: (NSBindingName) binding
+{
+    NSMutableDictionary *placeholders = defaultPlaceholders();
+
+    @synchronized(placeholders) {
+        id found = [placeholders objectForKey: placeholderKey(marker, objectClass, binding)];
+
+        if (found == nil && marker != nil)
+            found = [placeholders objectForKey: placeholderKey(nil, objectClass, binding)];
+        return [[found retain] autorelease];
+    }
+}
+
+- (id) copyWithZone: (NSZone *) zone {
+    return [self retain];
 }
 
 @end

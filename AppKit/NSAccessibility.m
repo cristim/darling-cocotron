@@ -912,6 +912,15 @@ NSString *NSAccessibilityActionDescription(NSAccessibilityActionName action) {
     return action;
 }
 
+// QUIRK: private constants that Xcode imports. The values follow the "AX" naming of the public accessibility names
+// (name without NSAccessibility). Evidence tier: inference. Test: tests/appkit-xcode-constants.m
+APPKIT_EXPORT NSString *const NSAccessibilityContentIdentifier;
+APPKIT_EXPORT NSString *const NSAccessibilitySectionObjectKey;
+APPKIT_EXPORT NSString *const NSAccessibilitySectionUniqueIDKey;
+NSString *const NSAccessibilityContentIdentifier = @"AXContentIdentifier";
+NSString *const NSAccessibilitySectionObjectKey = @"AXSectionObject";
+NSString *const NSAccessibilitySectionUniqueIDKey = @"AXSectionUniqueID";
+
 NSString *const NSAccessibilityAlternateUIVisibleAttribute = @"AXAlternateUIVisible";
 NSString *const NSAccessibilityAnnotationElement = @"AXAnnotationElement";
 NSString *const NSAccessibilityAnnotationLabel = @"AXAnnotationLabel";

@@ -20,6 +20,11 @@
 
 NSString *const NSTextInputContextKeyboardSelectionDidChangeNotification = @"NSTextInputContextKeyboardSelectionDidChangeNotification";
 
+// QUIRK: private notification that Xcode imports; its value is its name, like the public notification above.
+// Evidence tier: inference. Test: tests/appkit-xcode-constants.m
+APPKIT_EXPORT NSString *const _NSTextInputContextKeyboardTypeDidChangeNotification;
+NSString *const _NSTextInputContextKeyboardTypeDidChangeNotification = @"_NSTextInputContextKeyboardTypeDidChangeNotification";
+
 NSString *const NSTextInputReplacementRangeAttributeName = @"NSTextInputReplacementRangeAttributeName";
 
 // Private: marks inserted text (the value is a boolean) that the client should

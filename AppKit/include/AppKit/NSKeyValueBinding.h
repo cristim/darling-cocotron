@@ -58,6 +58,24 @@ APPKIT_EXPORT NSBindingName NSToolTipBinding;
 APPKIT_EXPORT NSBindingName NSValueBinding;
 APPKIT_EXPORT NSBindingName NSVisibleBinding;
 
+// The markers a binding yields when a controller has no single value to give. Instantiating or subclassing
+// the class is not supported: the three markers are the objects NSNoSelectionMarker, NSMultipleValuesMarker and
+// NSNotApplicableMarker (strings that keep comparing equal to their names, so they are not instances of this class).
+@interface NSBindingSelectionMarker : NSObject <NSCopying>
+- (instancetype) init NS_UNAVAILABLE;
++ (NSBindingSelectionMarker *) multipleValuesSelectionMarker;
++ (NSBindingSelectionMarker *) noSelectionMarker;
++ (NSBindingSelectionMarker *) notApplicableSelectionMarker;
+// marker nil means all three; the placeholder for a binding of a class is read back as it was stored (nil removes it)
++ (void) setDefaultPlaceholder: (id) placeholder
+                     forMarker: (NSBindingSelectionMarker *) marker
+                       onClass: (Class) objectClass
+                   withBinding: (NSBindingName) binding;
++ (id) defaultPlaceholderForMarker: (NSBindingSelectionMarker *) marker
+                           onClass: (Class) objectClass
+                       withBinding: (NSBindingName) binding;
+@end
+
 APPKIT_EXPORT NSBindingOption NSAllowsEditingMultipleValuesSelectionBindingOption;
 APPKIT_EXPORT NSBindingOption NSAllowsNullArgumentBindingOption;
 APPKIT_EXPORT NSBindingOption NSConditionallySetsEnabledBindingOption;
