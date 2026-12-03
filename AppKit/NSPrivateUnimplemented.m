@@ -27,3 +27,21 @@ APPKIT_EXPORT intptr_t NSColorEffectiveUserAccentColor(void)
     fprintf(stderr, "AppKit: NSColorEffectiveUserAccentColor is not implemented\n");
     abort();
 }
+
+// More private AppKit functions that Xcode imports. Nothing permitted documents their arguments or results (the
+// names do not say whether the NSSidebarGroupRow names are functions or constants), so a call prints the name and
+// aborts. They have no prototype here on purpose: a caller built against the macOS SDK brings its own.
+#define APPKIT_FAIL_LOUD(name) \
+    APPKIT_EXPORT void name(void) \
+    { \
+        fprintf(stderr, "AppKit: " #name " is not implemented\n"); \
+        abort(); \
+    }
+
+APPKIT_FAIL_LOUD(NSAccessibilityEntryPointIsAttributeSettable)
+APPKIT_FAIL_LOUD(NSAccessibilityEntryPointIsAttributeSupported)
+APPKIT_FAIL_LOUD(NSAccessibilityEntryPointPerformAction)
+APPKIT_FAIL_LOUD(NSAccessibilityEntryPointValueForAttribute)
+APPKIT_FAIL_LOUD(NSSidebarGroupRowFont)
+APPKIT_FAIL_LOUD(NSSidebarGroupRowTextColor_isEmphasized)
+APPKIT_FAIL_LOUD(_NSNameFromKeyEquivalentString)
