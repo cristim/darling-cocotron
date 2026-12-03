@@ -51,6 +51,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSTintProminence tintProminence API_AVAILABLE(macos(26.0));
 
 @property(nonatomic) NSBezelStyle bezelStyle;
+// Stored only (macOS 10.12.2 bezelColor, 10.15 springLoaded); implemented in NSViewSwiftUISupport.m
+- (nullable NSColor *) bezelColor;
+- (void) setBezelColor: (nullable NSColor *) color;
+- (BOOL) isSpringLoaded;
+- (void) setSpringLoaded: (BOOL) flag;
 @property(nonatomic, copy) NSString *alternateTitle;
 @property(nullable, nonatomic, retain) NSImage *alternateImage;
 @property(nonatomic, copy) NSAttributedString *attributedTitle;

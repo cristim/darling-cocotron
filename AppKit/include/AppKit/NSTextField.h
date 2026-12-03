@@ -42,6 +42,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property CGFloat preferredMaxLayoutWidth;
 @property NSTextFieldBezelStyle bezelStyle;
 @property(getter=isAutomaticTextCompletionEnabled) BOOL automaticTextCompletionEnabled;
+// Stored only (macOS 11 contentType, 10.15 lineBreakStrategy); implemented in NSViewSwiftUISupport.m
+- (nullable NSString *) contentType;
+- (void) setContentType: (nullable NSString *) type;
+- (NSUInteger) lineBreakStrategy;
+- (void) setLineBreakStrategy: (NSUInteger) strategy;
 // macOS 15.2 and 15.4: stored only, no Writing Tools exist here. Defaults YES and NO, as the header documents.
 @property BOOL allowsWritingTools;
 @property BOOL allowsWritingToolsAffordance;
