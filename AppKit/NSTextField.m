@@ -61,6 +61,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return field;
 }
 
+// Ported from upstream darling-cocotron (AppKit/NSTextField.m, 74826b6be), which this base predates: the two other
+// public convenience constructors, +wrappingLabelWithString: and +textFieldWithString:.
++ (instancetype) wrappingLabelWithString: (NSString *) stringValue {
+    NSTextField *label = [[[self alloc] initWithFrame: NSZeroRect] autorelease];
+    [label setStringValue: (stringValue != nil) ? stringValue : @""];
+    [label setBezeled: NO];
+    [label setDrawsBackground: NO];
+    [label setEditable: NO];
+    [label setSelectable: YES];
+    [label setFont: [NSFont systemFontOfSize: [NSFont systemFontSize]]];
+    [label setLineBreakMode: NSLineBreakByWordWrapping];
+    return label;
+}
+
++ (instancetype) textFieldWithString: (NSString *) stringValue {
+    NSTextField *field = [[[self alloc] initWithFrame: NSZeroRect] autorelease];
+    [field setStringValue: (stringValue != nil) ? stringValue : @""];
+    [field setBezeled: YES];
+    [field setDrawsBackground: YES];
+    [field setEditable: YES];
+    [field setSelectable: YES];
+    [field setFont: [NSFont systemFontOfSize: [NSFont systemFontSize]]];
+    [field sizeToFit];
+    return field;
+}
+
 // SDK header: a non-editable, non-selectable text field that displays attributed text; its line break mode is
 // determined by the attributed string's paragraph style.
 + (instancetype)labelWithAttributedString:(NSAttributedString *)attributedStringValue {

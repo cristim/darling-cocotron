@@ -33,6 +33,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @property BOOL allowsEditingTextAttributes;
 
 + (instancetype)labelWithString:(NSString *)stringValue;
++ (instancetype)wrappingLabelWithString:(NSString *)stringValue;
++ (instancetype)textFieldWithString:(NSString *)stringValue;
 + (instancetype)labelWithAttributedString:(NSAttributedString *)attributedStringValue;
 
 - delegate;
