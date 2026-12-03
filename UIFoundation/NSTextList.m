@@ -136,7 +136,8 @@ static NSString *markerForToken(NSString *token, NSInteger number) {
 }
 
 - (NSUInteger) hash {
-    return [_markerFormat hash] ^ _options ^ (NSUInteger) [self markerTextAttachment];
+    // Not the marker attachment: it is set after the list is in the paragraph styles and sets, and would change the hash then.
+    return [_markerFormat hash] ^ _options;
 }
 
 @end

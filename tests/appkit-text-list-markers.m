@@ -81,11 +81,13 @@ int main(void) {
         NSTextList *one = [[[NSTextList alloc] initWithMarkerFormat:@"x" options:0] autorelease];
         NSTextList *two = [[[NSTextList alloc] initWithMarkerFormat:@"x" options:0] autorelease];
         expect([one isEqual:two] && [one hash] == [two hash], "lists with equal formats and no attachments are equal");
+        NSUInteger hashBefore = [one hash];
         NSTextAttachment *attachmentOne = [[[NSTextAttachment alloc] init] autorelease];
         NSTextAttachment *attachmentTwo = [[[NSTextAttachment alloc] init] autorelease];
         [(id) one setMarkerTextAttachment:attachmentOne];
         [(id) two setMarkerTextAttachment:attachmentTwo];
         expect(![one isEqual:two], "lists with different marker attachments are not equal");
+        expect([one hash] == hashBefore, "setting the marker attachment does not change the hash (the list may sit in a set)");
         [(id) two setMarkerTextAttachment:attachmentOne];
         expect([one isEqual:two] && [one hash] == [two hash], "lists with the same marker attachment are equal");
         fprintf(stderr, "RESULT failures=%d\n", failures);
