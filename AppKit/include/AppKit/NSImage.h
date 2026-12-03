@@ -93,6 +93,8 @@ typedef NS_ENUM(NSUInteger, NSImageLoadStatus) {
         NSBitmapImageRep *_focusSnapshot;
         NSGraphicsContext *_focusSnapshotContext;
         BOOL _focusSnapshotDropsAlpha;
+        // YES for the stand-in image of -initWithISIcon: (IconServices artwork is not rendered here)
+        BOOL _isPlaceholderImage;
     NS_EXTRA_IVARS_END(NSImage)
 }
 
@@ -245,6 +247,10 @@ typedef NS_ENUM(NSUInteger, NSImageLoadStatus) {
 - (nullable NSImage *) imageWithSymbolConfiguration:
         (NSImageSymbolConfiguration *) configuration;
 @property(nonatomic, readonly) NSImageSymbolConfiguration *symbolConfiguration;
+// Private: an image of an IconServices ISIcon (Apple's class, not here). The icon cannot be rendered, so the result is a
+// 32 by 32 point empty template image flagged as a placeholder; _isSymbolImage is YES for symbol images and placeholders.
+- (null_unspecified instancetype) initWithISIcon: (null_unspecified id) icon;
+- (BOOL) _isSymbolImage;
 // Private AppKit spelling of imageWithSystemSymbolName:accessibilityDescription: for the private symbol set;
 // there is no separate private artwork here, so it answers exactly like the public method (nil for a nil or empty name).
 + (null_unspecified instancetype) imageWithPrivateSystemSymbolName: (null_unspecified NSString *) name
