@@ -45,8 +45,8 @@ const CFStringRef kCTStrokeColorAttributeName = CFSTR("CTStrokeColor");
 // QUIRK: the two public color attributes of CTStringAttributes.h (macOS 10.12 and 10.5) follow the naming of the
 // neighbouring CTForegroundColor and CTStrokeColor. The values themselves are not documented. Evidence tier:
 // inference. Test: tests/coretext-xcode-constants.c
-const CFStringRef kCTBackgroundColorAttributeName = CFSTR("CTBackgroundColor");
-const CFStringRef kCTUnderlineColorAttributeName = CFSTR("CTUnderlineColor");
+const CFStringRef kCTBackgroundColorAttributeName = CFSTR("NSBackgroundColor");
+const CFStringRef kCTUnderlineColorAttributeName = CFSTR("NSUnderlineColor");
 const CFStringRef kCTWritingDirectionAttributeName = CFSTR("NSWritingDirection");
 const CFStringRef kCTTabColumnTerminatorsAttributeName = CFSTR("NSTabColumnTerminatorsAttributeName");
 const CFStringRef kCTFontWeightTrait = CFSTR("NSCTFontWeightTrait");
