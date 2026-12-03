@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import <objc/runtime.h>
 #import "CocotronThreadShared.h"
 #import <AppKit/NSBitmapImageRep-Private.h>
 #import <AppKit/NSCachedImageRep.h>
@@ -68,6 +69,22 @@ NSString *const NSGraphicsContextPDFFormat = @"NSGraphicsContextPDFFormat";
 }
 
 - initWithGraphicsPort: (CGContextRef) context flipped: (BOOL) flipped {
+    // LOCAL EXPERIMENT, never for upstream. QUIRK: a graphics port that is not one of this library's contexts (SwiftUI
+    // handed over a "CGContext" object created by another implementation of that type, which -isBitmapContext and
+    // every other Onyx2D call then fails on) is replaced by a private 1024 by 1024 RGBA bitmap context, so what is
+    // drawn into it is lost but the caller goes on. Evidence: inference (weakest tier); the type was seen in a log
+    // line of this method (DARLING_LOG_GRAPHICS_PORT) when Xcode launched under Darling. Test:
+    // tests/appkit-graphics-context-foreign-port.m
+    if (![(id) context isKindOfClass: [O2Context class]]) {
+        if (getenv("DARLING_LOG_GRAPHICS_PORT") != NULL)
+            NSLog(@"NSGraphicsContext: port %p is not an Onyx2D context (class %s), using a scratch bitmap", context,
+                  class_getName(object_getClass((id) context)));
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef scratch = CGBitmapContextCreate(NULL, 1024, 1024, 8, 0, space, kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(space);
+        if (scratch != NULL)
+            context = (CGContextRef) [(id) scratch autorelease];
+    }
     _graphicsPort = CGContextRetain(context);
     _focusStack = [NSMutableArray new];
     _isDrawingToScreen = CGContextIsBitmapContext(context);
