@@ -1755,6 +1755,14 @@ static BOOL _allowsAutomaticWindowTabbing;
     return YES;
 }
 
+// QUIRK: the private -_allowsAnyValidResponder exists and answers NO. Not documented. Evidence: inference (weakest
+// tier), SwiftUI sent it to a window while Xcode launched under Darling and the unrecognized-selector exception ended
+// the launch. The return type is unknown (BOOL is assumed from "allows"); NO is zero, which reads the same as an
+// integer default or nil; no macOS observation. Test: tests/appkit-nswindow-allows-any-valid-responder.m
+- (BOOL) _allowsAnyValidResponder {
+    return NO;
+}
+
 - (BOOL) isOnActiveSpace {
     NSUnimplementedMethod();
     return YES;
