@@ -153,6 +153,10 @@ NSImageName const NSImageNameTouchBarAudioInputTemplate =
         @"NSTouchBarAudioInputTemplate";
 NSImageName const NSImageNameTouchBarAudioOutputMuteTemplate =
         @"NSTouchBarAudioOutputMuteTemplate";
+// QUIRK: private image name that Xcode imports. Same value convention as the touch bar names around it ("NS"
+// plus the name after NSImageName). Evidence tier: inference. Test: tests/appkit-xcode-constants.m
+APPKIT_EXPORT NSImageName const NSImageNameAudioOutputVolumeHighTemplate;
+NSImageName const NSImageNameAudioOutputVolumeHighTemplate = @"NSAudioOutputVolumeHighTemplate";
 NSImageName const NSImageNameTouchBarAudioOutputVolumeHighTemplate =
         @"NSTouchBarAudioOutputVolumeHighTemplate";
 NSImageName const NSImageNameTouchBarAudioOutputVolumeLowTemplate =

@@ -33,6 +33,18 @@ NSTouchBarItemIdentifier const NSTouchBarItemIdentifierCandidateList =
 NSTouchBarItemIdentifier const NSTouchBarItemIdentifierCharacterPicker =
         @"NSTouchBarItemIdentifierCharacterPicker";
 
+// QUIRK: the public header declares the two accessory widths as constants and does not give their values. Default
+// is 0 (no extra width) and Wide is a positive width. Evidence tier: inference, GUESS; nothing in this tree reads
+// them (NSSliderTouchBarItem is a stub). Test: tests/appkit-xcode-constants.m
+const NSSliderAccessoryWidth NSSliderAccessoryWidthDefault = 0;
+const NSSliderAccessoryWidth NSSliderAccessoryWidthWide = 1;
+
+// QUIRK: private identifier that Xcode imports (the system close button of a touch bar). Same value convention as
+// the public identifiers above (the name itself). Evidence tier: inference. Test: tests/appkit-xcode-constants.m
+APPKIT_EXPORT NSTouchBarItemIdentifier const NSTouchBarItemIdentifierSystemCloseButton;
+NSTouchBarItemIdentifier const NSTouchBarItemIdentifierSystemCloseButton =
+        @"NSTouchBarItemIdentifierSystemCloseButton";
+
 @interface NSColorPickerTouchBarItem : NSTouchBarItem {
     NS_LEGACY_IVAR_PAD(_NSColorPickerTouchBarItemReserved, 64)
 }
