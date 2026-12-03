@@ -3247,28 +3247,55 @@ static NSTextView *s_targetTextView = nil;
     [self setSelectedRange: range];
 }
 
+// Like TextEdit: when every character of the selection is underlined the command removes the underline, otherwise it
+// underlines the selection. A caret has no characters, so it toggles the typing attributes only.
 - (void) underline: sender {
     NSRange range = [self rangeForUserCharacterAttributeChange];
 
     if (range.location == NSNotFound) {
         return;
     }
-    id underline = [_textStorage attribute: NSUnderlineStyleAttributeName
-                                   atIndex: range.location
-                            effectiveRange: NULL];
-    if (underline) {
-        [self _removeAttribute: NSUnderlineStyleAttributeName range: range];
-    } else {
-        [self _addAttribute: NSUnderlineStyleAttributeName
-                      value: [NSNumber numberWithInt: NSUnderlineStyleSingle]
-                      range: range];
-    }
-    [self setSelectedRange: range];
 
-    NSMutableDictionary *attributes =
-            [[[self typingAttributes] mutableCopy] autorelease];
-    [attributes setObject: [NSNumber numberWithInt: NSUnderlineStyleSingle]
-                   forKey: NSUnderlineStyleAttributeName];
+    __block BOOL allUnderlined = YES;
+    if (range.length == 0) {
+        allUnderlined = [[[self typingAttributes] objectForKey: NSUnderlineStyleAttributeName] integerValue] != 0;
+    } else {
+        [_textStorage enumerateAttribute: NSUnderlineStyleAttributeName
+                                 inRange: range
+                                 options: 0
+                              usingBlock: ^(id value, NSRange runRange, BOOL *stop) {
+                                  if ([value integerValue] == 0) {
+                                      allUnderlined = NO;
+                                      *stop = YES;
+                                  }
+                              }];
+
+        if (![self shouldChangeTextInRange: range replacementString: nil]) {
+            return;
+        }
+        NSRange selection = [self selectedRange];
+        if (allUnderlined) {
+            [self _removeAttribute: NSUnderlineStyleAttributeName range: range];
+        } else {
+            [self _addAttribute: NSUnderlineStyleAttributeName
+                          value: [NSNumber numberWithInt: NSUnderlineStyleSingle]
+                          range: range];
+        }
+        [self didChangeText];
+        // Changing the attributes loses the selection in this codebase (see alignCenter:).
+        [self setSelectedRange: selection];
+    }
+
+    NSMutableDictionary *attributes = [[[self typingAttributes] mutableCopy] autorelease];
+    if (attributes == nil) {
+        attributes = [NSMutableDictionary dictionary];
+    }
+    if (allUnderlined) {
+        [attributes removeObjectForKey: NSUnderlineStyleAttributeName];
+    } else {
+        [attributes setObject: [NSNumber numberWithInt: NSUnderlineStyleSingle]
+                       forKey: NSUnderlineStyleAttributeName];
+    }
     [self setTypingAttributes: attributes];
 }
 
