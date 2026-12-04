@@ -2,8 +2,8 @@
 #include <stdio.h>
 
 // NSTintConfiguration (macOS 11): the two shared configurations, the preferred and fixed color constructors and
-// the properties the header documents. QUIRK (inference): the equivalent color of the default and monochrome
-// configurations is nil, the others answer their base color; the archive round trips.
+// the properties the header documents. QUIRK (inference): the equivalent color of the default configuration is the accent color, of the monochrome one nil and of
+// the others their base color; the archive round trips (the key names are this implementation's own).
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 int main(void) {
@@ -14,7 +14,7 @@ int main(void) {
         CHECK(standard != nil && mono != nil && standard != mono);
         CHECK(standard == NSTintConfiguration.defaultTintConfiguration && mono == NSTintConfiguration.monochromeTintConfiguration);
         CHECK(standard.baseTintColor == nil && mono.baseTintColor == nil);
-        CHECK(standard.equivalentContentTintColor == nil && mono.equivalentContentTintColor == nil);
+        CHECK([standard.equivalentContentTintColor isEqual:[NSColor controlAccentColor]] && mono.equivalentContentTintColor == nil);
         CHECK(standard.adaptsToUserAccentColor && !mono.adaptsToUserAccentColor);
 
         NSColor *orange = [NSColor colorWithSRGBRed:1 green:0.5 blue:0 alpha:1];
