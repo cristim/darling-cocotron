@@ -3118,8 +3118,12 @@ static NSTimeInterval lastActivationTime;
     // A window of this process has the input focus, which makes the process the front process:
     // CoreGraphics reports that itself from the window system's focus (and tells the other processes;
     // NSWorkspace's frontmostApplication follows it).
-    if ([self activationPolicy] != NSApplicationActivationPolicyProhibited)
+    // The application that resigned while the focus stayed in its windows gets no new report from the window system
+    // (the focus did not arrive again), so it reports the focus here. A no-op for one that is the front process.
+    if ([self activationPolicy] != NSApplicationActivationPolicyProhibited) {
+        _CGSNativeFocusReport(YES);
         [self _publishActivation];
+    }
     if (!NS_EXTRA(NSApplication, self)->_isActive) {
         NS_EXTRA(NSApplication, self)->_isActive = YES;
         [[NSNotificationCenter defaultCenter]
