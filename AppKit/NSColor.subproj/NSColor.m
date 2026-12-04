@@ -1406,12 +1406,20 @@ static void releasePatternInfo(void *info) {
     return nil;
 }
 
+static NSColor *resolveSubclassColor(NSColor *self, SEL sel);
+
 - (NSColorSpaceName) colorSpaceName {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved colorSpaceName];
     NSInvalidAbstractInvocation();
     return nil;
 }
 
 - (NSColorSpace *) colorSpace {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved colorSpace];
     CGColorRef cg = [self CGColor];
     if (cg != NULL) {
         CGColorSpaceRef cs = CGColorGetColorSpace(cg);
@@ -1423,15 +1431,28 @@ static void releasePatternInfo(void *info) {
 }
 
 - (NSInteger) numberOfComponents {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved numberOfComponents];
     NSInvalidAbstractInvocation();
     return 0;
 }
 
 - (void) getComponents: (CGFloat *) components {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved getComponents: components];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
 - (void) getWhite: (CGFloat *) white alpha: (CGFloat *) alpha {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved getWhite: white alpha: alpha];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
@@ -1440,6 +1461,11 @@ static void releasePatternInfo(void *info) {
            blue: (CGFloat *) blue
           alpha: (CGFloat *) alpha
 {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved getRed: red green: green blue: blue alpha: alpha];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
@@ -1448,6 +1474,11 @@ static void releasePatternInfo(void *info) {
         brightness: (CGFloat *) brightness
              alpha: (CGFloat *) alpha
 {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved getHue: hue saturation: saturation brightness: brightness alpha: alpha];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
@@ -1457,6 +1488,11 @@ static void releasePatternInfo(void *info) {
            black: (CGFloat *) black
            alpha: (CGFloat *) alpha
 {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved getCyan: cyan magenta: magenta yellow: yellow black: black alpha: alpha];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
@@ -1544,20 +1580,119 @@ static void releasePatternInfo(void *info) {
 }
 
 - (CGFloat) alphaComponent {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved alphaComponent];
     return 1.0;
 }
 
 - (NSColorListName) catalogNameComponent {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved catalogNameComponent];
     NSInvalidAbstractInvocation();
     return nil;
 }
 
 - (NSColorName) colorNameComponent {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved colorNameComponent];
     NSInvalidAbstractInvocation();
     return nil;
 }
 
+static NSColorSpace *colorSpaceForName(NSColorSpaceName name) {
+    if ([name isEqualToString: NSDeviceRGBColorSpace])
+        return [NSColorSpace deviceRGBColorSpace];
+    if ([name isEqualToString: NSCalibratedRGBColorSpace])
+        return [NSColorSpace genericRGBColorSpace];
+    if ([name isEqualToString: NSDeviceWhiteColorSpace])
+        return [NSColorSpace deviceGrayColorSpace];
+    if ([name isEqualToString: NSCalibratedWhiteColorSpace] ||
+        [name isEqualToString: NSDeviceBlackColorSpace] ||
+        [name isEqualToString: NSCalibratedBlackColorSpace])
+        return [NSColorSpace genericGrayColorSpace];
+    if ([name isEqualToString: NSDeviceCMYKColorSpace])
+        return [NSColorSpace deviceCMYKColorSpace];
+    return [NSColorSpace sRGBColorSpace];
+}
+
+static NSColor *resolveSubclassColor(NSColor *self, SEL sel) {
+    static __thread int depth = 0;
+    if (depth > 4)
+        return nil;
+    depth++;
+    NSColor *out = nil;
+    if ([self methodForSelector: @selector(forwardingTargetForSelector:)] !=
+        [NSObject instanceMethodForSelector: @selector(forwardingTargetForSelector:)]) {
+        id target = [self forwardingTargetForSelector: sel];
+        if (target != nil && target != self && [target isKindOfClass: [NSColor class]])
+            out = (NSColor *) target;
+    }
+    if (out == nil &&
+        [self methodForSelector: @selector(forwardInvocation:)] !=
+        [NSObject instanceMethodForSelector: @selector(forwardInvocation:)]) {
+        NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes: "@@:@"];
+        if (sig != nil && [sig numberOfArguments] >= 3) {
+            NSInvocation *inv = [NSInvocation invocationWithMethodSignature: sig];
+            [inv setTarget: self];
+            [inv setSelector: @selector(colorUsingColorSpace:)];
+            NSColorSpace *srgb = [NSColorSpace sRGBColorSpace];
+            [inv setArgument: &srgb atIndex: 2];
+            [self forwardInvocation: inv];
+            id target = nil;
+            [inv getReturnValue: &target];
+            if (target != nil && target != self && [target isKindOfClass: [NSColor class]])
+                out = (NSColor *) target;
+        }
+    }
+    if (out == nil &&
+        [self methodForSelector: @selector(colorUsingType:)] !=
+        [NSColor instanceMethodForSelector: @selector(colorUsingType:)]) {
+        NSColor *resolved = [self colorUsingType: NSColorTypeComponentBased];
+        if (resolved != nil && resolved != self)
+            out = resolved;
+    }
+    if (out == nil &&
+        [self methodForSelector: @selector(colorUsingColorSpace:)] !=
+        [NSColor instanceMethodForSelector: @selector(colorUsingColorSpace:)]) {
+        NSColor *resolved = [self colorUsingColorSpace: [NSColorSpace sRGBColorSpace]];
+        if (resolved != nil && resolved != self)
+            out = resolved;
+    }
+    if (out == nil &&
+        [self methodForSelector: @selector(CGColor)] !=
+        [NSColor instanceMethodForSelector: @selector(CGColor)]) {
+        CGColorRef cg = [self CGColor];
+        if (cg != NULL) {
+            NSColor *resolved = [NSColor colorWithCGColor: cg];
+            if (resolved != nil && resolved != self)
+                out = resolved;
+        }
+    }
+    if (out == nil &&
+        [self methodForSelector: @selector(getRed:green:blue:alpha:)] !=
+        [NSColor instanceMethodForSelector: @selector(getRed:green:blue:alpha:)]) {
+        CGFloat r = 0, g = 0, b = 0, a = 1;
+        [self getRed: &r green: &g blue: &b alpha: &a];
+        out = [NSColor colorWithSRGBRed: r green: g blue: b alpha: a];
+    }
+    if (out == nil &&
+        [self methodForSelector: @selector(getWhite:alpha:)] !=
+        [NSColor instanceMethodForSelector: @selector(getWhite:alpha:)]) {
+        CGFloat w = 0, a = 1;
+        [self getWhite: &w alpha: &a];
+        out = [NSColor colorWithCalibratedWhite: w alpha: a];
+    }
+    depth--;
+    return out;
+}
+
 - (CGColorRef) CGColor {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved CGColor];
     NSInvalidAbstractInvocation();
     return nil;
 }
@@ -1565,6 +1700,9 @@ static void releasePatternInfo(void *info) {
 - (NSColor *) colorWithAlphaComponent: (CGFloat) alpha {
     if (alpha >= 1.0)
         return self;
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved colorWithAlphaComponent: alpha];
     return nil;
 }
 
@@ -1576,6 +1714,37 @@ static void releasePatternInfo(void *info) {
 - (NSColor *) colorUsingColorSpaceName: (NSColorSpaceName) colorSpace
                                 device: (NSDictionary<NSString *,id> *) device
 {
+    static __thread int fwdDepth = 0;
+    if (fwdDepth == 0 &&
+        [self methodForSelector: @selector(forwardInvocation:)] !=
+        [NSObject instanceMethodForSelector: @selector(forwardInvocation:)]) {
+        NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes: "@@:@@"];
+        if (sig != nil && [sig numberOfArguments] >= 4) {
+            fwdDepth++;
+            NSInvocation *inv = [NSInvocation invocationWithMethodSignature: sig];
+            [inv setTarget: self];
+            [inv setSelector: _cmd];
+            [inv setArgument: &colorSpace atIndex: 2];
+            [inv setArgument: &device atIndex: 3];
+            [self forwardInvocation: inv];
+            NSColor *result = nil;
+            [inv getReturnValue: &result];
+            fwdDepth--;
+            return result;
+        }
+    }
+    if ([self methodForSelector: @selector(colorUsingColorSpace:)] !=
+        [NSColor instanceMethodForSelector: @selector(colorUsingColorSpace:)]) {
+        NSColorSpace *cs = colorSpaceForName(colorSpace);
+        if (cs != nil) {
+            NSColor *converted = [self colorUsingColorSpace: cs];
+            if (converted != nil && converted != self)
+                return converted;
+        }
+    }
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil)
+        return [resolved colorUsingColorSpaceName: colorSpace device: device];
     NSInvalidAbstractInvocation();
     return nil;
 }
@@ -1743,10 +1912,20 @@ static NSColor *colorWithEffect(NSColor *color, NSColorSystemEffect effect) {
 }
 
 - (void) setFill {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved setFill];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
 - (void) setStroke {
+    NSColor *resolved = resolveSubclassColor(self, _cmd);
+    if (resolved != nil) {
+        [resolved setStroke];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
