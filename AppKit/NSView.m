@@ -3464,6 +3464,8 @@ static NSView *displayRootView(NSView *view) {
         if (target != self)
             [target setNeedsDisplayInRect: [self convertRect: [self visibleRect] toView: target]];
         [[self window] setViewsNeedDisplay: YES];
+        if (_layer != nil && ![_layer isKindOfClass: [NSViewBackingLayer class]])
+            [_layer setNeedsDisplay];
     }
 }
 
@@ -4000,8 +4002,11 @@ display_subviews:
                     if (![_layer isKindOfClass: [NSViewBackingLayer class]])
                         [_layer setNeedsDisplay];
                 }
-                else
+                else {
                     [self drawRect: rect];
+                    if (_layer != nil && ![_layer isKindOfClass: [NSViewBackingLayer class]])
+                        [_layer setNeedsDisplay];
+                }
             }];
             if (NSShowAllViews) {
                 [[self _borderColorForNSShowAllViews] set];

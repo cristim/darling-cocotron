@@ -58,6 +58,16 @@ static CGFloat roundedPushHeightForControlSize(NSControlSize controlSize) {
     }
 }
 
+@interface NSGraphicsStyle (NSPushButtonTint)
+- (void) drawPushButtonInRect: (NSRect) rect
+                    defaulted: (BOOL) defaulted
+                      pressed: (BOOL) pressed
+                      enabled: (BOOL) enabled
+                       active: (BOOL) active
+                   bezelColor: (NSColor *) bezelColor
+                     accented: (BOOL) accented;
+@end
+
 static BOOL _isDarkDrawingAppearance(void) {
     NSAppearanceName appName = [[NSAppearance currentDrawingAppearance]
         bestMatchFromAppearancesWithNames: [NSArray arrayWithObjects: NSAppearanceNameAqua, NSAppearanceNameDarkAqua, nil]];
@@ -1428,7 +1438,8 @@ static const CGFloat kImageMargin = 2.;
           ([self _aquaBezelOn] || [self _aquaBezelPressed])))
         return;
 
-    BOOL defaulted = ([[controlView window] defaultButtonCell] == self);
+    BOOL hasReturnKey = [[self keyEquivalent] isEqualToString: @"\r"] && [self keyEquivalentModifierMask] == 0;
+    BOOL defaulted = ([[controlView window] defaultButtonCell] == self) || hasReturnKey;
 
     if ([self _hasAquaToolbarBezel]) {
         [self _drawAquaToolbarBezelInFrame: frame inView: controlView];
@@ -1537,15 +1548,20 @@ static const CGFloat kImageMargin = 2.;
                     drawUnborderedButtonInRect: frame
                                      defaulted: defaulted];
         } else {
-            // pressed push-in buttons and default buttons are blue when drawn by the style
+            // pressed push-in buttons, default buttons, and accented/tinted buttons draw with tint/accent when drawn by the style
             BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
+            NSColor *bezelColor = [controlView isKindOfClass: [NSButton class]] ? [(NSButton *) controlView bezelColor] : nil;
+            BOOL accented = [controlView isKindOfClass: [NSButton class]] &&
+                            [(NSButton *) controlView tintProminence] == NSTintProminencePrimary;
 
             if (![self _drawsPopUpBezelInRect: frame])
                 [[_controlView graphicsStyle] drawPushButtonInRect: frame
                                                          defaulted: defaulted
                                                            pressed: pressed || [self isVisuallyHighlighted]
                                                            enabled: [self isEnabled]
-                                                            active: [[controlView window] isKeyWindow]];
+                                                            active: [[controlView window] isKeyWindow]
+                                                        bezelColor: bezelColor
+                                                          accented: accented];
         }
         if (mirror)
             CGContextRestoreGState(context);
@@ -1736,7 +1752,8 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
        borders. There is some duplication of rect calculation which can be split
        out
      */
-    BOOL defaulted = ([[controlView window] defaultButtonCell] == self);
+    BOOL hasReturnKey = [[self keyEquivalent] isEqualToString: @"\r"] && [self keyEquivalentModifierMask] == 0;
+    BOOL defaulted = ([[controlView window] defaultButtonCell] == self) || hasReturnKey;
     // The title area of a pop-up button is measured from the whole frame, not from the bezel's.
     NSRect wholeFrame = frame;
     NSRect adjustment =
@@ -1758,11 +1775,25 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
     // active window or of a pressed button. Evidence: black-box renders on macOS 10.14.4 (tier 2).
     // Test: appkit-button-aqua.m
     if ([self isBordered] && image == nil && [title length] > 0 &&
-        NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle &&
+        (NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle ||
+         NS_EXTRA(NSButtonCell, self)->_bezelStyle == 0) &&
         [NS_EXTRA(NSCell, self)->_titleOrAttributedTitle isKindOfClass: [NSString class]] && [self isEnabled]) {
-        BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
+        BOOL pressed = (([self highlightsBy] & NSPushInCellMask) && [self isHighlighted]) || [self isVisuallyHighlighted];
+        NSColor *bezelColor = [controlView isKindOfClass: [NSButton class]] ? [(NSButton *) controlView bezelColor] : nil;
+        BOOL accented = [controlView isKindOfClass: [NSButton class]] &&
+                        [(NSButton *) controlView tintProminence] == NSTintProminencePrimary;
+        BOOL useWhiteTitle = pressed || (defaulted && [[controlView window] isKeyWindow]) || accented;
 
-        if (pressed || (defaulted && [[controlView window] isKeyWindow])) {
+        if (!useWhiteTitle && bezelColor != nil) {
+            NSColor *rgb = [bezelColor colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+            if (rgb != nil && [rgb alphaComponent] > 0.2) {
+                CGFloat lum = 0.299 * [rgb redComponent] + 0.587 * [rgb greenComponent] + 0.114 * [rgb blueComponent];
+                if (lum < 0.6)
+                    useWhiteTitle = YES;
+            }
+        }
+
+        if (useWhiteTitle) {
             NSMutableAttributedString *white = [[title mutableCopy] autorelease];
 
             [white addAttribute: NSForegroundColorAttributeName

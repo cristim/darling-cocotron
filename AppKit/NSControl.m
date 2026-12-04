@@ -920,6 +920,8 @@ static NSMutableDictionary *cellClassDictionary = nil;
 
     if (sendAction) {
         [self sendAction: [self action] to: [self target]];
+        if ([self respondsToSelector: @selector(_sendActionsForControlEvents:)])
+            [(id) self _sendActionsForControlEvents: (1UL << 6) | (1UL << 13)];
         [self lockFocus];
         [_cell highlight: NO withFrame: [self bounds] inView: self];
         [self unlockFocus];
