@@ -30,8 +30,7 @@
 // as set (0, NO or nil until then, a getter returns what its setter stored) and nothing here draws or lays out with it,
 // except where a method is derived from public state below. The state is kept as associated objects so that the
 // layout of the classes (which mirrors macOS) does not change. Tests: tests/appkit-view-swiftui-private-state.m,
-// tests/appkit-window-private-appearance-state.m, tests/appkit-button-target-action-state.m,
-// tests/appkit-view-geometry-observer-ported.m
+// tests/appkit-window-private-appearance-state.m, tests/appkit-button-target-action-state.m
 
 static NSInteger storedInteger(id object, const void *key) {
     return [objc_getAssociatedObject(object, key) integerValue];
