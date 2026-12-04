@@ -130,59 +130,6 @@ static char contentStyleKey, glassContextKey, vibrantKey, propagatesKey, autolay
 
 @end
 
-// What -[NSView _observerForChangesInGeometryInWindow:] returns: while it is alive, the block runs (with the view) once
-// at the start and then after the frame or bounds of the view or of one of its ancestors changed (the notifications of
-// those views) and after the window was resized. The call at the start and the lack of a callback for a window move are
-// the behaviour the upstream Darling observer has (it was observed on macOS 26.7.3 there, tier 2); this version has no
-// notification for a view moved in its window, so changes of the position of an ancestor in the window are reported
-// through the frame changes only. The observer keeps the view alive.
-// Test: tests/appkit-view-geometry-observer-ported.m
-@interface _NSViewGeometryObserver : NSObject {
-    NSView *_view;
-    void (^_block)(NSView *);
-}
-- (instancetype) initWithView: (NSView *) view block: (void (^)(NSView *)) block;
-@end
-
-@implementation _NSViewGeometryObserver
-
-- (instancetype) initWithView: (NSView *) view block: (void (^)(NSView *)) block {
-    if ((self = [super init]) == nil)
-        return nil;
-    _view = [view retain];
-    _block = [block copy];
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    for (NSString *name in @[NSViewFrameDidChangeNotification, NSViewBoundsDidChangeNotification, NSWindowDidResizeNotification])
-        [center addObserver: self selector: @selector(_changed:) name: name object: nil];
-    _block(view);
-    return self;
-}
-
-- (void) _changed: (NSNotification *) note {
-    id source = [note object];
-
-    if ([source isKindOfClass: [NSView class]] ? ![_view isDescendantOf: source] : [_view window] != source)
-        return;
-    _block(_view);
-}
-
-- (void) dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver: self];
-    [_view release];
-    [_block release];
-    [super dealloc];
-}
-
-@end
-
-@implementation NSView (DarlingGeometryObserver)
-
-- (id) _observerForChangesInGeometryInWindow: (void (^)(NSView *)) block {
-    return [[[_NSViewGeometryObserver alloc] initWithView: self block: block] autorelease];
-}
-
-@end
-
 static char allowsAnyValidResponderKey, sharingButtonKey;
 
 @interface NSWindow (DarlingSwiftUISupport)
@@ -222,14 +169,12 @@ static char cautionaryKey, controlEventTargetsKey;
 
 @implementation NSButton (DarlingSwiftUISupport)
 
-// Public NSButton properties of macOS 10.12.2 and 10.15 (bezelColor, springLoaded) and the private contentView that
+// The public NSButton property of macOS 10.15 (springLoaded) and the private contentView that
 // SwiftUI's button sets: stored as set (nil, NO and nil until then). Setting the content view makes it a subview of the
 // button (and removes the previous one); nothing here lays it out. Evidence tier for contentView: inference (collector).
 // Test: tests/appkit-button-stored-properties.m
-static char bezelColorKey, springLoadedKey, contentViewKey;
+static char springLoadedKey, contentViewKey;
 
-- (NSColor *) bezelColor { return objc_getAssociatedObject(self, &bezelColorKey); }
-- (void) setBezelColor: (NSColor *) color { objc_setAssociatedObject(self, &bezelColorKey, color, OBJC_ASSOCIATION_COPY_NONATOMIC); }
 - (BOOL) isSpringLoaded { return storedInteger(self, &springLoadedKey) != 0; }
 - (void) setSpringLoaded: (BOOL) flag { storeInteger(self, &springLoadedKey, flag); }
 
