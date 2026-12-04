@@ -65,4 +65,7 @@ static char keyBindingDictionaryKey;
     return NO;
 }
 
+- (void) flushQuote {
+}
+
 @end
