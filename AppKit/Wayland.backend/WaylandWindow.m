@@ -512,9 +512,13 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         [delegate platformWindowDeactivated: self checkForAppDeactivation: NO];
 }
 
-// Whether the window was asked to become the key window, is shown, and the compositor has not activated it yet.
+// Whether the window is shown and the focus it is about to have has not reached the application: it was asked to become
+// the key window and the compositor has not activated it yet, or the compositor activated it and the report to the
+// NSWindow is still queued. The report runs from a block of the display, so a resign that another window's
+// deactivation queued earlier in the same batch of blocks runs first and finds the window inactive.
 - (BOOL) awaitsActivation {
-    return _keyRequested && _shouldBeMapped && !_activated && !_invalidated;
+    return _shouldBeMapped && !_invalidated &&
+           (_pendingActivationReports > 0 || (_keyRequested && !_activated));
 }
 
 // The compositor activated the window, or it is the key window of a window that is never shown: it comes first in the
@@ -1987,7 +1991,12 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
     _activated = activated;
 
     if (firstConfigure || sized || moved || activationChanged || decorationChanged) {
+        BOOL reportsActivation = activationChanged && activated;
+        if (reportsActivation)
+            _pendingActivationReports++;
         [_display performAfterDispatch: ^{
+          if (reportsActivation)
+              self->_pendingActivationReports--;
           NSWindow *delegate = self->_delegate;
           if (delegate == nil)
               return;
