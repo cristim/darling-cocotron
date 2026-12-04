@@ -354,8 +354,9 @@ static int modifierKeyCodeOfKeysym(xkb_keysym_t sym) {
     @synchronized (self) {
         if (_state == NULL)
             return @"";
-        // Every modifier (including Shift) is ignored so Shift+Cmd shortcuts keep the base character.
-        return stringWithCodepoint([self codepointForKeysym: [self keysymForKeycode: keycode level: 0]]);
+        // Every modifier is ignored except Shift.
+        xkb_level_index_t level = [self modifierActive: XKB_MOD_NAME_SHIFT] ? 1 : 0;
+        return stringWithCodepoint([self codepointForKeysym: [self keysymForKeycode: keycode level: level]]);
     }
 }
 
