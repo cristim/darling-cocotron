@@ -285,7 +285,7 @@ CGImageCachingFlags CGImageGetCachingFlags(CGImageRef image) {
     return O2ImageGetCachingFlags((O2ImageRef)image);
 }
 
-// LOCAL DIAG: private CGImage SPIs so cached frameworks do not pass Darling O2Image* into Apple CG
+// LOCAL DIAG, local only, not for upstream: private CGImage SPIs so cached frameworks do not pass Darling O2Image* into Apple CG
 COREGRAPHICS_EXPORT void *CGImageGetImageProvider(CGImageRef image) {
     (void)image;
     return NULL;
@@ -320,7 +320,7 @@ COREGRAPHICS_EXPORT uint64_t CGImageGetIdentifier(CGImageRef image) {
     return (uint64_t)(uintptr_t)image;
 }
 
-// LOCAL DIAG: test CoreUI behavior when private CGImageProviderCreate returns NULL
+// LOCAL DIAG, local only, not for upstream: test CoreUI behavior when private CGImageProviderCreate returns NULL
 COREGRAPHICS_EXPORT void *CGImageProviderCreate(CGSize size, uint32_t componentType,
                                                 CGColorSpaceRef colorspace, void *info,
                                                 const void *callbacks, CFDictionaryRef aux) {
