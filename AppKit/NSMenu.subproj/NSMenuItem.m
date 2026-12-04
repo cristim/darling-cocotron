@@ -41,6 +41,7 @@ static char kMenuItemSubtitleKey;
 static char kMenuItemAutoLocKey;
 static char kMenuItemAutoMirrorKey;
 static char kMenuItemMatchImageKey;
+static char kMenuItemAlternateNonmatchingKey;
 
 @implementation NSMenuItem
 
@@ -727,6 +728,17 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
 
 - (void) _setMatchImageToControlSize: (BOOL) flag {
     objc_setAssociatedObject(self, &kMenuItemMatchImageKey,
+                             [NSNumber numberWithBool: flag],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL) _isAlternateDespiteNonmatchingModifiers {
+    NSNumber *v = objc_getAssociatedObject(self, &kMenuItemAlternateNonmatchingKey);
+    return v != nil ? [v boolValue] : NO;
+}
+
+- (void) _setIsAlternateDespiteNonmatchingModifiers: (BOOL) flag {
+    objc_setAssociatedObject(self, &kMenuItemAlternateNonmatchingKey,
                              [NSNumber numberWithBool: flag],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }

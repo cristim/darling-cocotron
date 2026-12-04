@@ -5408,12 +5408,12 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
                 [moved addObject: area];
             }
             if (options & NSTrackingCursorUpdate && !mouseWasInside &&
-                mouseIsInside && !(options & NSTrackingActiveAlways)) {
+                mouseIsInside) {
                 cursorIsSet = YES;
                 [update addObject: area];
             }
             if (options & NSTrackingCursorUpdate && mouseWasInside &&
-                mouseIsInside && !(options & NSTrackingActiveAlways)) {
+                mouseIsInside) {
                 [remaining addObject: area];
             }
         }
