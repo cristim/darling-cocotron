@@ -1345,30 +1345,15 @@ static NSRunningApplication *openWithLaunchConfiguration(NSURL *applicationURL, 
                         NSWorkspaceLaunchNewInstance |
                         NSWorkspaceLaunchAndHide |
                         NSWorkspaceLaunchAndHideOthers));
-    LSLaunchURLSpec spec = {
-        .appURL = (CFURLRef) applicationURL,
-        .itemURLs = (CFArrayRef) items,
-        .launchFlags = flags,
-    };
-    pid_t applicationPID = 0;
-    OSStatus status = _LSOpenFromURLSpecWithParameters(&spec,
-            (CFArrayRef) configuration[NSWorkspaceLaunchConfigurationArguments],
-            (CFDictionaryRef) configuration[NSWorkspaceLaunchConfigurationEnvironment], NULL, &applicationPID);
+    // SYNC SKEW WORKAROUND: LaunchServices here defines the 4-argument form; restore master's call when LaunchServices is synced (local only, not for upstream)
+    if (applicationURL != nil)
+        return openItemsWithApplication(items, applicationURL, flags, error);
+    OSStatus status = openURLsWithFlags(items, nil, flags);
+
     if (error != NULL)
         *error = status == noErr ? nil : [NSError errorWithDomain: NSOSStatusErrorDomain
                                                             code: status
                                                         userInfo: nil];
-    if (status != noErr || applicationPID <= 0)
-        return nil;
-
-    // Wait for this process to connect to the window system, even when another instance is already registered.
-    for (int attempt = 0; attempt < 50; attempt++) {
-        NSRunningApplication *application = [NSRunningApplication runningApplicationWithProcessIdentifier: applicationPID];
-
-        if (application != nil)
-            return application;
-        usleep(100 * 1000);
-    }
     return nil;
 }
 
