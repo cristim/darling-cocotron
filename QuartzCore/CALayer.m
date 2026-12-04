@@ -14,6 +14,10 @@
 #import "CALayerInternal.h"
 #import "CAPresentationModifier.h"
 
+@protocol _CALayerFlippedDelegate <NSObject>
+- (BOOL) isFlipped;
+@end
+
 NSString *const kCAFilterLinear = @"linear";
 NSString *const kCAFilterNearest = @"nearest";
 NSString *const kCAFilterTrilinear = @"trilinear";
@@ -1536,6 +1540,12 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
         return;
     }
 
+    BOOL hasDrawInContext = [self _drawsOwnContent] ||
+        [self methodForSelector: @selector(drawInContext:)] != [CALayer instanceMethodForSelector: @selector(drawInContext:)];
+    BOOL hasDelegateDraw = [NS_EXTRA(CALayer, self)->_delegate respondsToSelector: @selector(drawLayer:inContext:)];
+    if (!hasDrawInContext && !hasDelegateDraw)
+        return;
+
     size_t width = (size_t) ceil(MAX(NS_EXTRA(CALayer, self)->_bounds.size.width, 0));
     size_t height = (size_t) ceil(MAX(NS_EXTRA(CALayer, self)->_bounds.size.height, 0));
     if (width == 0 || height == 0) {
@@ -1618,6 +1628,12 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
 
     for (CALayer *layer = self; layer != nil; layer = NS_EXTRA(CALayer, layer)->_superlayer)
         flipped ^= NS_EXTRA(CALayer, layer)->_geometryFlipped;
+    if (!flipped) {
+        id delegate = NS_EXTRA(CALayer, self)->_delegate;
+        if ([delegate respondsToSelector: @selector(isFlipped)] &&
+            [(id<_CALayerFlippedDelegate>) delegate isFlipped])
+            return YES;
+    }
     return flipped;
 }
 

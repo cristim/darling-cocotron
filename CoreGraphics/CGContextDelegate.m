@@ -495,8 +495,7 @@ bool CGGStateGetShouldDrawBitmapRuns(CGGStateRef gstate) {
 }
 
 uint32_t CGGStateGetFontRenderingStyle(CGGStateRef gstate) {
-    (void) gstate;
-    return 0;
+    return gstate != NULL ? ((O2GState *) gstate)->_fontRenderingStyle : 0;
 }
 
 uint32_t CGGStateGetFontSmoothingStyle(CGGStateRef gstate) {
@@ -509,8 +508,7 @@ uint32_t CGGStateGetFontAntialiasingStyle(CGGStateRef gstate) {
 }
 
 CGColorRef CGGStateGetFontSmoothingBackgroundColor(CGGStateRef gstate) {
-    (void) gstate;
-    return NULL;
+    return gstate != NULL ? (CGColorRef) ((O2GState *) gstate)->_fontSmoothingBackgroundColor : NULL;
 }
 
 CGFloat CGGStateGetFontSmoothingContrast(CGGStateRef gstate) {
