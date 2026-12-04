@@ -2660,7 +2660,8 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
         NSRange effectiveRange;
         NSFont *font = [NS_EXTRA(NSTextView, self)->_textStorage attribute: NSFontAttributeName
                                        atIndex: selectedRange.location
-                                effectiveRange: &effectiveRange];
+                         longestEffectiveRange: &effectiveRange
+                                       inRange: selectedRange];
         BOOL isMultiple =
                 NSMaxRange(effectiveRange) < NSMaxRange(selectedRange);
         if (font) {
@@ -3234,6 +3235,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
             [self setTypingAttributes: attributes];
         }
     }
+    [self updateFontPanel];
 }
 
 // making changes to textstorage attributes seems to wipe out the selection in

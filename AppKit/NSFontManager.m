@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <objc/runtime.h>
+#import <CoreText/CTFont.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSFont.h>
@@ -36,6 +37,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 static Class _fontManagerFactory;
 static Class _fontPanelFactory;
+// An associated object, so a subclass keeps its ivar layout: counts -setSelectedFont:isMultiple: calls.
+static const char NSFontManagerSelectionGenerationKey;
 
 + (NSFontManager *) sharedFontManager {
     NSString *name = @"NSFontManager";
@@ -315,10 +318,14 @@ static Class _fontPanelFactory;
 }
 
 - (NSFontTraitMask) traitsOfFont: (NSFont *) font {
+    if (font == nil)
+        return 0;
     NSFontTypeface *typeface =
             [NSFontFamily fontTypefaceWithName: [font fontName]];
-
-    return [typeface traits];
+    if (typeface != nil)
+        return [typeface traits];
+    // No family lists the font (the system font): ask Core Text.
+    return (NSFontTraitMask) CTFontGetSymbolicTraits((CTFontRef) font);
 }
 
 - (NSString *) localizedNameForFamily: (NSString *) family
@@ -398,7 +405,10 @@ static const char NSFontManagerEnabledKey;
     return _selectedFont;
 }
 
-- (void) _configureMenu: (NSMenu *) menu forFont: (NSFont *) font {
+- (void) _configureMenu: (NSMenu *) menu
+                forFont: (NSFont *) font
+             isMultiple: (BOOL) isMultiple
+{
     NSArray *items = [menu itemArray];
     int i, count = [items count];
 
@@ -406,11 +416,14 @@ static const char NSFontManagerEnabledKey;
         NSMenuItem *item = [items objectAtIndex: i];
 
         if ([item hasSubmenu])
-            [self _configureMenu: [item submenu] forFont: font];
+            [self _configureMenu: [item submenu]
+                         forFont: font
+                      isMultiple: isMultiple];
         else if (sel_isEqual([item action], @selector(addFontTrait:)) &&
                  [item target] == self) {
             unsigned tag = [item tag];
-            NSFontTraitMask traits = [self traitsOfFont: font];
+            // A mixed selection offers Bold/Italic, not Unbold/Unitalic from the first run only.
+            NSFontTraitMask traits = isMultiple ? 0 : [self traitsOfFont: font];
 
             if (tag & (NSItalicFontMask | NSUnitalicFontMask)) {
                 if (traits & NSItalicFontMask) {
@@ -454,13 +467,20 @@ static const char NSFontManagerEnabledKey;
     }
 }
 
+- (NSUInteger) _selectionGeneration {
+    return [objc_getAssociatedObject(self, &NSFontManagerSelectionGenerationKey) unsignedIntegerValue];
+}
+
 - (void) setSelectedFont: (NSFont *) font isMultiple: (BOOL) flag {
+    objc_setAssociatedObject(self, &NSFontManagerSelectionGenerationKey,
+                             [NSNumber numberWithUnsignedInteger: [self _selectionGeneration] + 1],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [_selectedFont autorelease];
     _selectedFont = [font retain];
     _isMultiple = flag;
 
     [[self fontPanel: NO] setPanelFont: font isMultiple: flag];
-    [self _configureMenu: [NSApp mainMenu] forFont: font];
+    [self _configureMenu: [NSApp mainMenu] forFont: font isMultiple: flag];
 }
 
 - (void) setSelectedAttributes: (NSDictionary *) attributes isMultiple: (BOOL) flag {
@@ -665,38 +685,39 @@ static const char NSFontManagerEnabledKey;
     return nil;
 }
 
+// The target may have refreshed the selected font itself (NSTextView does, from its new font runs); converting it again would
+// apply the action twice.
+- (void) _sendActionAndUpdateSelectedFont {
+    NSUInteger generation = [self _selectionGeneration];
+    [self sendAction];
+    if ([self _selectionGeneration] == generation)
+        [self _udpdateSelectedFont];
+}
+
 - (void) addFontTrait: sender {
     _currentTrait = [sender tag];
     _currentFontAction = NSAddTraitFontAction;
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) modifyFont: sender {
     _currentFontAction = [sender tag];
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) modifyFontViaPanel: sender {
     _currentFontAction = NSViaPanelFontAction;
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) removeFontTrait: sender {
     _currentTrait = [sender tag];
     _currentFontAction = NSRemoveTraitFontAction;
 
-    [self sendAction];
-
-    [self _udpdateSelectedFont];
+    [self _sendActionAndUpdateSelectedFont];
 }
 
 - (void) orderFrontFontPanel: sender {

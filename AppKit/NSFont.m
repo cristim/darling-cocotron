@@ -730,7 +730,9 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
     NSFontFamily *family =
             [NSFontFamily fontFamilyWithTypefaceName: [self fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [self fontName]];
-    NSFontTraitMask symbolicTraits = [typeface traits];
+    NSFontTraitMask symbolicTraits = typeface != nil
+            ? [typeface traits]
+            : (NSFontTraitMask) CTFontGetSymbolicTraits((CTFontRef) self);
     [traitsDictionary setObject: [NSNumber numberWithInt: symbolicTraits]
                          forKey: NSFontSymbolicTrait];
     // The weight trait is on CoreText's scale (-1 to 1, 0 for a regular face),
