@@ -6,7 +6,7 @@
 // A tool tip ends when the pointer leaves the area that raised it. A view may replace that area (-setToolTip: again,
 // removing the tool tips) while the tool tip waits to show or is shown; the area the pointer left is then not the
 // window's any more and no exit is seen, so the tool tip window must be taken away anyway, and a delayed tool tip of
-// a lost area must not show at all.
+// a lost area must not show at all, and a replacement area under the pointer starts its own delay.
 // Build without ARC. Prints PASS and exits 0 on success.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
@@ -110,6 +110,25 @@ static void testLostAreaBeforeDelayedShow(void) {
     [win release];
 }
 
+// The area is replaced while the pointer stays inside: the delayed show of the lost area is dropped and the window
+// re-evaluates the pointer, so the replacement area gets its own delay.
+static void testReplacedAreaUnderPointerIsRearmed(void) {
+    NSView *view;
+    ProbeWindow *win = makeWindow(&view);
+    NSWindow *tip = sharedTip();
+
+    enter(win);
+    id first = trackingAreaOf(tip);
+    [view setToolTip: @"second"];
+    [tip orderFront: nil];
+    CHECK(![tip isVisible]);
+    CHECK(trackingAreaOf(tip) != nil);
+    CHECK(trackingAreaOf(tip) != first);
+
+    [win close];
+    [win release];
+}
+
 // The ordinary path still works: the area is kept, the tool tip shows, and the exit takes it away.
 static void testKeptAreaShowsAndExits(void) {
     NSView *view;
@@ -139,6 +158,7 @@ int main(void) {
         [NSApplication sharedApplication];
         testLostAreaWhileShown();
         testLostAreaBeforeDelayedShow();
+        testReplacedAreaUnderPointerIsRearmed();
         testKeptAreaShowsAndExits();
     }
     if (failures) {
