@@ -55,6 +55,7 @@ int main(void)
         // the navigation buttons: a chevron image, no text
         NSImage *back = [NSImage imageNamed: NSImageNameGoBackTemplate];
         NSImage *forward = [NSImage imageNamed: NSImageNameGoForwardTemplate];
+        CHECK(back != nil && forward != nil);
         int found = 0;
         for (NSButton *button in viewsOf(panel, [NSButton class])) {
             if ([button action] == NSSelectorFromString(@"goBack:")) {
@@ -86,29 +87,34 @@ int main(void)
         NSButton *open = buttonTitled(panel, @"Open");
         CHECK(open != nil && [[open keyEquivalent] isEqual: @"\r"]);
 
-        // the sidebar: an icon before the first row's name
+        // the sidebar: an icon before the first row's name, none text-coloured before the name itself
         NSTableView *sidebar = nil;
         for (NSTableView *table in viewsOf(panel, [NSTableView class]))
             if (![table isKindOfClass: [NSOutlineView class]])
                 sidebar = table;
-        CHECK(sidebar != nil && [sidebar numberOfRows] > 0);
-        if (sidebar != nil && [sidebar numberOfRows] > 0) {
+        CHECK(sidebar != nil && [sidebar numberOfRows] > 1);
+        if (sidebar != nil && [sidebar numberOfRows] > 1) {
             [sidebar deselectAll: nil];
             NSRect row = [sidebar rectOfRow: 1];
-            NSRect iconRect = NSMakeRect(NSMinX(row) + 6, NSMidY(row) - 8, 16, 16);
             NSBitmapImageRep *rep = [sidebar bitmapImageRepForCachingDisplayInRect: [sidebar bounds]];
             [sidebar cacheDisplayInRect: [sidebar bounds] toBitmapImageRep: rep];
+            CGFloat scale = [rep pixelsWide] / NSWidth([sidebar bounds]);
             NSColor *background = [[sidebar backgroundColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
-            int differing = 0;
-            for (int x = (int) NSMinX(iconRect); x < NSMaxX(iconRect); x++)
-                for (int y = (int) NSMinY(iconRect); y < NSMaxY(iconRect); y++) {
-                    NSColor *c = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
-                    if (fabs([c redComponent] - [background redComponent]) > 0.05 ||
-                        fabs([c greenComponent] - [background greenComponent]) > 0.05 ||
-                        fabs([c blueComponent] - [background blueComponent]) > 0.05)
-                        differing++;
-                }
-            CHECK(differing > 20);
+            // pixels of the row's columns [from, to) points that differ from the background
+            int (^differing)(CGFloat, CGFloat) = ^int(CGFloat from, CGFloat to) {
+                int count = 0;
+                for (int x = (int) ((NSMinX(row) + from) * scale); x < (int) ((NSMinX(row) + to) * scale); x++)
+                    for (int y = (int) (NSMinY(row) * scale); y < (int) (NSMaxY(row) * scale); y++) {
+                        NSColor *c = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+                        if (fabs([c redComponent] - [background redComponent]) > 0.05 ||
+                            fabs([c greenComponent] - [background greenComponent]) > 0.05 ||
+                            fabs([c blueComponent] - [background blueComponent]) > 0.05)
+                            count++;
+                    }
+                return count;
+            };
+            CHECK(differing(6, 22) > 20);      // the icon's square
+            CHECK(differing(24, 26) == 0);     // the gap before the name: no text started yet
         }
         [panel cancel: nil];
     }
