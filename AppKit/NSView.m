@@ -3443,7 +3443,11 @@ static void clearNeedsDisplay(NSView *self) {
     return link;
 }
 
+// A view with a layer of its own draws only into that layer, which is composited over what is behind it, so it is its
+// own display root; the opaque ancestor (the root, in a window without one) is for views that draw into the window.
 static NSView *displayRootView(NSView *view) {
+    if (view->_layer != nil)
+        return view;
     NSView *opaque = [view opaqueAncestor];
     if (opaque != nil)
         return opaque;
@@ -3709,7 +3713,9 @@ static NSView *viewBeingPrinted = nil;
     *rects = NS_EXTRA(NSView, self)->_rectsBeingRedrawn;
     *count = NS_EXTRA(NSView, self)->_rectsBeingRedrawnCount;
 
-    if (NS_EXTRA(NSView, self)->_rectsBeingRedrawn == NULL) {
+    // A view with a layer of its own is not redrawn with an ancestor (see displayRootView), and a pass over it
+    // sets its rects itself.
+    if (NS_EXTRA(NSView, self)->_rectsBeingRedrawn == NULL && _layer == nil) {
         NSView *opaqueAncestor = displayRootView(self);
         if (opaqueAncestor != self) {
             // Ask our display root what to draw.
@@ -3977,6 +3983,16 @@ display_subviews:
         shouldFlush = [context isDrawingToScreen];
 
         CGContextClipToRect(graphicsPort, rect);
+
+        // A layered view clears and redraws all of rect, whether its own invalid rects or those of the view
+        // whose pass walked it brought the pass here. With several invalid rects of its own, it keeps what is
+        // between them.
+        if (_layer != nil && NS_EXTRA(NSView, self)->_invalidRectCount <= 1) {
+            clearRectsBeingRedrawn(self);
+            NS_EXTRA(NSView, self)->_rectsBeingRedrawn = NSZoneCalloc(NULL, 1, sizeof(NSRect));
+            NS_EXTRA(NSView, self)->_rectsBeingRedrawn[0] = rect;
+            NS_EXTRA(NSView, self)->_rectsBeingRedrawnCount = 1;
+        }
 
         const NSRect *rects;
         NSInteger rectsCount;
