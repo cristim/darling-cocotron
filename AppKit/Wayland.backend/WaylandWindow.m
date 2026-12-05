@@ -763,6 +763,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     _mapDeferred = NO;
     _popupWaitingForParent = NO;
     _keyRequested = NO;
+    _pendingActivationReports = 0;
     if (!_mapped)
         return;
 
@@ -1986,8 +1987,10 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
     BOOL activated = _pendingActivated;
     // The compositor answered a request for the focus without activating the window (it may refuse, or give the
     // focus elsewhere): the window no longer awaits the activation. The first configure only maps the window.
-    if (!firstConfigure && !activated)
+    if (!firstConfigure && !activated) {
         _keyRequested = NO;
+        _pendingActivationReports = 0;
+    }
     _activated = activated;
 
     if (firstConfigure || sized || moved || activationChanged || decorationChanged) {
@@ -1995,7 +1998,7 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
         if (reportsActivation)
             _pendingActivationReports++;
         [_display performAfterDispatch: ^{
-          if (reportsActivation)
+          if (reportsActivation && self->_pendingActivationReports > 0)
               self->_pendingActivationReports--;
           NSWindow *delegate = self->_delegate;
           if (delegate == nil)

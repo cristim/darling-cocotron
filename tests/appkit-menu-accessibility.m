@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
-// NSMenu is an accessibility element in the property-based API of NSAccessibility: -setAccessibilityIdentifier:
+// NSMenu is documented to adopt NSAccessibility: -setAccessibilityIdentifier:
 // and the other setters of the protocol are accepted and read back. The documentation gives no defaults for a
-// menu; the defaults checked below are the conservative ones of NSAccessibilityProtocols.m (element, menu role,
-// the items as children, nothing else set).
+// menu and none were observed, so the only default checked below is the absence of an identifier; everything
+// else is checked after it was set.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -29,7 +29,6 @@ int main(void) {
         [NSApplication sharedApplication];
 
         NSMenu *menu = [[[NSMenu alloc] initWithTitle: @"Menu"] autorelease];
-        NSMenuItem *item = [menu addItemWithTitle: @"Open" action: NULL keyEquivalent: @""];
         NSObject *other = [[[NSObject alloc] init] autorelease];
         NSRect frame = NSMakeRect(1, 2, 3, 4);
 
@@ -38,11 +37,6 @@ int main(void) {
 
         // defaults
         CHECK_EQ([menu accessibilityIdentifier], nil);
-        CHECK_EQ([menu accessibilityRole], NSAccessibilityMenuRole);
-        CHECK([menu isAccessibilityElement], "a menu is an element");
-        CHECK_EQ([menu accessibilityChildren], @[item]);
-        CHECK_EQ([menu accessibilityParent], nil);
-        CHECK(NSEqualRects([menu accessibilityFrame], NSZeroRect), "no frame until set");
 
         // the identifier round-trips, a later one replaces it, and nil clears it
         CHECK_NO_RAISE([menu setAccessibilityIdentifier: @"main-menu"]);

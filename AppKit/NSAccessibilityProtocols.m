@@ -500,12 +500,11 @@ ACCESSIBILITY_COMMON_METHODS
 
 ACCESSIBILITY_COMMON_METHODS
 
-// The documentation gives no accessibility defaults for NSMenu, and none were observed. The defaults are the
-// conservative ones: an element with the menu role whose children are its items; everything else is what was set
-// (nil, a zero frame, no parent, window or top level element; enabled). Values are kept per object, so a copy of a
-// menu starts without them.
+// The documentation gives no accessibility defaults for NSMenu and none were observed, so a menu answers only what
+// was set: not an element, the unknown role, no children, no parent, window or top level element, a zero frame, not
+// enabled (the defaults of an NSView). Values are kept per object, so a copy of a menu starts without them.
 - (BOOL) isAccessibilityElement {
-    return _NSAccessibilityStoredBool(self, _NSAccessibilityElementKey, YES);
+    return _NSAccessibilityStoredBool(self, _NSAccessibilityElementKey, NO);
 }
 
 - (void) setAccessibilityElement: (BOOL) value {
@@ -517,11 +516,11 @@ ACCESSIBILITY_COMMON_METHODS
 }
 
 - (NSAccessibilityRole) accessibilityRole {
-    return _NSAccessibilityStoredObject(self, NSAccessibilityRoleAttribute, NSAccessibilityMenuRole);
+    return _NSAccessibilityStoredObject(self, NSAccessibilityRoleAttribute, NSAccessibilityUnknownRole);
 }
 
 - (NSArray *) accessibilityChildren {
-    return _NSAccessibilityStoredObject(self, NSAccessibilityChildrenAttribute, [self itemArray]);
+    return _NSAccessibilityStoredObject(self, NSAccessibilityChildrenAttribute, [NSArray array]);
 }
 
 - (id) accessibilityParent {
@@ -553,7 +552,7 @@ ACCESSIBILITY_COMMON_METHODS
 }
 
 - (BOOL) isAccessibilityEnabled {
-    return _NSAccessibilityStoredBool(self, NSAccessibilityEnabledAttribute, YES);
+    return _NSAccessibilityStoredBool(self, NSAccessibilityEnabledAttribute, NO);
 }
 
 @end

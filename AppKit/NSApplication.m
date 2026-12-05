@@ -50,6 +50,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSSystemInfoPanel.h>
 #import <AppKit/NSWindow-Private.h>
 #import <AppKit/NSWorkspace.h>
+#import <CoreGraphics/CGSNativeConnection.h>
 #import <CoreGraphics/CGSServerSPI.h>
 #import <CoreGraphics/CoreGraphicsPrivate.h>
 #import <HIToolbox/CarbonEvents.h>
@@ -3119,9 +3120,11 @@ static NSTimeInterval lastActivationTime;
     // CoreGraphics reports that itself from the window system's focus (and tells the other processes;
     // NSWorkspace's frontmostApplication follows it).
     // The application that resigned while the focus stayed in its windows gets no new report from the window system
-    // (the focus did not arrive again), so it reports the focus here. A no-op for one that is the front process.
+    // (the focus did not arrive again), so it reports the focus here, when the window system's keyboard focus is
+    // in one of its windows. A no-op for one that is the front process.
     if ([self activationPolicy] != NSApplicationActivationPolicyProhibited) {
-        _CGSNativeFocusReport(YES);
+        if (_CGSNativeConnectionKeyboardFocus() != NULL)
+            _CGSNativeFocusReport(YES);
         [self _publishActivation];
     }
     if (!NS_EXTRA(NSApplication, self)->_isActive) {
