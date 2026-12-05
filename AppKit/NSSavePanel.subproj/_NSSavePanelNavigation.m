@@ -3,6 +3,9 @@
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSButton.h>
 #import <AppKit/NSColor.h>
+#import <AppKit/NSGraphics.h>
+#import <AppKit/NSImage.h>
+#import <AppKit/NSTextFieldCell.h>
 #import <AppKit/NSEvent.h>
 #import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSMenuItem.h>
@@ -25,6 +28,51 @@ static const CGFloat sidebarWidth = 150, margin = 16, gap = 12;
 // The sidebar's table: a source list, whose selected row is a soft gray band
 // with the text staying dark, on a light gray background, as in macOS's panels.
 @interface _NSSavePanelSidebarTableView : NSTableView
+@end
+
+// A sidebar row: the place's icon, then its name.
+@interface _NSSavePanelSidebarCell : NSTextFieldCell {
+    NSImage *_icon;
+}
+- (void) setIcon: (NSImage *) icon;
+@end
+
+@implementation _NSSavePanelSidebarCell
+static const CGFloat sidebarIconSize = 16, sidebarIconInset = 6, sidebarIconGap = 6;
+
+- (void) setIcon: (NSImage *) icon {
+    [icon retain];
+    [_icon release];
+    _icon = icon;
+}
+
+- (id) copyWithZone: (NSZone *) zone {
+    _NSSavePanelSidebarCell *copy = [super copyWithZone: zone];
+    copy->_icon = [_icon retain];
+    return copy;
+}
+
+- (void) dealloc {
+    [_icon release];
+    [super dealloc];
+}
+
+- (void) drawInteriorWithFrame: (NSRect) frame inView: (NSView *) view {
+    if (_icon != nil) {
+        NSRect iconRect = NSMakeRect(NSMinX(frame) + sidebarIconInset,
+                                     floor(NSMidY(frame) - sidebarIconSize / 2), sidebarIconSize, sidebarIconSize);
+        [_icon drawInRect: iconRect
+                 fromRect: NSZeroRect
+                operation: NSCompositeSourceOver
+                 fraction: 1.0
+           respectFlipped: YES
+                    hints: nil];
+        CGFloat taken = sidebarIconInset + sidebarIconSize + sidebarIconGap - 2;
+        frame.origin.x += taken;
+        frame.size.width -= taken;
+    }
+    [super drawInteriorWithFrame: frame inView: view];
+}
 @end
 
 @implementation _NSSavePanelSidebarTableView
@@ -217,8 +265,9 @@ static NSTextField *makeLabel(NSString *text, NSRect frame) {
     _forwardButton = [[[NSButton alloc]
             initWithFrame: NSMakeRect(listX + 32, top - rowHeight, 30, rowHeight)]
             autorelease];
-    [_backButton setTitle: @"<"];
-    [_forwardButton setTitle: @">"];
+    // Chevrons, as the public back and forward template images draw them.
+    [_backButton setImage: [NSImage imageNamed: NSImageNameGoBackTemplate]];
+    [_forwardButton setImage: [NSImage imageNamed: NSImageNameGoForwardTemplate]];
     [_backButton setToolTip: NSLocalizedStringFromTableInBundle(
                                      @"Back", nil, bundle,
                                      @"The back button of a file panel")];
@@ -227,6 +276,7 @@ static NSTextField *makeLabel(NSString *text, NSRect frame) {
                                         @"The forward button of a file panel")];
     for (NSButton *button in @[ _backButton, _forwardButton ]) {
         [button setBezelStyle: NSRoundedBezelStyle];
+        [button setImagePosition: NSImageOnly];
         [button setTarget: self];
         [button setAutoresizingMask: NSViewMinYMargin];
         [content addSubview: button];
@@ -294,6 +344,7 @@ static NSTextField *makeLabel(NSString *text, NSRect frame) {
     NSTableColumn *placeColumn =
             [[[NSTableColumn alloc] initWithIdentifier: @"place"] autorelease];
     [placeColumn setWidth: sidebarWidth];
+    [placeColumn setDataCell: [[[_NSSavePanelSidebarCell alloc] initTextCell: @""] autorelease]];
     [placeColumn setEditable: NO];
     [_sidebar addTableColumn: placeColumn];
     [_sidebar setHeaderView: nil];
@@ -469,7 +520,7 @@ static CGFloat accessoryAreaBottom(void) {
 }
 
 - (void) _toggleAccessory: (id) sender {
-    [self setAccessoryViewDisclosed: [(NSButton *) sender state] == NSOnState];
+    [self setAccessoryViewDisclosed: !_accessoryDisclosed];
 }
 
 // The "Options" button of an open panel that has an accessory view.
@@ -482,7 +533,8 @@ static CGFloat accessoryAreaBottom(void) {
                                           @"Options", nil, [NSBundle bundleForClass: [NSSavePanel class]],
                                           @"The button of an open panel that discloses its accessory view")];
         [_optionsButton setBezelStyle: NSRoundedBezelStyle];
-        [_optionsButton setButtonType: NSPushOnPushOffButton];
+        // A momentary push button: an "on" state would draw it as the default button, and the default is the Open button.
+        [_optionsButton setButtonType: NSMomentaryPushInButton];
         [_optionsButton setTarget: self];
         [_optionsButton setAction: @selector(_toggleAccessory:)];
         [_optionsButton setAutoresizingMask: NSViewMaxXMargin | NSViewMaxYMargin];
@@ -490,7 +542,6 @@ static CGFloat accessoryAreaBottom(void) {
     }
     if (_optionsButton != nil) {
         [_optionsButton setHidden: !wanted];
-        [_optionsButton setState: _accessoryDisclosed ? NSOnState : NSOffState];
     }
 }
 
@@ -979,6 +1030,11 @@ static CGFloat accessoryAreaBottom(void) {
 {
     if (tableView == _sidebar) {
         [cell setTextColor: [NSColor blackColor]];
+        NSString *path = [[_places objectAtIndex: row] objectForKey: @"path"];
+        NSImage *icon = [path isEqualToString: NSHomeDirectory()]
+                                ? [NSImage imageNamed: NSImageNameHomeTemplate]
+                                : [[NSWorkspace sharedWorkspace] iconForFile: path];
+        [(_NSSavePanelSidebarCell *) cell setIcon: icon];
     }
 }
 
