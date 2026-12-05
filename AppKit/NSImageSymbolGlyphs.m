@@ -11,6 +11,7 @@
 #import <AppKit/NSBezierPath.h>
 #import <AppKit/NSBitmapImageRep.h>
 #import <AppKit/NSColor.h>
+#import <AppKit/NSGraphicsContext.h>
 #import <AppKit/NSImage.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSData.h>
@@ -98,6 +99,30 @@ static void drawNetwork(NSRect box, CGFloat line) {
     [path stroke];
 }
 
+// A window with a side pane: a rounded rectangle, a divider, and the pane on one side filled. The leading side is the
+// left and the trailing side the right whatever the writing direction, as do the drawings of the other directional names.
+static void drawSidebar(NSRect box, CGFloat line, BOOL trailing) {
+    CGFloat radius = NSWidth(box) / 6.0;
+    NSBezierPath *outline = [NSBezierPath bezierPathWithRoundedRect: box xRadius: radius yRadius: radius];
+    CGFloat divider = trailing ? 0.64 : 0.36;
+    NSRect pane = trailing ? NSMakeRect(NSMinX(box) + divider * NSWidth(box), NSMinY(box),
+                                        (1.0 - divider) * NSWidth(box), NSHeight(box))
+                           : NSMakeRect(NSMinX(box), NSMinY(box), divider * NSWidth(box), NSHeight(box));
+    [NSGraphicsContext saveGraphicsState];
+    [outline addClip];
+    [[NSBezierPath bezierPathWithRect: pane] fill];
+    [NSGraphicsContext restoreGraphicsState];
+    [outline setLineWidth: line];
+    [outline stroke];
+    NSBezierPath *rule = strokePath(line);
+    [rule moveToPoint: at(box, divider, 0.0)];
+    [rule lineToPoint: at(box, divider, 1.0)];
+    [rule stroke];
+}
+
+static void drawSidebarLeading(NSRect box, CGFloat line) { drawSidebar(box, line, NO); }
+static void drawSidebarTrailing(NSRect box, CGFloat line) { drawSidebar(box, line, YES); }
+
 static const struct {
     const char *name;
     GlyphDrawer draw;
@@ -107,6 +132,11 @@ static const struct {
     { "globe", drawNetwork },
     { "network", drawNetwork },
     { "plus.square", drawPlusSquare },
+    { "sidebar", drawSidebarLeading },
+    { "sidebar.leading", drawSidebarLeading },
+    { "sidebar.left", drawSidebarLeading },
+    { "sidebar.right", drawSidebarTrailing },
+    { "sidebar.trailing", drawSidebarTrailing },
 };
 
 static GlyphDrawer drawerForName(NSString *name) {
@@ -204,11 +234,6 @@ static const struct {
     { "record", "media-record-symbolic" },
     { "rectangle.split.3x1", "view-dual-symbolic" },
     { "share", "document-send-symbolic" },
-    { "sidebar", "sidebar-show-symbolic" },
-    { "sidebar.leading", "sidebar-show-symbolic" },
-    { "sidebar.left", "sidebar-show-symbolic" },
-    { "sidebar.right", "sidebar-show-right-symbolic" },
-    { "sidebar.trailing", "sidebar-show-right-symbolic" },
     { "sparkles", "star-new-symbolic" },
     { "square.and.arrow.up", "document-send-symbolic" },
     { "square.and.pencil", "document-edit-symbolic" },
