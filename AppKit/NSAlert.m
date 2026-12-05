@@ -80,7 +80,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - init {
     _style = NSWarningAlertStyle;
-    _icon = [[NSImage imageNamed: @"NSAlertPanelExclamation"] retain];
+    _icon = nil;
     _messageText = [NSLocalizedStringFromTableInBundle(
             @"Alert", nil, [NSBundle bundleForClass: [NSAlert class]],
             @"Default message text for NSAlert") copy];
@@ -200,8 +200,30 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _style;
 }
 
+// With no icon of its own an alert shows the application icon; a critical alert adds a caution badge to it.
+- (NSImage *) _defaultIcon {
+    NSImage *application = [NSImage imageNamed: NSImageNameApplicationIcon];
+    NSImage *caution = [NSImage imageNamed: @"NSAlertPanelExclamation"];
+
+    if (_style != NSCriticalAlertStyle || application == nil || caution == nil)
+        return application != nil ? application : caution;
+    return [NSImage imageWithSize: NSMakeSize(64, 64)
+                          flipped: NO
+                   drawingHandler: ^BOOL(NSRect rect) {
+                       [application drawInRect: rect
+                                      fromRect: NSZeroRect
+                                     operation: NSCompositingOperationSourceOver
+                                      fraction: 1.0];
+                       [caution drawInRect: NSMakeRect(NSMaxX(rect) - 32, NSMinY(rect), 32, 32)
+                                  fromRect: NSZeroRect
+                                 operation: NSCompositingOperationSourceOver
+                                  fraction: 1.0];
+                       return YES;
+                   }];
+}
+
 - (NSImage *) icon {
-    return _icon;
+    return _icon != nil ? _icon : [self _defaultIcon];
 }
 
 - (NSString *) messageText {
@@ -333,7 +355,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     NSSize textSize = NSZeroSize;
     NSStringDrawer *drawer = [NSStringDrawer sharedStringDrawer];
-    NSSize iconSize = (_icon != nil) ? NSMakeSize(ICON_SIDE, ICON_SIDE) : NSZeroSize;
+    NSImage *icon = [self icon];
+    NSSize iconSize = (icon != nil) ? NSMakeSize(ICON_SIDE, ICON_SIDE) : NSZeroSize;
     NSDictionary *messageAttributes = [NSDictionary
             dictionaryWithObjectsAndKeys: [NSFont boldSystemFontOfSize: 0],
                                           NSFontAttributeName, nil];
@@ -453,7 +476,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     panelSize.height = TOP_MARGIN + MAX(mainSize.height, iconSize.height) +
                        MAIN_BUTTON_GAP + allButtonsSize.height + BOTTOM_MARGIN;
 
-    if (_icon != nil) {
+    if (icon != nil) {
         NSRect frame;
         NSImageView *imageView;
 
@@ -461,7 +484,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         frame.origin.y = panelSize.height - TOP_MARGIN - iconSize.height;
         frame.size = iconSize;
         imageView = [[[NSImageView alloc] initWithFrame: frame] autorelease];
-        [imageView setImage: _icon];
+        [imageView setImage: icon];
         [[_window contentView] addSubview: imageView];
     }
 
