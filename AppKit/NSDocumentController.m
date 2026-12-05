@@ -1204,9 +1204,12 @@ static NSError *UntitledDocumentError(void) {
 {
     if (updater == nil)
         return;
-    // LOCAL TEST, not for upstream: call the updater synchronously (the pre-50849b532 behaviour) to test whether the
-    // asynchronous call is what makes Xcode's IDERecentsHelper receive the main queue instead of the URL array.
-    updater([self _recentDocumentURLsForKey: key]);
+    NSArray *urls = [self _recentDocumentURLsForKey: key];
+    void (^block)(NSArray *) = [updater copy];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        block(urls);
+        [block release];
+    });
 }
 
 - (unsigned) maximumRecentDocumentCount {
