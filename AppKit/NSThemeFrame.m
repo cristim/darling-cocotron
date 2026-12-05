@@ -107,9 +107,9 @@ static void fillThemeBackground(NSWindow *window, NSRect rect) {
                                  NSCompositingOperationSourceOver);
         NSRectFillUsingOperation(NSMakeRect(NSMinX(bounds), NSMaxY(bounds) - 1, NSWidth(bounds), 1),
                                  NSCompositingOperationSourceOver);
-        NSRectFillUsingOperation(NSMakeRect(NSMinX(bounds), NSMinY(bounds), 1, NSHeight(bounds)),
+        NSRectFillUsingOperation(NSMakeRect(NSMinX(bounds), NSMinY(bounds) + 1, 1, NSHeight(bounds) - 2),
                                  NSCompositingOperationSourceOver);
-        NSRectFillUsingOperation(NSMakeRect(NSMaxX(bounds) - 1, NSMinY(bounds), 1, NSHeight(bounds)),
+        NSRectFillUsingOperation(NSMakeRect(NSMaxX(bounds) - 1, NSMinY(bounds) + 1, 1, NSHeight(bounds) - 2),
                                  NSCompositingOperationSourceOver);
         return;
     }

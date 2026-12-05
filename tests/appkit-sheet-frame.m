@@ -32,7 +32,7 @@ int main(void)
         NSView *frame = [window _backgroundView];
         CHECK(frame != nil);
         [[window contentView] setHidden: YES];
-        [frame setWindowBorderType: 2];   // NSWindowSheetBorderType
+        [frame setWindowBorderType: 1];   // NSWindowSheetBorderType (NSThemeFrame.h: no border 0, sheet 1, tool tip 2)
 
         NSBitmapImageRep *rep = [frame bitmapImageRepForCachingDisplayInRect: [frame bounds]];
         [frame cacheDisplayInRect: [frame bounds] toBitmapImageRep: rep];

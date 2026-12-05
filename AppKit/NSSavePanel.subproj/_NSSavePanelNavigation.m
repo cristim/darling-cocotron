@@ -39,6 +39,8 @@ static const CGFloat sidebarWidth = 150, margin = 16, gap = 12;
 
 @implementation _NSSavePanelSidebarCell
 static const CGFloat sidebarIconSize = 16, sidebarIconInset = 6, sidebarIconGap = 6;
+// A text cell insets its text by 2 points; the title starts sidebarIconGap after the icon, not 2 more.
+static const CGFloat sidebarTextCellInset = 2;
 
 - (void) setIcon: (NSImage *) icon {
     [icon retain];
@@ -67,7 +69,7 @@ static const CGFloat sidebarIconSize = 16, sidebarIconInset = 6, sidebarIconGap 
                  fraction: 1.0
            respectFlipped: YES
                     hints: nil];
-        CGFloat taken = sidebarIconInset + sidebarIconSize + sidebarIconGap - 2;
+        CGFloat taken = sidebarIconInset + sidebarIconSize + sidebarIconGap - sidebarTextCellInset;
         frame.origin.x += taken;
         frame.size.width -= taken;
     }
@@ -331,7 +333,10 @@ static NSTextField *makeLabel(NSString *text, NSRect frame) {
     [_list setDoubleAction: @selector(_listDoubleClicked:)];
 
     // the sidebar
-    _places = [[self _favoritePlaces] retain];
+    // mutable, to keep each place's icon once it is looked up
+    _places = [[NSMutableArray alloc] init];
+    for (NSDictionary *place in [self _favoritePlaces])
+        [(NSMutableArray *) _places addObject: [NSMutableDictionary dictionaryWithDictionary: place]];
     NSScrollView *sidebarScroll = [[[NSScrollView alloc]
             initWithFrame: NSMakeRect(0, 0, sidebarWidth, contentHeight)]
             autorelease];
@@ -1030,10 +1035,15 @@ static CGFloat accessoryAreaBottom(void) {
 {
     if (tableView == _sidebar) {
         [cell setTextColor: [NSColor blackColor]];
-        NSString *path = [[_places objectAtIndex: row] objectForKey: @"path"];
-        NSImage *icon = [path isEqualToString: NSHomeDirectory()]
-                                ? [NSImage imageNamed: NSImageNameHomeTemplate]
-                                : [[NSWorkspace sharedWorkspace] iconForFile: path];
+        NSMutableDictionary *place = [_places objectAtIndex: row];
+        NSImage *icon = [place objectForKey: @"icon"];
+        if (icon == nil) {
+            NSString *path = [place objectForKey: @"path"];
+            icon = [path isEqualToString: NSHomeDirectory()] ? [NSImage imageNamed: NSImageNameHomeTemplate]
+                                                              : [[NSWorkspace sharedWorkspace] iconForFile: path];
+            if (icon != nil)
+                [place setObject: icon forKey: @"icon"];
+        }
         [(_NSSavePanelSidebarCell *) cell setIcon: icon];
     }
 }
