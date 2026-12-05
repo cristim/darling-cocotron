@@ -6,7 +6,7 @@
 // constraints do not decide, where the position used to be the root's origin, which is a negative or far
 // away position inside a superview that is not at the root's origin.
 // The documented contract only requires one valid solution; the kept position is what macOS 26.7.3 and 10.14.4
-// (x86_64 and i386) give, this test passes there unchanged.
+// (x86_64 and i386) give, this test passes there unchanged, except runContainerCase, which has not been run there.
 // Build: clang -framework AppKit appkit-layout-underconstrained-origin.m (no ARC)
 #import <AppKit/AppKit.h>
 #include <stdio.h>
@@ -84,6 +84,49 @@ static void runNestedCase(Class parentClass) {
     CHECK(NSEqualRects([child frame], NSMakeRect(10, 20, 60, 40)));
 }
 
+// A container whose subview is pinned to its four edges and sized by constants has no constraint that places it: nothing
+// ties it to its superview, so it keeps its place there, whatever the superview's place in the root.
+// The kept place of a container is inferred from the observed one of a view no constraint mentions (above); it has not
+// been run on macOS, so this case is unverified there.
+static void runContainerCase(Class parentClass) {
+    NSView *root = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 400, 300)] autorelease];
+    NSView *outer = [[[parentClass alloc] initWithFrame: NSMakeRect(40, 30, 300, 250)] autorelease];
+    [root addSubview: outer];
+    NSView *container = [[[NSView alloc] initWithFrame: NSMakeRect(100, 50, 5, 5)] autorelease];
+    [container setTranslatesAutoresizingMaskIntoConstraints: NO];
+    [outer addSubview: container];
+    NSView *child = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 5, 5)] autorelease];
+    [child setTranslatesAutoresizingMaskIntoConstraints: NO];
+    [container addSubview: child];
+    [NSLayoutConstraint activateConstraints: @[
+        [[child leadingAnchor] constraintEqualToAnchor: [container leadingAnchor]],
+        [[child trailingAnchor] constraintEqualToAnchor: [container trailingAnchor]],
+        [[child topAnchor] constraintEqualToAnchor: [container topAnchor]],
+        [[child bottomAnchor] constraintEqualToAnchor: [container bottomAnchor]],
+        [[child widthAnchor] constraintEqualToConstant: 60],
+        [[child heightAnchor] constraintEqualToConstant: 40]]];
+    [root layoutSubtreeIfNeeded];
+    CHECK(NSEqualRects([container frame], NSMakeRect(100, 50, 60, 40)));
+    CHECK(NSEqualRects([child frame], NSMakeRect(0, 0, 60, 40)));
+
+    // The place follows the view, not the layout
+    [container setFrameOrigin: NSMakePoint(120, 70)];
+    [root setNeedsLayout: YES];
+    [root layoutSubtreeIfNeeded];
+    CHECK(NSEqualRects([container frame], NSMakeRect(120, 70, 60, 40)));
+    CHECK(NSEqualRects([child frame], NSMakeRect(0, 0, 60, 40)));
+
+    // A container that is placed (its leading edge to the superview's) keeps what the constraint decides on that axis
+    // (at priority 750, so that a pin that was wrongly added as well would win over it and move the container)
+    NSLayoutConstraint *placed = [[container leadingAnchor] constraintEqualToAnchor: [outer leadingAnchor] constant: 9];
+    [placed setPriority: 750];
+    [NSLayoutConstraint activateConstraints: @[placed]];
+    [root setNeedsLayout: YES];
+    [root layoutSubtreeIfNeeded];
+    CHECK([container frame].origin.x == 9);
+    CHECK([container frame].origin.y == 70);
+}
+
 static void runHiddenCase(void) {
     NSView *root = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 400, 300)] autorelease];
     NSView *parent = [[[NSView alloc] initWithFrame: NSMakeRect(100, 50, 200, 200)] autorelease];
@@ -118,6 +161,8 @@ int main(void) {
     runBoundsCase([NSClipView class]);
     runNestedCase([NSView class]);
     runNestedCase([FlippedView class]);
+    runContainerCase([NSView class]);
+    runContainerCase([FlippedView class]);
     runHiddenCase();
     runCancellingCase();
     if (failures == 0)
