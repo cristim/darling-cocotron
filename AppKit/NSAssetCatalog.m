@@ -204,6 +204,23 @@ static BOOL bomTree(const BOMStore *bom, const char *name, LeafHandler handler) 
 @implementation NSAssetCatalogColor
 @end
 
+// A record this reader does not decode leaves a color with only such records not found (nil), like an absent name.
+// Logged once per (color space code, component count) as stored; no meaning is attached to the code.
+static void noteSkippedColorRecord(uint32_t space, uint32_t count) {
+    static NSMutableSet *noted = nil;
+    NSNumber *kind = [NSNumber numberWithUnsignedLongLong: ((unsigned long long) space << 32) | count];
+    @synchronized([NSAssetCatalogColor class]) {
+        if (noted == nil)
+            noted = [[NSMutableSet alloc] init];
+        if ([noted containsObject: kind])
+            return;
+        [noted addObject: kind];
+    }
+    NSLog(@"AppKit: asset catalog: a color record with color space code %u and %u components is not supported; "
+           "a named color with only such records is not found",
+          space, count);
+}
+
 static NSAssetCatalogColor *colorFromRecord(Span record, BOOL dark) {
     if (record.length < 16 || memcmp(record.bytes, "RLOC", 4) != 0)
         return nil;
@@ -211,11 +228,12 @@ static NSAssetCatalogColor *colorFromRecord(Span record, BOOL dark) {
     uint32_t count = le32(record.bytes + 12);
     if (count == 0 || count > 4 || count > (record.length - 16) / 8)
         return nil;
-    if (space != NSAssetCatalogColorSpaceSRGB && space != NSAssetCatalogColorSpaceGrayGamma22 &&
-        space != NSAssetCatalogColorSpaceDisplayP3)
+    BOOL supported = space == NSAssetCatalogColorSpaceSRGB || space == NSAssetCatalogColorSpaceGrayGamma22 ||
+                     space == NSAssetCatalogColorSpaceDisplayP3;
+    if (!supported || (space == NSAssetCatalogColorSpaceGrayGamma22 ? count != 2 : count != 4)) {
+        noteSkippedColorRecord(space, count);
         return nil;
-    if (space == NSAssetCatalogColorSpaceGrayGamma22 ? count != 2 : count != 4)
-        return nil;
+    }
 
     NSAssetCatalogColor *color = [[[NSAssetCatalogColor alloc] init] autorelease];
     color->colorSpace = space;
