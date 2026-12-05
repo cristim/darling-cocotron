@@ -114,6 +114,7 @@ int main(void)
                 return count;
             };
             CHECK(differing(6, 22) > 20);      // the icon's square
+            CHECK(differing(2, 6) == 0);       // where the name started before the icon: nothing now
             CHECK(differing(24, 26) == 0);     // the gap before the name: no text started yet
         }
         [panel cancel: nil];
