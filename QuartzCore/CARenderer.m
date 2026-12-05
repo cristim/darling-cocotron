@@ -89,6 +89,8 @@ NS_EXTRA_SYNTHESIZE_RETAIN(CARenderer, layer, _rootLayer, CALayer *, layer, setL
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisable(GL_TEXTURE_2D);
     glPopMatrix();
+    // The layers are drawn through the modelview matrix, which -_renderLayer: saves and restores by value.
+    glMatrixMode(GL_MODELVIEW);
 }
 
 - initWithCGLContext: (void *) cglContext options: (NSDictionary *) options {
@@ -1355,7 +1357,10 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
     if (opacity <= 0)
         return;
 
-    glPushMatrix();
+    // Saved by value: the GL matrix stack is 32 deep (Mesa) and two pushes per level overflow it in deep layer trees; an ignored
+    // push still gets its pop, which loses the flips of the ancestors.
+    GLdouble layerMatrix[16];
+    glGetDoublev(GL_MODELVIEW_MATRIX, layerMatrix);
     // Position is the anchor in parent coordinates. Apply the layer transform
     // around it, then move local geometry so its anchor is at the origin.
     glTranslatef(position.x, position.y, 0);
@@ -1379,7 +1384,7 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
     BOOL rounded = NO;
     if (masks) {
         if (!(bounds.size.width > 0 && bounds.size.height > 0)) {
-            glPopMatrix();
+            glLoadMatrixd(layerMatrix);
             return;
         }
         // A rounded clip is drawn through a texture (see -_endOffscreen:...).
@@ -1408,7 +1413,8 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
     // origin removed from their image, so translating them too would double-count it.
     // The sublayer transform applies about the anchor point, in the layer's own
     // (possibly flipped) coordinates.
-    glPushMatrix();
+    GLdouble sublayerMatrix[16];
+    glGetDoublev(GL_MODELVIEW_MATRIX, sublayerMatrix);
     applySublayerTransform(layer.sublayerTransform, anchorPoint, bounds);
     glTranslatef(-bounds.origin.x, -bounds.origin.y, 0);
     for (CALayer *child in sublayersBackToFront(layer, currentTime))
@@ -1417,7 +1423,7 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
               parentOpacity: opacity
               parentFlipped: flipped
                        clip: clip];
-    glPopMatrix();
+    glLoadMatrixd(sublayerMatrix);
 
     if (masks)
         popClip(clip, &saved);
@@ -1428,7 +1434,7 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
     if (!isTransformLayer)
         [self _drawBorderOfLayer: layer bounds: bounds opacity: opacity];
 
-    glPopMatrix();
+    glLoadMatrixd(layerMatrix);
 }
 
 // Maps a point of the layer's own coordinates (bounds origin removed, as its
