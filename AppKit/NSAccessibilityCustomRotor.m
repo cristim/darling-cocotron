@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,16 +18,32 @@
 */
 
 #import <AppKit/NSAccessibilityCustomRotor.h>
+#import <objc/runtime.h>
 
-// Public API (macOS 10.13): the objects hold what they are given. The header does not say what the target range of
-// a new item result is; QUIRK, inference tier: {NSNotFound, 0}, the "no range of interest" its documentation names.
-// A rotor made from a label has type Custom, one made from a type has an empty label. Test:
+// Public API (macOS 10.13): the objects hold what they are given. QUIRK, inference tier, where the header is silent: the
+// target range of a new item result is {NSNotFound, 0} (the "no range of interest" its documentation names); a rotor
+// made from a label has type Custom and one made from a type has an empty label. Test:
 // tests/appkit-accessibility-custom-rotor.m
 @implementation NSAccessibilityCustomRotor
 
 @synthesize type = _type;
-@synthesize itemSearchDelegate = _itemSearchDelegate;
-@synthesize itemLoadingDelegate = _itemLoadingDelegate;
+
+// The delegates and the target element are weak references, as in the public interface.
+- (id<NSAccessibilityCustomRotorItemSearchDelegate>) itemSearchDelegate {
+    return objc_loadWeak((id *) &_itemSearchDelegate);
+}
+
+- (void) setItemSearchDelegate: (id<NSAccessibilityCustomRotorItemSearchDelegate>) delegate {
+    objc_storeWeak((id *) &_itemSearchDelegate, delegate);
+}
+
+- (id<NSAccessibilityElementLoading>) itemLoadingDelegate {
+    return objc_loadWeak((id *) &_itemLoadingDelegate);
+}
+
+- (void) setItemLoadingDelegate: (id<NSAccessibilityElementLoading>) delegate {
+    objc_storeWeak((id *) &_itemLoadingDelegate, delegate);
+}
 
 - (instancetype) initWithLabel: (NSString *) label
             itemSearchDelegate: (id<NSAccessibilityCustomRotorItemSearchDelegate>) itemSearchDelegate
@@ -35,7 +51,7 @@
     if ((self = [super init]) != nil) {
         _type = NSAccessibilityCustomRotorTypeCustom;
         _label = [label copy];
-        _itemSearchDelegate = itemSearchDelegate;
+        objc_storeWeak((id *) &_itemSearchDelegate, itemSearchDelegate);
     }
     return self;
 }
@@ -46,7 +62,7 @@
     if ((self = [super init]) != nil) {
         _type = rotorType;
         _label = [@"" copy];
-        _itemSearchDelegate = itemSearchDelegate;
+        objc_storeWeak((id *) &_itemSearchDelegate, itemSearchDelegate);
     }
     return self;
 }
@@ -63,6 +79,8 @@
 }
 
 - (void) dealloc {
+    objc_storeWeak((id *) &_itemSearchDelegate, nil);
+    objc_storeWeak((id *) &_itemLoadingDelegate, nil);
     [_label release];
     [super dealloc];
 }
@@ -91,14 +109,17 @@
 
 @implementation NSAccessibilityCustomRotorItemResult
 
-@synthesize targetElement = _targetElement;
 @synthesize itemLoadingToken = _itemLoadingToken;
 @synthesize targetRange = _targetRange;
 @synthesize customLabel = _customLabel;
 
+- (id<NSAccessibilityElement>) targetElement {
+    return objc_loadWeak((id *) &_targetElement);
+}
+
 - (instancetype) initWithTargetElement: (id<NSAccessibilityElement>) targetElement {
     if ((self = [super init]) != nil) {
-        _targetElement = targetElement;
+        objc_storeWeak((id *) &_targetElement, targetElement);
         _targetRange = NSMakeRange(NSNotFound, 0);
     }
     return self;
@@ -116,6 +137,7 @@
 }
 
 - (void) dealloc {
+    objc_storeWeak((id *) &_targetElement, nil);
     [(id) _itemLoadingToken release];
     [_customLabel release];
     [super dealloc];

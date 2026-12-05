@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSController.h>
 #import <AppKit/NSFont.h>
 #import <AppKit/NSFontManager.h>
+#import <AppKit/NSPopUpButtonCell.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSKeyEquivalentMatching.h>
 #import <AppKit/NSTrackingArea.h>
@@ -43,6 +44,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @interface NSButtonCell (NSButtonLayoutPriorities)
 - (BOOL) _isStockToggleImage: (NSImage *) image;
+@end
+
+@interface NSButton (NSButtonContentViewPrivate)
+- (NSView *) contentView;
 @end
 
 static NSString *const NSButtonBorderTrackingKey = @"NSButtonBorderTracking";
@@ -75,6 +80,7 @@ static NSString *const NSButtonBorderTrackingKey = @"NSButtonBorderTracking";
     @synchronized(self) {
         NS_EXTRA(NSControl, self)->_tintProminence = value;
     }
+    [self setNeedsDisplay: YES];
 }
 
 // Operated at once: the click that activates the window is delivered to it
@@ -213,6 +219,141 @@ static NSString *const NSButtonBorderTrackingKey = @"NSButtonBorderTracking";
         [cell imagePosition] == NSImageLeft)
         return [cell _toggleAlignmentInsets];
     return [super alignmentRectInsets];
+}
+
+- (NSSize) _measuredContentViewSize: (NSView *) contentView {
+    NSSize fitting = [contentView fittingSize];
+    NSSize intrinsic = [contentView intrinsicContentSize];
+    CGFloat w = intrinsic.width != NSViewNoIntrinsicMetric && intrinsic.width > 0
+            ? MAX(fitting.width, intrinsic.width)
+            : fitting.width;
+    CGFloat h = intrinsic.height != NSViewNoIntrinsicMetric && intrinsic.height > 0
+            ? MAX(fitting.height, intrinsic.height)
+            : fitting.height;
+
+    if (w <= 0 || h <= 0) {
+        NSRect unionRect = NSZeroRect;
+        for (NSView *subview in [contentView subviews]) {
+            if ([subview isHidden])
+                continue;
+            NSRect f = [subview frame];
+            unionRect = NSIsEmptyRect(unionRect) ? f : NSUnionRect(unionRect, f);
+        }
+        if (NSIsEmptyRect(unionRect)) {
+            for (NSView *subview in [contentView subviews]) {
+                if ([subview isHidden])
+                    continue;
+                NSSize subFitting = [subview fittingSize];
+                NSSize subIntrinsic = [subview intrinsicContentSize];
+                CGFloat sw = subIntrinsic.width != NSViewNoIntrinsicMetric && subIntrinsic.width > 0
+                        ? MAX(subFitting.width, subIntrinsic.width)
+                        : subFitting.width;
+                CGFloat sh = subIntrinsic.height != NSViewNoIntrinsicMetric && subIntrinsic.height > 0
+                        ? MAX(subFitting.height, subIntrinsic.height)
+                        : subFitting.height;
+                if (sw > 0 || sh > 0) {
+                    NSRect f = NSMakeRect(0, 0, sw, sh);
+                    unionRect = NSIsEmptyRect(unionRect) ? f : NSUnionRect(unionRect, f);
+                }
+            }
+        }
+        NSSize frameSize = [contentView frame].size;
+        NSSize fallback = !NSIsEmptyRect(unionRect) ? unionRect.size : frameSize;
+        if (w <= 0)
+            w = fallback.width > 0 ? fallback.width : frameSize.width;
+        if (h <= 0)
+            h = fallback.height > 0 ? fallback.height : frameSize.height;
+    }
+
+    return NSMakeSize(MAX(w, 0), MAX(h, 0));
+}
+
+- (NSSize) _contentButtonAlignmentSize {
+    NSView *contentView = [self contentView];
+    NSSize contentSize = [self _measuredContentViewSize: contentView];
+    NSButtonCell *cell = [self cell];
+    BOOL isButtonCell = [cell isKindOfClass: [NSButtonCell class]];
+    BOOL isBordered = isButtonCell ? [cell isBordered] : YES;
+    BOOL isRoundedPush = isButtonCell && isBordered &&
+                         [cell bezelStyle] == NSRoundedBezelStyle &&
+                         ![cell isKindOfClass: [NSPopUpButtonCell class]];
+
+    if (isRoundedPush) {
+        NSControlSize controlSize = [cell controlSize];
+        CGFloat pad = 28, minH = 21;
+        switch (controlSize) {
+        case NSSmallControlSize: pad = 16; minH = 18; break;
+        case NSMiniControlSize: pad = 22; minH = 15; break;
+        case 3: pad = 28; minH = 28; break; // NSControlSizeLarge
+        case 4: pad = 32; minH = 36; break; // NSControlSizeExtraLarge
+        default: break;
+        }
+        return NSMakeSize(ceil(contentSize.width + pad),
+                          MAX(minH, ceil(contentSize.height + 4)));
+    }
+    if (isBordered)
+        return NSMakeSize(ceil(contentSize.width + 8), ceil(contentSize.height + 4));
+    return NSMakeSize(ceil(contentSize.width), ceil(contentSize.height));
+}
+
+- (NSSize) intrinsicContentSize {
+    if ([self contentView] != nil)
+        return [self _contentButtonAlignmentSize];
+    return [super intrinsicContentSize];
+}
+
+- (NSSize) sizeThatFits: (NSSize) size {
+    if ([self contentView] == nil)
+        return [super sizeThatFits: size];
+
+    NSSize alignSize = [self _contentButtonAlignmentSize];
+    NSEdgeInsets insets = [self alignmentRectInsets];
+    NSSize desired = NSMakeSize(alignSize.width + insets.left + insets.right,
+                                alignSize.height + insets.top + insets.bottom);
+    CGFloat minHeight = 0;
+    NSButtonCell *cell = [self cell];
+    if ([cell isKindOfClass: [NSButtonCell class]] && [cell isBordered] &&
+        [cell bezelStyle] == NSRoundedBezelStyle &&
+        ![cell isKindOfClass: [NSPopUpButtonCell class]]) {
+        NSControlSize controlSize = [cell controlSize];
+        CGFloat h = 21;
+        switch (controlSize) {
+        case NSSmallControlSize: h = 18; break;
+        case NSMiniControlSize: h = 15; break;
+        case 3: h = 28; break;
+        case 4: h = 36; break;
+        default: break;
+        }
+        minHeight = h + insets.top + insets.bottom;
+    }
+
+    CGFloat w = size.width > 0 ? MIN(size.width, desired.width) : desired.width;
+    CGFloat h = size.height > 0 ? MAX(MIN(size.height, desired.height), minHeight) : desired.height;
+    return NSMakeSize(w, h);
+}
+
+- (void) sizeToFit {
+    if ([self contentView] != nil) {
+        [self setFrameSize: [self sizeThatFits: NSZeroSize]];
+        return;
+    }
+    [super sizeToFit];
+}
+
+- (void) layout {
+    [super layout];
+
+    NSView *contentView = [self contentView];
+    if (contentView == nil)
+        return;
+
+    NSRect alignRect = [self alignmentRectForFrame: [self bounds]];
+    NSSize contentSize = [self _measuredContentViewSize: contentView];
+    CGFloat h = (contentSize.height > 0 && contentSize.height < NSHeight(alignRect))
+            ? contentSize.height
+            : NSHeight(alignRect);
+    CGFloat y = NSMinY(alignRect) + floor((NSHeight(alignRect) - h) * 0.5);
+    [contentView setFrame: NSMakeRect(NSMinX(alignRect), y, NSWidth(alignRect), h)];
 }
 - (BOOL) isOpaque {
     return [_cell isOpaque];
@@ -494,6 +635,8 @@ static NSString *const NSButtonBorderTrackingKey = @"NSButtonBorderTracking";
     [[self cell] setState: [[self cell] nextState]];
 
     [self sendAction: [self action] to: [self target]];
+    if ([self respondsToSelector: @selector(_sendActionsForControlEvents:)])
+        [(id) self _sendActionsForControlEvents: (1UL << 6) | (1UL << 13)];
 
     [self highlight: NO];
 }

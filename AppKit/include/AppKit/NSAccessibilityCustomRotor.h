@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -69,8 +69,8 @@ typedef NS_ENUM(NSInteger, NSAccessibilityCustomRotorType) {
                 itemSearchDelegate: (id<NSAccessibilityCustomRotorItemSearchDelegate>) itemSearchDelegate;
 @property NSAccessibilityCustomRotorType type;
 @property(copy) NSString *label;
-@property(assign) id<NSAccessibilityCustomRotorItemSearchDelegate> itemSearchDelegate;  // weak in the public interface
-@property(assign) id<NSAccessibilityElementLoading> itemLoadingDelegate;                // weak in the public interface
+@property(weak) id<NSAccessibilityCustomRotorItemSearchDelegate> itemSearchDelegate;
+@property(weak) id<NSAccessibilityElementLoading> itemLoadingDelegate;
 @end
 
 @interface NSAccessibilityCustomRotorSearchParameters : NSObject {
@@ -94,7 +94,7 @@ typedef NS_ENUM(NSInteger, NSAccessibilityCustomRotorType) {
 - (instancetype) initWithTargetElement: (id<NSAccessibilityElement>) targetElement NS_DESIGNATED_INITIALIZER;
 - (instancetype) initWithItemLoadingToken: (NSAccessibilityLoadingToken) itemLoadingToken
                               customLabel: (NSString *) customLabel NS_DESIGNATED_INITIALIZER;
-@property(assign, readonly) id<NSAccessibilityElement> targetElement;  // weak in the public interface
+@property(weak, readonly) id<NSAccessibilityElement> targetElement;
 @property(retain, readonly) NSAccessibilityLoadingToken itemLoadingToken;
 @property NSRange targetRange;
 @property(copy) NSString *customLabel;

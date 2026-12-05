@@ -19,8 +19,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CGImage.h>
 #import <CoreGraphics/CoreGraphicsPrivate.h>
+#import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
 #import <Onyx2D/O2Image.h>
+#import <objc/runtime.h>
 
 CGImageRef CGImageRetain(CGImageRef image) {
     return (CGImageRef)O2ImageRetain((O2ImageRef)image);
@@ -245,10 +247,88 @@ CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef self) {
     return (CGImageAlphaInfo)O2ImageGetAlphaInfo((O2ImageRef)self);
 }
 
+CGImageByteOrderInfo CGImageGetByteOrderInfo(CGImageRef self) {
+    if (self == NULL)
+        return kCGImageByteOrderDefault;
+    return (CGImageByteOrderInfo)(O2ImageGetBitmapInfo((O2ImageRef)self) & kCGImageByteOrderMask);
+}
+
+CGImagePixelFormatInfo CGImageGetPixelFormatInfo(CGImageRef self) {
+    if (self == NULL)
+        return kCGImagePixelFormatPacked;
+    return (CGImagePixelFormatInfo)(O2ImageGetBitmapInfo((O2ImageRef)self) & kCGImagePixelFormatMask);
+}
+
+CFStringRef CGImageGetUTType(CGImageRef self) {
+    (void)self;
+    return NULL;
+}
+
+float CGImageGetContentAverageLightLevel(CGImageRef self) {
+    (void)self;
+    return 0.0f;
+}
+
 void CGImageSetCachingFlags(CGImageRef image, CGImageCachingFlags flags) {
     O2ImageSetCachingFlags((O2ImageRef)image, flags);
 }
 
 CGImageCachingFlags CGImageGetCachingFlags(CGImageRef image) {
     return O2ImageGetCachingFlags((O2ImageRef)image);
+}
+
+// LOCAL DIAG: private CGImage SPIs so cached frameworks do not pass Darling O2Image* into Apple CG
+COREGRAPHICS_EXPORT void *CGImageGetImageProvider(CGImageRef image) {
+    (void)image;
+    return NULL;
+}
+
+static char cgImagePropDictKey;
+
+COREGRAPHICS_EXPORT CFTypeRef CGImageGetProperty(CGImageRef image, CFStringRef key) {
+    if (image == NULL || key == NULL)
+        return NULL;
+    NSMutableDictionary *dict = objc_getAssociatedObject((id)image, &cgImagePropDictKey);
+    return (CFTypeRef)[dict objectForKey: (id)key];
+}
+
+COREGRAPHICS_EXPORT void CGImageSetProperty(CGImageRef image, CFStringRef key, CFTypeRef value) {
+    if (image == NULL || key == NULL)
+        return;
+    NSMutableDictionary *dict = objc_getAssociatedObject((id)image, &cgImagePropDictKey);
+    if (dict == nil) {
+        if (value == NULL)
+            return;
+        dict = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject((id)image, &cgImagePropDictKey, dict, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (value == NULL)
+        [dict removeObjectForKey: (id)key];
+    else
+        [dict setObject: (id)value forKey: (id)key];
+}
+
+COREGRAPHICS_EXPORT uint64_t CGImageGetIdentifier(CGImageRef image) {
+    return (uint64_t)(uintptr_t)image;
+}
+
+// LOCAL DIAG: test CoreUI behavior when private CGImageProviderCreate returns NULL
+COREGRAPHICS_EXPORT void *CGImageProviderCreate(CGSize size, uint32_t componentType,
+                                                CGColorSpaceRef colorspace, void *info,
+                                                const void *callbacks, CFDictionaryRef aux) {
+    static int count = 0;
+    if (++count <= 10) {
+        fprintf(stderr, "DIAG-CGIP[%d]: CGImageProviderCreate(%.0fx%.0f comp=%u cs=%p info=%p cb=%p aux=%p)\n",
+                count, size.width, size.height, componentType, colorspace, info, callbacks, aux);
+        fflush(stderr);
+    }
+    return NULL;
+}
+
+COREGRAPHICS_EXPORT CGImageRef CGImageCreateWithImageProvider(void *provider, const CGFloat *decode,
+                                                              bool shouldInterpolate,
+                                                              CGColorRenderingIntent intent) {
+    (void)decode; (void)shouldInterpolate; (void)intent;
+    if (provider == NULL) return NULL;
+    return NULL;
 }

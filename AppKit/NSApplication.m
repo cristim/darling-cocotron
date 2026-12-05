@@ -2105,13 +2105,27 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
     _NSEventQueuePost(event, atStart);
 }
 
-- _searchForAction: (SEL) action responder: target {
-    // Search a responder chain
+static id targetOrSupplemental(id obj, SEL action, id sender) {
+    if (obj == nil || action == NULL)
+        return nil;
+    if ([obj respondsToSelector: action])
+        return obj;
+    if ([obj respondsToSelector: @selector(supplementalTargetForAction:sender:)]) {
+        id supp = [obj supplementalTargetForAction: action sender: sender];
+        if (supp != nil)
+            return supp;
+    }
+    return nil;
+}
 
-    while (target != nil) {
-
-        if ([target respondsToSelector: action])
-            return target;
+- _searchForAction: (SEL) action responder: target sender: sender {
+    // Search a responder chain, consulting supplementalTargetForAction:sender:
+    // on each responder before advancing to nextResponder.
+    int limit = 256;
+    while (target != nil && limit-- > 0) {
+        id match = targetOrSupplemental(target, action, sender);
+        if (match != nil)
+            return match;
 
         if ([target respondsToSelector: @selector(nextResponder)])
             target = [target nextResponder];
@@ -2122,31 +2136,44 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
     return nil;
 }
 
-- _searchForAction: (SEL) action window: (NSWindow *) window {
-    // Search a windows responder chain and window
-    // The window check is done seperately from the responder chain
-    // in case the responder chain is broken
+- _searchForAction: (SEL) action responder: target {
+    return [self _searchForAction: action responder: target sender: nil];
+}
 
-    // FIXME: should a windows delegate and windowController be checked if a
-    // window is found in a responder chain too ? Document based facts:
-    //  An NSWindow's next responder should be the window controller
-    //  An NSWindow's delegate should be the document
-    // - This probably means the windowController check is duplicative, but need
-    // to make the next responder is window controller
+- _searchForAction: (SEL) action window: (NSWindow *) window sender: sender {
+    if (window == nil)
+        return nil;
 
     id check = [self _searchForAction: action
-                            responder: [window firstResponder]];
-
+                            responder: [window firstResponder]
+                               sender: sender];
     if (check != nil)
         return check;
 
-    if ([[window delegate] respondsToSelector: action])
-        return [window delegate];
+    check = targetOrSupplemental(window, action, sender);
+    if (check != nil)
+        return check;
 
-    if ([[window windowController] respondsToSelector: action])
-        return [window windowController];
+    check = targetOrSupplemental([window delegate], action, sender);
+    if (check != nil)
+        return check;
+
+    NSWindowController *wc = [window windowController];
+    if (wc != nil) {
+        check = [self _searchForAction: action responder: wc sender: sender];
+        if (check != nil)
+            return check;
+
+        check = targetOrSupplemental([wc document], action, sender);
+        if (check != nil)
+            return check;
+    }
 
     return nil;
+}
+
+- _searchForAction: (SEL) action window: (NSWindow *) window {
+    return [self _searchForAction: action window: window sender: nil];
 }
 
 - targetForAction: (SEL) action {
@@ -2154,35 +2181,42 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
 }
 
 - targetForAction: (SEL) action to: target from: sender {
+    if (action == NULL)
+        return nil;
+
     if (target == nil) {
-        target = [self _searchForAction: action window: [self keyWindow]];
-        if (target)
+        target = [self _searchForAction: action window: [self keyWindow] sender: sender];
+        if (target != nil)
             return target;
 
         if ([self mainWindow] != [self keyWindow]) {
-            target = [self _searchForAction: action window: [self mainWindow]];
-            if (target)
+            target = [self _searchForAction: action window: [self mainWindow] sender: sender];
+            if (target != nil)
                 return target;
         }
     } else {
-        target = [self _searchForAction: action responder: target];
-        if (target)
+        target = [self _searchForAction: action responder: target sender: sender];
+        if (target != nil)
             return target;
     }
 
+    id check = [self _searchForAction: action responder: self sender: sender];
+    if (check != nil)
+        return check;
+
+    check = targetOrSupplemental([self delegate], action, sender);
+    if (check != nil)
+        return check;
+
     NSDocumentController *documentController =
             [NSDocumentController sharedDocumentController];
-    if ([[documentController currentDocument] respondsToSelector: action])
-        return [documentController currentDocument];
+    check = targetOrSupplemental([documentController currentDocument], action, sender);
+    if (check != nil)
+        return check;
 
-    if ([self respondsToSelector: action])
-        return self;
-
-    if ([[self delegate] respondsToSelector: action])
-        return [self delegate];
-
-    if ([documentController respondsToSelector: action])
-        return documentController;
+    check = targetOrSupplemental(documentController, action, sender);
+    if (check != nil)
+        return check;
 
     return nil;
 }

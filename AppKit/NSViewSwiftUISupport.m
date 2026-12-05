@@ -19,9 +19,13 @@
 
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSButton.h>
+#import <AppKit/NSButtonCell.h>
+#import <AppKit/NSPopUpButtonCell.h>
+#import <AppKit/NSScrollView.h>
 #import <AppKit/NSTextField.h>
 #import <AppKit/NSView.h>
 #import <AppKit/NSWindow.h>
+#import <QuartzCore/CALayer.h>
 #import "NSConstraintBasedLayoutHostingView.h"
 #import <objc/runtime.h>
 
@@ -41,7 +45,7 @@ static void storeInteger(id object, const void *key, NSInteger value) {
     objc_setAssociatedObject(object, key, [NSNumber numberWithInteger: value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static char contentStyleKey, glassContextKey, vibrantKey, propagatesKey, autolayoutKey, focusGroupIdentifierKey, focusGroupPriorityKey;
+static char contentStyleKey, glassContextKey, vibrantKey, propagatesKey, autolayoutKey, focusGroupIdentifierKey, focusGroupPriorityKey, maskViewKey, safeAreaInsetsKey;
 
 @interface NSView (DarlingSwiftUISupport)
 @end
@@ -104,6 +108,8 @@ static char contentStyleKey, glassContextKey, vibrantKey, propagatesKey, autolay
 // Sets the next key view as the public setter does (the "primitive" form skips recomputing the loop, which -setNextKeyView:
 // here never does), and recomputes the window's loop for the recursive form.
 - (void) _primitiveSetNextKeyView: (NSView *) view { [self setNextKeyView: view]; }
+- (void) _primitiveSetPreviousKeyView: (NSView *) view { [view setNextKeyView: self]; }
+- (void) _setDefaultKeyViewLoop { [[self window] recalculateKeyViewLoop]; }
 - (void) _recursiveSetDefaultKeyViewLoop { [[self window] recalculateKeyViewLoop]; }
 
 // The first and last text baseline offsets, from the public baseline properties (typed as the hosting view's method).
@@ -126,6 +132,81 @@ static char contentStyleKey, glassContextKey, vibrantKey, propagatesKey, autolay
     if (maximum != NULL)
         *maximum = NSEdgeInsetsMake(0, 0, 0, 0);
     return YES;
+}
+
+- (NSView *) maskView {
+    return objc_getAssociatedObject(self, &maskViewKey);
+}
+
+- (void) setMaskView: (NSView *) view {
+    objc_setAssociatedObject(self, &maskViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ([self layer] != nil)
+        [[self layer] setMask: [view layer]];
+}
+
+- (NSEdgeInsets) _safeAreaInsets {
+    NSValue *v = objc_getAssociatedObject(self, &safeAreaInsetsKey);
+    if (v == nil)
+        return NSEdgeInsetsMake(0, 0, 0, 0);
+    NSEdgeInsets insets = NSEdgeInsetsMake(0, 0, 0, 0);
+    [v getValue: &insets];
+    return insets;
+}
+
+- (void) set_safeAreaInsets: (NSEdgeInsets) insets {
+    objc_setAssociatedObject(self, &safeAreaInsetsKey,
+                             [NSValue valueWithBytes: &insets objCType: @encode(NSEdgeInsets)],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+@end
+
+static char scrollViewDelegateKey, scrollPocketStylesKey, scrollViewFindBarViewKey;
+
+@interface NSScrollView (DarlingSwiftUISupport)
+@end
+
+@implementation NSScrollView (DarlingSwiftUISupport)
+
+- (id) delegate {
+    NSValue *v = objc_getAssociatedObject(self, &scrollViewDelegateKey);
+    return [v nonretainedObjectValue];
+}
+
+- (void) setDelegate: (id) delegate {
+    objc_setAssociatedObject(self, &scrollViewDelegateKey,
+                             delegate != nil ? [NSValue valueWithNonretainedObject: delegate] : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void) setScrollPocketStyle: (NSInteger) style onEdge: (NSUInteger) edge {
+    NSMutableDictionary *styles = objc_getAssociatedObject(self, &scrollPocketStylesKey);
+    if (styles == nil) {
+        styles = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(self, &scrollPocketStylesKey, styles, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [styles setObject: [NSNumber numberWithInteger: style] forKey: [NSNumber numberWithUnsignedInteger: edge]];
+}
+
+- (NSView *) findBarView {
+    return objc_getAssociatedObject(self, &scrollViewFindBarViewKey);
+}
+
+- (void) setFindBarView: (NSView *) view {
+    objc_setAssociatedObject(self, &scrollViewFindBarViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void) flashScrollers {
+}
+
+@end
+
+@interface NSWindow (DarlingSwiftUISupport)
+@end
+
+@implementation NSWindow (DarlingSwiftUISupport)
+
++ (void) _postActiveFirstResponderChanged {
 }
 
 @end
@@ -229,7 +310,10 @@ static char cautionaryKey, controlEventTargetsKey;
 static char bezelColorKey, springLoadedKey, contentViewKey;
 
 - (NSColor *) bezelColor { return objc_getAssociatedObject(self, &bezelColorKey); }
-- (void) setBezelColor: (NSColor *) color { objc_setAssociatedObject(self, &bezelColorKey, color, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (void) setBezelColor: (NSColor *) color {
+    objc_setAssociatedObject(self, &bezelColorKey, color, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    [self setNeedsDisplay: YES];
+}
 - (BOOL) isSpringLoaded { return storedInteger(self, &springLoadedKey) != 0; }
 - (void) setSpringLoaded: (BOOL) flag { storeInteger(self, &springLoadedKey, flag); }
 
@@ -243,10 +327,44 @@ static char bezelColorKey, springLoadedKey, contentViewKey;
     objc_setAssociatedObject(self, &contentViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (view != nil)
         [self addSubview: view];
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsLayout: YES];
+    [self setNeedsDisplay: YES];
 }
 
 - (BOOL) _usesCautionaryAppearanceWhenActionIsDestructive { return storedInteger(self, &cautionaryKey) != 0; }
 - (void) _setUsesCautionaryAppearanceWhenActionIsDestructive: (BOOL) flag { storeInteger(self, &cautionaryKey, flag); }
+
+- (BOOL) _getIntrinsicArtworkSize: (NSSize *) artwork alignmentRectInsets: (NSEdgeInsets *) alignment
+               idealContentInsets: (NSEdgeInsets *) ideal maxContentInsets: (NSEdgeInsets *) maximum
+{
+    NSButtonCell *cell = [[self cell] isKindOfClass: [NSButtonCell class]] ? (NSButtonCell *) [self cell] : nil;
+    if (cell != nil && [cell isBordered] && [cell bezelStyle] == NSRoundedBezelStyle &&
+        ![cell isKindOfClass: [NSPopUpButtonCell class]]) {
+        NSControlSize controlSize = [cell controlSize];
+        CGFloat h = 21, w = 28, padH = 10, padV = 3;
+        switch (controlSize) {
+        case NSSmallControlSize: h = 18; w = 22; padH = 8; padV = 2; break;
+        case NSMiniControlSize: h = 15; w = 18; padH = 6; padV = 1; break;
+        case 3: h = 28; w = 32; padH = 12; padV = 6; break; // NSControlSizeLarge
+        case 4: h = 36; w = 36; padH = 14; padV = 8; break; // NSControlSizeExtraLarge
+        default: break;
+        }
+        if (artwork != NULL)
+            *artwork = NSMakeSize(w, h);
+        if (alignment != NULL)
+            *alignment = [self alignmentRectInsets];
+        if (ideal != NULL)
+            *ideal = NSEdgeInsetsMake(padV, padH, padV, padH);
+        if (maximum != NULL)
+            *maximum = NSEdgeInsetsMake(padV, padH, padV, padH);
+        return YES;
+    }
+    return [super _getIntrinsicArtworkSize: artwork
+                       alignmentRectInsets: alignment
+                        idealContentInsets: ideal
+                          maxContentInsets: maximum];
+}
 
 // UIKit-style registrations (the control events are a bit mask). They are kept and removed as UIKit documents (an
 // exact target, action and event mask match; a nil target or NULL action matches any); nothing sends the actions.
@@ -272,6 +390,25 @@ static char bezelColorKey, springLoadedKey, contentViewKey;
         if ((target == nil || entryTarget == target) && (action == NULL || entrySelector == action) && (entryEvents & events) != 0)
             [list removeObjectAtIndex: i];
     }
+}
+
+- (void) _sendActionsForControlEvents: (NSUInteger) events {
+    NSArray *list = [objc_getAssociatedObject(self, &controlEventTargetsKey) copy];
+    id primaryTarget = [self target];
+    SEL primaryAction = [self action];
+
+    for (NSArray *entry in list) {
+        id entryTarget = [[entry objectAtIndex: 0] nonretainedObjectValue];
+        SEL entrySelector = [[entry objectAtIndex: 1] pointerValue];
+        NSUInteger entryEvents = [[entry objectAtIndex: 2] unsignedIntegerValue];
+
+        if ((entryEvents & events) == 0 || entrySelector == NULL)
+            continue;
+        if (primaryAction != NULL && entrySelector == primaryAction && entryTarget == primaryTarget)
+            continue;
+        [self sendAction: entrySelector to: entryTarget];
+    }
+    [list release];
 }
 
 - (NSUInteger) _darlingTargetActionCountForControlEvents: (NSUInteger) events {

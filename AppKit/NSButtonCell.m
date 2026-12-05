@@ -43,6 +43,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
 
+@interface NSGraphicsStyle (NSPushButtonTint)
+- (void) drawPushButtonInRect: (NSRect) rect
+                    defaulted: (BOOL) defaulted
+                      pressed: (BOOL) pressed
+                      enabled: (BOOL) enabled
+                       active: (BOOL) active
+                   bezelColor: (NSColor *) bezelColor
+                     accented: (BOOL) accented;
+@end
+
 static BOOL _isDarkDrawingAppearance(void) {
     NSAppearanceName appName = [[NSAppearance currentDrawingAppearance]
         bestMatchFromAppearancesWithNames: [NSArray arrayWithObjects: NSAppearanceNameAqua, NSAppearanceNameDarkAqua, nil]];
@@ -50,6 +60,10 @@ static BOOL _isDarkDrawingAppearance(void) {
 }
 
 @implementation NSButtonCell
+
++ (BOOL) prefersTrackingUntilMouseUp {
+    return YES;
+}
 
 // Margin between an image and the Button interior borders
 static const CGFloat kImageMargin = 2.;
@@ -1042,7 +1056,8 @@ static const CGFloat kImageMargin = 2.;
 
 // A push button of the rounded style that highlights by pushing in, as the buttons of a nib mostly are.
 - (BOOL) _hasStockRoundedPushBezel {
-    return ![self isKindOfClass: [NSPopUpButtonCell class]] &&
+    return [self isBordered] &&
+           ![self isKindOfClass: [NSPopUpButtonCell class]] &&
            NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle &&
            (NS_EXTRA(NSButtonCell, self)->_highlightsBy & NSPushInCellMask) &&
            (NS_EXTRA(NSButtonCell, self)->_highlightsBy & NSChangeGrayCellMask) &&
@@ -1395,7 +1410,8 @@ static const CGFloat kImageMargin = 2.;
         !NS_EXTRA(NSButtonCell, self)->_mouseInside && ![self _bezelStyleKeepsBorderOutsidePointer])
         return;
 
-    BOOL defaulted = ([[controlView window] defaultButtonCell] == self);
+    BOOL hasReturnKey = [[self keyEquivalent] isEqualToString: @"\r"] && [self keyEquivalentModifierMask] == 0;
+    BOOL defaulted = ([[controlView window] defaultButtonCell] == self) || hasReturnKey;
 
     if ([self _hasAquaToolbarBezel]) {
         [self _drawAquaToolbarBezelInFrame: frame inView: controlView];
@@ -1504,15 +1520,20 @@ static const CGFloat kImageMargin = 2.;
                     drawUnborderedButtonInRect: frame
                                      defaulted: defaulted];
         } else {
-            // pressed push-in buttons and default buttons are blue when drawn by the style
+            // pressed push-in buttons, default buttons, and accented/tinted buttons draw with tint/accent when drawn by the style
             BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
+            NSColor *bezelColor = [controlView isKindOfClass: [NSButton class]] ? [(NSButton *) controlView bezelColor] : nil;
+            BOOL accented = [controlView isKindOfClass: [NSButton class]] &&
+                            [(NSButton *) controlView tintProminence] == NSTintProminencePrimary;
 
             if (![self _drawsPopUpBezelInRect: frame])
                 [[_controlView graphicsStyle] drawPushButtonInRect: frame
                                                          defaulted: defaulted
                                                            pressed: pressed || [self isVisuallyHighlighted]
                                                            enabled: [self isEnabled]
-                                                            active: [[controlView window] isKeyWindow]];
+                                                            active: [[controlView window] isKeyWindow]
+                                                        bezelColor: bezelColor
+                                                          accented: accented];
         }
         if (mirror)
             CGContextRestoreGState(context);
@@ -1703,7 +1724,8 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
        borders. There is some duplication of rect calculation which can be split
        out
      */
-    BOOL defaulted = ([[controlView window] defaultButtonCell] == self);
+    BOOL hasReturnKey = [[self keyEquivalent] isEqualToString: @"\r"] && [self keyEquivalentModifierMask] == 0;
+    BOOL defaulted = ([[controlView window] defaultButtonCell] == self) || hasReturnKey;
     // The title area of a pop-up button is measured from the whole frame, not from the bezel's.
     NSRect wholeFrame = frame;
     NSRect adjustment =
@@ -1725,11 +1747,25 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
     // active window or of a pressed button. Evidence: black-box renders on macOS 10.14.4 (tier 2).
     // Test: appkit-button-aqua.m
     if ([self isBordered] && image == nil && [title length] > 0 &&
-        NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle &&
+        (NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle ||
+         NS_EXTRA(NSButtonCell, self)->_bezelStyle == 0) &&
         [NS_EXTRA(NSCell, self)->_titleOrAttributedTitle isKindOfClass: [NSString class]] && [self isEnabled]) {
-        BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
+        BOOL pressed = (([self highlightsBy] & NSPushInCellMask) && [self isHighlighted]) || [self isVisuallyHighlighted];
+        NSColor *bezelColor = [controlView isKindOfClass: [NSButton class]] ? [(NSButton *) controlView bezelColor] : nil;
+        BOOL accented = [controlView isKindOfClass: [NSButton class]] &&
+                        [(NSButton *) controlView tintProminence] == NSTintProminencePrimary;
+        BOOL useWhiteTitle = pressed || (defaulted && [[controlView window] isKeyWindow]) || accented;
 
-        if (pressed || (defaulted && [[controlView window] isKeyWindow])) {
+        if (!useWhiteTitle && bezelColor != nil) {
+            NSColor *rgb = [bezelColor colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+            if (rgb != nil && [rgb alphaComponent] > 0.2) {
+                CGFloat lum = 0.299 * [rgb redComponent] + 0.587 * [rgb greenComponent] + 0.114 * [rgb blueComponent];
+                if (lum < 0.6)
+                    useWhiteTitle = YES;
+            }
+        }
+
+        if (useWhiteTitle) {
             NSMutableAttributedString *white = [[title mutableCopy] autorelease];
 
             [white addAttribute: NSForegroundColorAttributeName
@@ -1923,6 +1959,25 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
     return result;
 }
 
+- (NSSize) cellSizeForBounds: (NSRect) rect {
+    NSSize result = [super cellSizeForBounds: rect];
+
+    if (![self isKindOfClass: [NSPopUpButtonCell class]] &&
+        [self isBordered] &&
+        NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle) {
+        NSControlSize controlSize = NS_EXTRA(NSCell, self)->_controlSize;
+        CGFloat pushH = controlSize == NSSmallControlSize ? 18
+                : (controlSize == NSMiniControlSize ? 15
+                : (controlSize == 3 ? 28
+                : (controlSize == 4 ? 36 : 21)));
+        CGFloat minHeight = pushH + [self getControlSizeAdjustment: NO].size.height;
+
+        result.height = MAX(result.height, minHeight);
+    }
+
+    return result;
+}
+
 // QUIRK: a rounded push button, a checkbox and a radio button have a size of their own derived from the
 // title width: the title width plus a fixed amount per control size, rounded up. A push button also has a
 // fixed height per control size. Not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2)
@@ -1932,9 +1987,17 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
 // radio buttons are described in the QUIRK in the toggle branch below.
 // Test: tests/appkit-button-stock-intrinsic-size.m (test_quirk_stock_button_widths)
 - (void) _applyStockButtonMetricsToSize: (NSSize *) size titleWidth: (CGFloat) titleWidth {
+    static const CGFloat pushPadding[3] = {28, 16, 22};
     NSControlSize controlSize = NS_EXTRA(NSCell, self)->_controlSize;
     int index = controlSize == NSSmallControlSize ? 1 : (controlSize == NSMiniControlSize ? 2 : 0);
+    CGFloat pushH = controlSize == NSSmallControlSize ? 18
+            : (controlSize == NSMiniControlSize ? 15
+            : (controlSize == 3 ? 28
+            : (controlSize == 4 ? 36 : 21)));
     NSImage *image = [self image];
+    BOOL isBorderedRoundedPush = NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle &&
+                                 [self isBordered] &&
+                                 ![self isKindOfClass: [NSPopUpButtonCell class]];
 
     if (image == nil) {
         // QUIRK: a help button without an image is 25 x 25 points regular, 18 x 19 small and 16 x 17 mini.
@@ -1948,14 +2011,16 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
             size->height = helpHeight[index];
             return;
         }
-        static const CGFloat pushPadding[3] = {28, 16, 22};
-        static const CGFloat pushHeight[3] = {21, 18, 15};
 
-        if (NS_EXTRA(NSButtonCell, self)->_bezelStyle != NSRoundedBezelStyle || ![self isBordered] ||
-            [self imagePosition] == NSImageOnly || [self isKindOfClass: [NSPopUpButtonCell class]])
+        if (!isBorderedRoundedPush)
             return;
+        if ([self imagePosition] == NSImageOnly) {
+            size->width = MAX(size->width, pushPadding[index]);
+            size->height = MAX(size->height, pushH);
+            return;
+        }
         size->width = ceil(titleWidth + pushPadding[index]);
-        size->height = pushHeight[index];
+        size->height = pushH;
         return;
     }
 
@@ -1975,6 +2040,12 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
         // differs and is not followed. Test: test_quirk_toggle_metrics in tests/appkit-toggle-metrics.m
         size->width = ceil(titleWidth + (isSwitch ? switchPadding[index] : radioPadding[index])) + insets.left + insets.right;
         size->height = 18;
+    } else if ((isSwitch || isRadio) && [self imagePosition] == NSImageOnly) {
+        static const CGFloat toggleSide[3] = {14, 12, 10};
+        size->width = toggleSide[index];
+        size->height = toggleSide[index];
+    } else if (isBorderedRoundedPush) {
+        size->height = MAX(size->height, pushH);
     }
 }
 
@@ -2056,6 +2127,64 @@ static char toggleFocusRingPathKey;
         return [NSBezierPath bezierPathWithRoundedRect: body xRadius: radius yRadius: radius];
     }
     }
+}
+
+- (BOOL) trackMouse: (NSEvent *) event
+              inRect: (NSRect) frame
+              ofView: (NSView *) view
+        untilMouseUp: (BOOL) untilMouseUp
+{
+    if (!untilMouseUp)
+        return [super trackMouse: event inRect: frame ofView: view untilMouseUp: NO];
+
+    NSPoint lastPoint = [event locationInWindow];
+    if (![self startTrackingAt: lastPoint inView: view])
+        return NO;
+
+    BOOL flipped = [view isFlipped];
+    BOOL result = NO;
+
+    for (;;) {
+        NSPoint currentWindowPoint = [event locationInWindow];
+        NSPoint currentPoint = [view convertPoint: currentWindowPoint fromView: nil];
+        BOOL isWithinCellFrame = NSMouseInRect(currentPoint, frame, flipped);
+
+        if ([self isHighlighted] != isWithinCellFrame) {
+            [self highlight: isWithinCellFrame withFrame: frame inView: view];
+            [view setNeedsDisplay: YES];
+        }
+
+        if ([event type] == NSLeftMouseUp) {
+            [self stopTracking: lastPoint
+                            at: currentWindowPoint
+                        inView: view
+                     mouseIsUp: YES];
+            result = isWithinCellFrame;
+            break;
+        }
+
+        if (![self continueTracking: lastPoint at: currentWindowPoint inView: view]) {
+            [self stopTracking: lastPoint
+                            at: currentWindowPoint
+                        inView: view
+                     mouseIsUp: NO];
+            result = NO;
+            break;
+        }
+
+        if ([self isContinuous] && isWithinCellFrame)
+            [(NSControl *) view sendAction: [(NSControl *) view action]
+                                        to: [(NSControl *) view target]];
+
+        [[view window] flushWindow];
+        lastPoint = currentWindowPoint;
+        event = [[view window] nextEventMatchingMask: NSLeftMouseUpMask |
+                                                      NSLeftMouseDraggedMask];
+        if (event == nil)
+            break;
+    }
+
+    return result;
 }
 
 - (void) performClick: sender {

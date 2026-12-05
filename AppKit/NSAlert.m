@@ -121,6 +121,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                         returnCode: (NSModalResponse) returnCode
 {
     NSButton *result = [[NSButton alloc] init];
+    [result setBezelStyle: NSRoundedBezelStyle];
     [result setTitle: title];
     [result setTarget: self];
     [result setAction: @selector(_alertButton:)];

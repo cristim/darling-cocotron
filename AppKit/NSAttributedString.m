@@ -303,14 +303,78 @@ NSAttributedStringKey NSUsesScreenFontsDocumentAttribute = @"UsesScreenFonts";
     return NO;
 }
 
+static void validateAttributeRange(NSAttributedString *self, SEL selector, NSRange range) {
+    NSUInteger length = [self length];
+    if (range.location >= length || range.length > length - range.location) {
+        [NSException raise: NSRangeException
+                    format: @"-[%@ %@]: range {%lu, %lu} out of bounds; string length %lu",
+                            NSStringFromClass([self class]),
+                            NSStringFromSelector(selector),
+                            (unsigned long) range.location,
+                            (unsigned long) range.length,
+                            (unsigned long) length];
+    }
+}
+
+static NSSet *fontAttributeKeys(void) {
+    static NSSet *keys = nil;
+    if (keys == nil) {
+        NSSet *set = [[NSSet alloc] initWithObjects:
+                NSFontAttributeName,
+                NSForegroundColorAttributeName,
+                NSBackgroundColorAttributeName,
+                NSUnderlineStyleAttributeName,
+                NSUnderlineColorAttributeName,
+                NSAttachmentAttributeName,
+                NSKernAttributeName,
+                NSLigatureAttributeName,
+                NSStrikethroughStyleAttributeName,
+                NSStrikethroughColorAttributeName,
+                NSObliquenessAttributeName,
+                NSStrokeWidthAttributeName,
+                NSStrokeColorAttributeName,
+                NSBaselineOffsetAttributeName,
+                NSSuperscriptAttributeName,
+                NSLinkAttributeName,
+                NSShadowAttributeName,
+                NSExpansionAttributeName,
+                NSCursorAttributeName,
+                NSMarkedClauseSegmentAttributeName,
+                NSToolTipAttributeName,
+                NSGlyphInfoAttributeName,
+                NSVerticalGlyphFormAttributeName,
+                NSTextAlternativesAttributeName,
+                NSSpellingStateAttributeName,
+                NSCharacterShapeAttributeName,
+                NSTextEffectAttributeName,
+                NSWritingDirectionAttributeName,
+                nil];
+        if (!__sync_bool_compare_and_swap(&keys, nil, set))
+            [set release];
+    }
+    return keys;
+}
+
 - (NSDictionary *) fontAttributesInRange: (NSRange) range {
-    NSUnimplementedMethod();
-    return nil;
+    validateAttributeRange(self, _cmd, range);
+    NSDictionary *attributes = [self attributesAtIndex: range.location effectiveRange: NULL];
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    NSSet *allowed = fontAttributeKeys();
+    for (NSString *key in attributes) {
+        if ([allowed containsObject: key])
+            [result setObject: [attributes objectForKey: key] forKey: key];
+    }
+    return result;
 }
 
 - (NSDictionary *) rulerAttributesInRange: (NSRange) range {
-    NSUnimplementedMethod();
-    return nil;
+    validateAttributeRange(self, _cmd, range);
+    NSDictionary *attributes = [self attributesAtIndex: range.location effectiveRange: NULL];
+    id paragraphStyle = [attributes objectForKey: NSParagraphStyleAttributeName];
+    if (paragraphStyle != nil)
+        return [NSDictionary dictionaryWithObject: paragraphStyle
+                                           forKey: NSParagraphStyleAttributeName];
+    return [NSDictionary dictionary];
 }
 
 #pragma mark -

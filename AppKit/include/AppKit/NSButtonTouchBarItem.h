@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -52,7 +52,7 @@
 @property(copy) NSString *title;
 @property(retain) NSImage *image;
 @property(copy) NSColor *bezelColor;
-@property(assign) id target;  // not retained, like the weak property of the public interface
+@property(weak) id target;
 @property SEL action;
 @property(getter = isEnabled) BOOL enabled;
 // Setting nil resets it to the default, the item's title

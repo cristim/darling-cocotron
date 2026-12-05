@@ -849,6 +849,14 @@ static void addAttributeWhereMissing(NSMutableAttributedString *text, NSString *
     [self setStringValue: value];
 }
 
+- (BOOL) allowsDefaultTighteningForTruncation {
+    return NS_EXTRA(NSTextField, self)->_allowsDefaultTighteningForTruncation;
+}
+
+- (void) setAllowsDefaultTighteningForTruncation: (BOOL) flag {
+    NS_EXTRA(NSTextField, self)->_allowsDefaultTighteningForTruncation = flag;
+}
+
 @end
 
 @implementation NSTextField (Bindings)

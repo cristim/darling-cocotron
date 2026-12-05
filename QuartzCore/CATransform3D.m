@@ -206,6 +206,36 @@ CATransform3D CATransform3DMakeAffineTransform(CGAffineTransform m) {
 
 @end
 
+typedef struct CAColorMatrix {
+    float m11, m12, m13, m14, m15;
+    float m21, m22, m23, m24, m25;
+    float m31, m32, m33, m34, m35;
+    float m41, m42, m43, m44, m45;
+} CAColorMatrix;
+
+static const CAColorMatrix kCAColorMatrixIdentity = {
+    1, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,
+    0, 0, 1, 0, 0,
+    0, 0, 0, 1, 0,
+};
+
+@implementation NSValue (CAColorMatrixAdditions)
+
++ (NSValue *) valueWithCAColorMatrix: (CAColorMatrix) m {
+    return [self valueWithBytes: &m objCType: @encode(CAColorMatrix)];
+}
+
+- (CAColorMatrix) CAColorMatrixValue {
+    if (strcmp([self objCType], @encode(CAColorMatrix)) != 0)
+        return kCAColorMatrixIdentity;
+    CAColorMatrix m;
+    [self getValue: &m];
+    return m;
+}
+
+@end
+
 // The 2D part of the matrix: m11, m12, m21, m22, m41, m42. The other elements
 // are ignored. Observed on macOS 26.7.3 for a matrix with non-zero m13 and m33
 // and for one with m14 set.

@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -27,11 +27,14 @@ enum {
     TintKindFixedColor = 3,
 };
 
-// Public API (macOS 11). The documentation does not say what the equivalent content tint color of the default and
-// monochrome configurations is, nor how the objects encode; QUIRK, inference tier: both have no single color (nil)
-// and the preferred and fixed configurations answer their base color; the archive holds the kind and the color
-// under the keys "NSKind" and "NSBaseColor". Instances are immutable, so -copy answers the receiver.
-// Test: tests/appkit-tint-configuration.m
+// Public API (macOS 11). What the documentation gives: the default configuration has no base color and follows the
+// accent color, the monochrome one has no base color and is not tinted by the accent color, the preferred and fixed ones
+// carry the color they were made with; the preferred and the default one depend on the accent color, the fixed and the
+// monochrome one do not. QUIRK, inference tier, where it is silent: the equivalent content tint color is the accent color
+// for the default configuration, the base color for the preferred and fixed ones and nil for the monochrome one (no single
+// color); the archive holds the kind and the color under the keys "NSKind" and "NSBaseColor", a format of this
+// implementation only (it is not read from or compatible with archives of macOS). Instances are immutable, so -copy
+// answers the receiver. Test: tests/appkit-tint-configuration.m
 @implementation NSTintConfiguration
 
 @synthesize baseTintColor = _baseColor;
@@ -82,7 +85,7 @@ enum {
 }
 
 - (NSColor *) equivalentContentTintColor {
-    return _baseColor;
+    return _kind == TintKindDefault ? [NSColor controlAccentColor] : _baseColor;
 }
 
 - (BOOL) adaptsToUserAccentColor {

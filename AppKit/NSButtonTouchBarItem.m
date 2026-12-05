@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,16 +18,17 @@
 */
 
 #import <AppKit/NSButtonTouchBarItem.h>
+#import <objc/objc.h>
+#import <objc/runtime.h>
 
-// Public API of macOS 10.15. The header leaves a few defaults open; these are inference-tier choices, pinned by
-// tests/appkit-button-touchbar-item.m: a new item is enabled, has no image, bezel color or target, and its
+// Public API of macOS 10.15. The header leaves a few defaults open (QUIRK, inference tier, pinned by
+// tests/appkit-button-touchbar-item.m): a new item is enabled, has no image, bezel color or target, and its
 // customization label is its title until one is set.
 @implementation NSButtonTouchBarItem
 
 @synthesize title = _title;
 @synthesize image = _image;
 @synthesize bezelColor = _bezelColor;
-@synthesize target = _target;
 @synthesize action = _action;
 @synthesize enabled = _enabled;
 
@@ -70,7 +71,17 @@
     return self;
 }
 
+// The target is not retained and reads nil once it is gone, like the weak property of the public interface.
+- (id) target {
+    return objc_loadWeak(&_target);
+}
+
+- (void) setTarget: (id) target {
+    objc_storeWeak(&_target, target);
+}
+
 - (void) dealloc {
+    objc_storeWeak(&_target, nil);
     [_title release];
     [_image release];
     [_bezelColor release];

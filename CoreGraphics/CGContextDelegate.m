@@ -148,6 +148,10 @@ static CGContextDelegateCallback callbackFor(CGContextDelegateRef delegate,
     return _type;
 }
 
+- (CGContextDelegateRef) contextDelegate {
+    return _delegate;
+}
+
 - (BOOL) isBitmapContext {
     return NO;
 }
@@ -401,4 +405,379 @@ CGColorRef CGGStateGetFillColor(CGGStateRef gstate) {
 
 CGColorRef CGGStateGetStrokeColor(CGGStateRef gstate) {
     return gstate != NULL ? (CGColorRef) O2GStateStrokeColor((O2GState *) gstate) : NULL;
+}
+
+CGContextDelegateRef CGContextGetDelegate(CGContextRef context) {
+    id object = (id) context;
+    if (object != nil && [object isKindOfClass: [CGContextDelegateContext class]])
+        return [(CGContextDelegateContext *) object contextDelegate];
+    return NULL;
+}
+
+void *CGContextGetDelegateInfo(CGContextRef context) {
+    return CGContextDelegateGetInfo(CGContextGetDelegate(context));
+}
+
+CGGStateRef CGContextGetGState(CGContextRef context) {
+    if (context == NULL)
+        return NULL;
+    return (CGGStateRef) O2ContextCurrentGState((O2ContextRef) context);
+}
+
+CGGStateRef CGContextCopyTopGState(CGContextRef context) {
+    O2GState *gs = context != NULL ? O2ContextCurrentGState((O2ContextRef) context) : nil;
+    return gs != nil ? (CGGStateRef) O2GStateCopyWithZone(gs, NULL) : NULL;
+}
+
+CGRenderingStateRef CGContextGetRenderingState(CGContextRef context) {
+    (void) context;
+    return NULL;
+}
+
+CGGStateRef CGGStateRetain(CGGStateRef gstate) {
+    return gstate != NULL ? (CGGStateRef) [(id) gstate retain] : NULL;
+}
+
+void CGGStateRelease(CGGStateRef gstate) {
+    if (gstate != NULL)
+        [(id) gstate release];
+}
+
+CGGStateRef CGGStateCreate(void) {
+    return (CGGStateRef) [[O2GState alloc] init];
+}
+
+CGGStateRef CGGStateCreateCopy(CGGStateRef gstate) {
+    return gstate != NULL ? (CGGStateRef) O2GStateCopyWithZone((O2GState *) gstate, NULL) : NULL;
+}
+
+CGBlendMode CGGStateGetCompositeOperation(CGGStateRef gstate) {
+    return gstate != NULL ? (CGBlendMode) O2GStateBlendMode((O2GState *) gstate) : kCGBlendModeNormal;
+}
+
+CGTextDrawingMode CGGStateGetTextDrawingMode(CGGStateRef gstate) {
+    return gstate != NULL ? (CGTextDrawingMode) ((O2GState *) gstate)->_textDrawingMode : kCGTextFill;
+}
+
+bool CGGStateGetShouldAntialias(CGGStateRef gstate) {
+    return gstate != NULL ? (((O2GState *) gstate)->_shouldAntialias ? true : false) : true;
+}
+
+bool CGGStateGetShouldAntialiasFonts(CGGStateRef gstate) {
+    return gstate != NULL ? (((O2GState *) gstate)->_shouldAntialiasFonts ? true : false) : true;
+}
+
+bool CGGStateGetShouldSmoothFonts(CGGStateRef gstate) {
+    return gstate != NULL ? (((O2GState *) gstate)->_shouldSmoothFonts ? true : false) : true;
+}
+
+bool CGGStateGetShouldSubpixelPositionFonts(CGGStateRef gstate) {
+    (void) gstate;
+    return true;
+}
+
+bool CGGStateGetShouldSubpixelQuantizeFonts(CGGStateRef gstate) {
+    (void) gstate;
+    return true;
+}
+
+bool CGGStateGetShouldDrawBitmapRuns(CGGStateRef gstate) {
+    (void) gstate;
+    return true;
+}
+
+uint32_t CGGStateGetFontRenderingStyle(CGGStateRef gstate) {
+    return gstate != NULL ? ((O2GState *) gstate)->_fontRenderingStyle : 0;
+}
+
+uint32_t CGGStateGetFontSmoothingStyle(CGGStateRef gstate) {
+    return gstate != NULL ? ((O2GState *) gstate)->_fontSmoothingStyle : 0;
+}
+
+uint32_t CGGStateGetFontAntialiasingStyle(CGGStateRef gstate) {
+    return gstate != NULL ? (uint32_t) ((O2GState *) gstate)->_antialiasingQuality : 0;
+}
+
+CGColorRef CGGStateGetFontSmoothingBackgroundColor(CGGStateRef gstate) {
+    return gstate != NULL ? (CGColorRef) ((O2GState *) gstate)->_fontSmoothingBackgroundColor : NULL;
+}
+
+CGFloat CGGStateGetFontSmoothingContrast(CGGStateRef gstate) {
+    (void) gstate;
+    return 0.0;
+}
+
+CGSize CGGStateGetFontDilation(CGGStateRef gstate) {
+    (void) gstate;
+    return CGSizeZero;
+}
+
+uint32_t CGGStateGetFontSubpixelQuantizationLevel(CGGStateRef gstate) {
+    (void) gstate;
+    return 0;
+}
+
+uint32_t CGGStateGetFontSubpixelQuantizationStyle(CGGStateRef gstate) {
+    (void) gstate;
+    return 0;
+}
+
+CGFloat CGGStateGetLineWidth(CGGStateRef gstate) {
+    return gstate != NULL ? ((O2GState *) gstate)->_lineWidth : 1.0;
+}
+
+CGFloat CGGStateGetAdjustedLineWidth(CGGStateRef gstate) {
+    return CGGStateGetLineWidth(gstate);
+}
+
+CGLineCap CGGStateGetLineCap(CGGStateRef gstate) {
+    return gstate != NULL ? (CGLineCap) ((O2GState *) gstate)->_lineCap : kCGLineCapButt;
+}
+
+CGLineJoin CGGStateGetLineJoin(CGGStateRef gstate) {
+    return gstate != NULL ? (CGLineJoin) ((O2GState *) gstate)->_lineJoin : kCGLineJoinMiter;
+}
+
+CGFloat CGGStateGetMiterLimit(CGGStateRef gstate) {
+    return gstate != NULL ? ((O2GState *) gstate)->_miterLimit : 10.0;
+}
+
+CGFloat CGGStateGetFlatness(CGGStateRef gstate) {
+    return gstate != NULL ? ((O2GState *) gstate)->_flatness : 0.0;
+}
+
+CGInterpolationQuality CGGStateGetInterpolationQuality(CGGStateRef gstate) {
+    return gstate != NULL ? (CGInterpolationQuality) ((O2GState *) gstate)->_interpolationQuality : kCGInterpolationDefault;
+}
+
+CGColorRenderingIntent CGGStateGetRenderingIntent(CGGStateRef gstate) {
+    return gstate != NULL ? (CGColorRenderingIntent) ((O2GState *) gstate)->_renderingIntent : kCGRenderingIntentDefault;
+}
+
+CGColorRenderingIntent CGGStateGetImageRenderingIntent(CGGStateRef gstate) {
+    return CGGStateGetRenderingIntent(gstate);
+}
+
+CGFloat CGGStateGetCharacterSpacing(CGGStateRef gstate) {
+    return gstate != NULL ? ((O2GState *) gstate)->_characterSpacing : 0.0;
+}
+
+CGSize CGGStateGetPatternPhase(CGGStateRef gstate) {
+    if (gstate == NULL)
+        return CGSizeZero;
+    O2Size p = ((O2GState *) gstate)->_patternPhase;
+    return CGSizeMake(p.width, p.height);
+}
+
+bool CGGStateGetAlphaIsShape(CGGStateRef gstate) {
+    (void) gstate;
+    return false;
+}
+
+void *CGGStateGetSoftMask(CGGStateRef gstate) {
+    (void) gstate;
+    return NULL;
+}
+
+void *CGGStateGetClipStack(CGGStateRef gstate) {
+    (void) gstate;
+    return NULL;
+}
+
+CGRect CGGStateGetClipBoundingBox(CGGStateRef gstate) {
+    (void) gstate;
+    return CGRectInfinite;
+}
+
+bool CGGStateGetStrokeAdjust(CGGStateRef gstate) {
+    (void) gstate;
+    return false;
+}
+
+float CGGStateGetEDRTargetHeadroom(CGGStateRef gstate) {
+    (void) gstate;
+    return 1.0f;
+}
+
+void *CGGStateGetContentToneMappingInfo(CGGStateRef gstate) {
+    (void) gstate;
+    return NULL;
+}
+
+void *CGGStateCopyContentToneMappingInfo(CGGStateRef gstate) {
+    (void) gstate;
+    return NULL;
+}
+
+bool CGGStateGetTextKnockout(CGGStateRef gstate) {
+    (void) gstate;
+    return false;
+}
+
+CGFloat CGGStateGetTextGreekingThreshold(CGGStateRef gstate) {
+    (void) gstate;
+    return 0.0;
+}
+
+void *CGGStateGetLineDash(CGGStateRef gstate, CGFloat *phase, const CGFloat **lengths, size_t *count) {
+    if (gstate == NULL) {
+        if (phase) *phase = 0;
+        if (lengths) *lengths = NULL;
+        if (count) *count = 0;
+        return NULL;
+    }
+    O2GState *gs = (O2GState *) gstate;
+    if (phase) *phase = gs->_dashPhase;
+    if (lengths) *lengths = (const CGFloat *) gs->_dashLengths;
+    if (count) *count = gs->_dashLengthsCount;
+    return gs->_dashLengthsCount > 0 ? gs->_dashLengths : NULL;
+}
+
+CGAffineTransform CGRenderingStateGetBaseCTM(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return CGAffineTransformIdentity;
+}
+
+bool CGRenderingStateGetAllowsAntialiasing(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return true;
+}
+
+bool CGRenderingStateGetAllowsFontAntialiasing(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return true;
+}
+
+bool CGRenderingStateGetAllowsFontSmoothing(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return true;
+}
+
+bool CGRenderingStateGetAllowsFontSubpixelPositioning(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return true;
+}
+
+bool CGRenderingStateGetAllowsFontSubpixelQuantization(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return true;
+}
+
+uint32_t CGRenderingStateGetFontRenderingStyle(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return 0;
+}
+
+uint32_t CGRenderingStateGetAllowedFontRenderingStyle(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return 0;
+}
+
+CGInterpolationQuality CGRenderingStateGetMaxInterpolationQuality(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return kCGInterpolationHigh;
+}
+
+CGInterpolationQuality CGRenderingStateGetMinInterpolationQuality(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return kCGInterpolationNone;
+}
+
+CGSize CGRenderingStateGetRenderingResolution(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return CGSizeMake(72.0, 72.0);
+}
+
+bool CGRenderingStateGetAllowsDithering(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return true;
+}
+
+bool CGRenderingStateGetAllowsAcceleration(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return false;
+}
+
+uint32_t CGRenderingStateGetVectorCapabilities(CGRenderingStateRef rstate) {
+    (void) rstate;
+    return 0;
+}
+
+CGBlendMode CGContextGetBlendMode(CGContextRef context) {
+    return CGGStateGetCompositeOperation(CGContextGetGState(context));
+}
+
+CGTextDrawingMode CGContextGetTextDrawingMode(CGContextRef context) {
+    return CGGStateGetTextDrawingMode(CGContextGetGState(context));
+}
+
+CGFloat CGContextGetLineWidth(CGContextRef context) {
+    return CGGStateGetLineWidth(CGContextGetGState(context));
+}
+
+CGLineCap CGContextGetLineCap(CGContextRef context) {
+    return CGGStateGetLineCap(CGContextGetGState(context));
+}
+
+CGLineJoin CGContextGetLineJoin(CGContextRef context) {
+    return CGGStateGetLineJoin(CGContextGetGState(context));
+}
+
+CGFloat CGContextGetMiterLimit(CGContextRef context) {
+    return CGGStateGetMiterLimit(CGContextGetGState(context));
+}
+
+CGFloat CGContextGetFlatness(CGContextRef context) {
+    return CGGStateGetFlatness(CGContextGetGState(context));
+}
+
+CGFloat CGContextGetFontSize(CGContextRef context) {
+    return CGGStateGetFontSize(CGContextGetGState(context));
+}
+
+CGStyleRef CGContextGetStyle(CGContextRef context) {
+    return CGGStateGetStyle(CGContextGetGState(context));
+}
+
+CGColorRenderingIntent CGContextGetRenderingIntent(CGContextRef context) {
+    return CGGStateGetRenderingIntent(CGContextGetGState(context));
+}
+
+CGFloat CGContextGetCharacterSpacing(CGContextRef context) {
+    return CGGStateGetCharacterSpacing(CGContextGetGState(context));
+}
+
+CGSize CGContextGetPatternPhase(CGContextRef context) {
+    return CGGStateGetPatternPhase(CGContextGetGState(context));
+}
+
+bool CGContextGetAlphaIsShape(CGContextRef context) {
+    return CGGStateGetAlphaIsShape(CGContextGetGState(context));
+}
+
+void *CGContextGetSoftMask(CGContextRef context) {
+    return CGGStateGetSoftMask(CGContextGetGState(context));
+}
+
+COREGRAPHICS_EXPORT void CGContextSetSoftMask(CGContextRef context, void *softMask) {
+    (void)context;
+    (void)softMask;
+}
+
+float CGContextGetEDRTargetHeadroom(CGContextRef context) {
+    return CGGStateGetEDRTargetHeadroom(CGContextGetGState(context));
+}
+
+void *CGContextGetContentToneMappingInfo(CGContextRef context) {
+    return CGGStateGetContentToneMappingInfo(CGContextGetGState(context));
+}
+
+CGColorSpaceRef CGContextGetFillColorSpace(CGContextRef context) {
+    CGColorRef c = CGGStateGetFillColor(CGContextGetGState(context));
+    return c != NULL ? CGColorGetColorSpace(c) : NULL;
+}
+
+CGColorSpaceRef CGContextGetStrokeColorSpace(CGContextRef context) {
+    CGColorRef c = CGGStateGetStrokeColor(CGContextGetGState(context));
+    return c != NULL ? CGColorGetColorSpace(c) : NULL;
 }

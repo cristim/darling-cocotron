@@ -46,6 +46,30 @@ int main(void) {
         CHECK([searcher rotor:labeled resultForSearchParameters:parameters] == result);
         CHECK(parameters.searchDirection == NSAccessibilityCustomRotorSearchDirectionNext && [parameters.filterString isEqualToString:@"x"]);
     }
+    // the delegate and the target element are weak
+    NSAccessibilityCustomRotor *rotor;
+    NSAccessibilityCustomRotorItemResult *item;
+    @autoreleasepool {
+        Searcher *temporary = [Searcher new];
+        NSAccessibilityElement *element = [NSAccessibilityElement new];
+        rotor = [[NSAccessibilityCustomRotor alloc] initWithLabel:@"w" itemSearchDelegate:temporary];
+        item = [[NSAccessibilityCustomRotorItemResult alloc] initWithTargetElement:element];
+        CHECK(rotor.itemSearchDelegate == temporary && item.targetElement == element);
+        [temporary release]; [element release];
+    }
+    CHECK(rotor.itemSearchDelegate == nil && item.targetElement == nil);
+    [rotor release]; [item release];
+    // a delegate given to either initializer is weak as well
+    NSAccessibilityCustomRotor *labeledRotor, *typedRotor;
+    @autoreleasepool {
+        Searcher *first = [Searcher new], *second = [Searcher new];
+        labeledRotor = [[NSAccessibilityCustomRotor alloc] initWithLabel:@"a" itemSearchDelegate:first];
+        typedRotor = [[NSAccessibilityCustomRotor alloc] initWithRotorType:NSAccessibilityCustomRotorTypeLink itemSearchDelegate:second];
+        CHECK(labeledRotor.itemSearchDelegate == first && typedRotor.itemSearchDelegate == second);
+        [first release]; [second release];
+    }
+    CHECK(labeledRotor.itemSearchDelegate == nil && typedRotor.itemSearchDelegate == nil);
+    [labeledRotor release]; [typedRotor release];
     if (failures == 0) printf("PASS: NSAccessibilityCustomRotor\n");
     return failures ? 1 : 0;
 }

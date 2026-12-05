@@ -18,6 +18,46 @@
 */
 
 #import <AppKit/NSKeyBindingManager.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSArray.h>
+#import <objc/runtime.h>
+
+static char keyBindingDictionaryKey;
 
 @implementation NSKeyBindingManager
+
++ (NSKeyBindingManager *) sharedKeyBindingManager {
+    static NSKeyBindingManager *shared = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [[self alloc] init];
+    });
+    return shared;
+}
+
++ (void) interpretKeyEvents: (NSArray *) eventArray sender: (id) sender {
+    [[self sharedKeyBindingManager] interpretKeyEvents: eventArray forClient: sender];
+}
+
+- (NSDictionary *) dictionary {
+    NSDictionary *dict = objc_getAssociatedObject(self, &keyBindingDictionaryKey);
+    return dict ?: [NSDictionary dictionary];
+}
+
+- (void) setDictionary: (NSDictionary *) dictionary {
+    objc_setAssociatedObject(self, &keyBindingDictionaryKey,
+                             dictionary != nil ? [[dictionary copy] autorelease] : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void) interpretKeyEvents: (NSArray *) eventArray forClient: (id) client {
+}
+
+- (BOOL) interpretEventAsCommand: (id) event forClient: (id) client {
+    return NO;
+}
+
+- (void) flushQuote {
+}
+
 @end

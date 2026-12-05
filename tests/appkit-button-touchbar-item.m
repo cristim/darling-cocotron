@@ -2,8 +2,8 @@
 #include <stdio.h>
 
 // NSButtonTouchBarItem (macOS 10.15): the three constructors fill title, image, target and action; every property
-// reads back what was set. QUIRK (inference): defaults the header leaves open (enabled, empty title, the
-// customization label falling back to the title).
+// reads back what was set; the target is weak (nil once it is released). QUIRK (inference): defaults the header leaves
+// open (enabled, empty title, the customization label falling back to the title).
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 @interface Target : NSObject
@@ -43,6 +43,15 @@ int main(void) {
         item.customizationLabel = nil;
         CHECK([item.customizationLabel isEqualToString:@"Stop"]);
     }
+    // the target is not retained and reads nil once released
+    NSButtonTouchBarItem *weakItem = [NSButtonTouchBarItem buttonTouchBarItemWithIdentifier:@"w" title:@"W" target:nil action:NULL];
+    @autoreleasepool {
+        Target *temporary = [Target new];
+        weakItem.target = temporary;
+        CHECK(weakItem.target == temporary);
+        [temporary release];
+    }
+    CHECK(weakItem.target == nil);
     if (failures == 0) printf("PASS: NSButtonTouchBarItem\n");
     return failures ? 1 : 0;
 }

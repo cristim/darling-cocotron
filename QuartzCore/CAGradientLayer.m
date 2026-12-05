@@ -18,6 +18,10 @@
 */
 
 #import <QuartzCore/CAGradientLayer.h>
+#import <objc/runtime.h>
+
+static char gradientColorSpaceKey;
+static char gradientInterpolationsKey;
 
 NSString *const kCAGradientLayerAxial = @"axial";
 NSString *const kCAGradientLayerRadial = @"radial";
@@ -157,6 +161,24 @@ NSString *const kCAGradientLayerConic = @"conic";
                                 kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
     CGContextRestoreGState(context);
     CGGradientRelease(gradient);
+}
+
+- (CGColorSpaceRef) colorSpace {
+    return (CGColorSpaceRef) objc_getAssociatedObject(self, &gradientColorSpaceKey);
+}
+
+- (void) setColorSpace: (CGColorSpaceRef) space {
+    objc_setAssociatedObject(self, &gradientColorSpaceKey, (id) space, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self setNeedsDisplay];
+}
+
+- (NSArray *) interpolations {
+    return objc_getAssociatedObject(self, &gradientInterpolationsKey);
+}
+
+- (void) setInterpolations: (NSArray *) interpolations {
+    objc_setAssociatedObject(self, &gradientInterpolationsKey, interpolations, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    [self setNeedsDisplay];
 }
 
 @end

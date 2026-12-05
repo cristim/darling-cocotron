@@ -41,6 +41,14 @@ NSString *const NSTextInsertionUndoableAttributeName = @"NSTextInsertionUndoable
     return nil;
 }
 
++ (uint32_t) _currentKeyboardType {
+    return 40; // ANSI keyboard type (matching macOS LMGetKbdType default)
+}
+
++ (NSString *) _currentKeyboardLayoutName {
+    return @"U.S.";
+}
+
 // The client is not retained: it owns its context.
 - (instancetype) initWithClient: (id<NSTextInputClient>) client {
     if ((self = [super init]) != nil)
