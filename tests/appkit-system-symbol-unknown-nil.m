@@ -25,6 +25,8 @@ int main(void) {
 
     NSImage *globe = [NSImage imageWithSystemSymbolName: @"globe" accessibilityDescription: @"globe"];
     CHECK(globe != nil);
+    // Xcode's fallback for a symbol that is missing (DVTNSImageAdditions) must itself exist, or it asserts
+    CHECK([NSImage imageWithSystemSymbolName: @"questionmark.diamond" accessibilityDescription: nil] != nil);
     if (globe != nil) {
         NSImage *large = [globe imageWithSymbolConfiguration:
                 [NSImageSymbolConfiguration configurationWithScale: NSImageSymbolScaleLarge]];
