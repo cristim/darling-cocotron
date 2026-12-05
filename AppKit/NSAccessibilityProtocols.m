@@ -496,6 +496,68 @@ ACCESSIBILITY_COMMON_METHODS
 
 @end
 
+@implementation NSMenu (NSAccessibility)
+
+ACCESSIBILITY_COMMON_METHODS
+
+// The documentation gives no accessibility defaults for NSMenu, and none were observed. The defaults are the
+// conservative ones: an element with the menu role whose children are its items; everything else is what was set
+// (nil, a zero frame, no parent, window or top level element; enabled). Values are kept per object, so a copy of a
+// menu starts without them.
+- (BOOL) isAccessibilityElement {
+    return _NSAccessibilityStoredBool(self, _NSAccessibilityElementKey, YES);
+}
+
+- (void) setAccessibilityElement: (BOOL) value {
+    _NSAccessibilitySetStoredValue(self, _NSAccessibilityElementKey, [NSNumber numberWithBool: value]);
+}
+
+- (void) setAccessibilityFrame: (NSRect) value {
+    _NSAccessibilitySetStoredValue(self, _NSAccessibilityFrameKey, [NSValue valueWithRect: value]);
+}
+
+- (NSAccessibilityRole) accessibilityRole {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityRoleAttribute, NSAccessibilityMenuRole);
+}
+
+- (NSArray *) accessibilityChildren {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityChildrenAttribute, [self itemArray]);
+}
+
+- (id) accessibilityParent {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityParentAttribute, nil);
+}
+
+- (id) accessibilityWindow {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityWindowAttribute, nil);
+}
+
+- (id) accessibilityTopLevelUIElement {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityTopLevelUIElementAttribute, nil);
+}
+
+- (NSRect) accessibilityFrame {
+    return _NSAccessibilityStoredRect(self, _NSAccessibilityFrameKey, NSZeroRect);
+}
+
+- (NSString *) accessibilityLabel {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityDescriptionAttribute, nil);
+}
+
+- (NSString *) accessibilityTitle {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityTitleAttribute, nil);
+}
+
+- (id) accessibilityValue {
+    return _NSAccessibilityStoredObject(self, NSAccessibilityValueAttribute, nil);
+}
+
+- (BOOL) isAccessibilityEnabled {
+    return _NSAccessibilityStoredBool(self, NSAccessibilityEnabledAttribute, YES);
+}
+
+@end
+
 @implementation NSWindow (NSAccessibility)
 
 ACCESSIBILITY_COMMON_METHODS
