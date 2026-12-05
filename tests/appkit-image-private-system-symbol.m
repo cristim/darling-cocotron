@@ -2,7 +2,7 @@
 #include <stdio.h>
 
 // QUIRK test (inference tier): +imageWithPrivateSystemSymbolName:accessibilityDescription: answers like the public
-// +imageWithSystemSymbolName:accessibilityDescription: (an image keeping the description; nil for nil or empty names).
+// +imageWithSystemSymbolName:accessibilityDescription: (an image keeping the description; nil for nil, empty and unknown names).
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 @interface NSImage (PrivateProbe)
@@ -21,7 +21,7 @@ int main(void) {
         CHECK([NSImage imageWithPrivateSystemSymbolName:nil accessibilityDescription:nil] == nil);
         CHECK([[image _defaultAccessibilityDescription] isEqualToString:@"gearshape"]);
         CHECK([[[[NSImage alloc] initWithSize:NSMakeSize(1, 1)] autorelease] _defaultAccessibilityDescription] == nil);
-        CHECK([NSImage imageWithPrivateSystemSymbolName:@"no.such.symbol" accessibilityDescription:nil] != nil);
+        CHECK([NSImage imageWithPrivateSystemSymbolName:@"no.such.symbol" accessibilityDescription:nil] == nil);
     }
     if (failures == 0) printf("PASS: private system symbol images\n");
     return failures ? 1 : 0;
