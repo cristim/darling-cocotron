@@ -442,21 +442,66 @@ private:
     // A variable no constraint mentions is never solved, so its view landed at the root's origin on that axis
     // (0 in the root's coordinates). That axis keeps the view's
     // position in its superview, which is what macOS 26.7.3 and 10.14.4 give (black-box observation with the test
-    // below, tier 2). Scope: only an axis no constraint
-    // mentions; one that is mentioned but undetermined (a container pinned only to its own subviews) is not kept.
+    // below, tier 2). A group of views whose positions the constraints only tie to each other, such as a container
+    // pinned to its own subviews and sized by them, has the same freedom: moving the whole group on an axis keeps
+    // every constraint true, so nothing places it and it was solved at the root's origin, outside a superview that is
+    // not at that origin. By inference from the observation above (not run on macOS) that group keeps its place too:
+    // the first view of it in the pass's depth-first order keeps its origin and the others follow through their
+    // constraints. A group is on the same footing as an unmentioned variable exactly when it can be moved freely, that
+    // is when every constraint's position terms of the axis add up to zero (a position tied to a constant, or scaled,
+    // does not). Sizes do not move with a group, so they are left out of the grouping.
     // Test: tests/appkit-layout-underconstrained-origin.m
     void keepUndeterminedOrigins() {
-        std::vector<kiwi::Variable> mentioned;
+        std::set<kiwi::Variable> xs, ys;
+        for (const auto &entry : geometry) {
+            xs.insert(entry.second.x);
+            ys.insert(entry.second.y);
+        }
+        std::map<kiwi::Variable, size_t> index;
+        std::vector<size_t> up;
+        auto find = [&](size_t i) {
+            while (up[i] != i) { up[i] = up[up[i]]; i = up[i]; }
+            return i;
+        };
+        auto node = [&](const kiwi::Variable &v) {
+            auto entry = index.emplace(v, up.size());
+            if (entry.second) up.push_back(entry.first->second);
+            return entry.first->second;
+        };
+        // The positions of each axis that a constraint names are one group; a constraint that does not add up to zero over
+        // them fixes the group.
+        std::vector<kiwi::Variable> fixing;
         for (const std::vector<Item> *items : {&required, &soft})
             for (const Item &item : *items)
-                for (const kiwi::Term &term : item.constraint.expression().terms())
-                    if (term.coefficient() != 0) mentioned.push_back(term.variable());
-        std::sort(mentioned.begin(), mentioned.end());
-        auto isMentioned = [&](const kiwi::Variable &v) { return std::binary_search(mentioned.begin(), mentioned.end(), v); };
+                for (const std::set<kiwi::Variable> *axis : {&xs, &ys}) {
+                    std::vector<kiwi::Variable> named;
+                    double sum = 0;
+                    for (const kiwi::Term &term : item.constraint.expression().terms())
+                        if (term.coefficient() != 0 && axis->count(term.variable())) {
+                            named.push_back(term.variable());
+                            sum += term.coefficient();
+                        }
+                    if (named.empty()) continue;
+                    size_t first = find(node(named[0]));
+                    for (const kiwi::Variable &v : named) {
+                        size_t other = find(node(v));
+                        up[other] = first;
+                    }
+                    if (std::fabs(sum) > 1e-9) fixing.push_back(named[0]);
+                }
+        std::set<size_t> fixedX, fixedY, chosenX, chosenY;
+        for (const kiwi::Variable &v : fixing)
+            (xs.count(v) ? fixedX : fixedY).insert(find(index.at(v)));
+        auto keeps = [&](const kiwi::Variable &v, const std::set<size_t> &determined, std::set<size_t> &chosen) {
+            auto entry = index.find(v);
+            if (entry == index.end()) return true;
+            size_t group = find(entry->second);
+            return !determined.count(group) && chosen.insert(group).second;
+        };
         for (NSView *view : traversal) {
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
-            bool keepX = !isMentioned(g.x), keepY = !isMentioned(g.y);
+            bool keepX = keeps(g.x, fixedX, chosenX), keepY = keeps(g.y, fixedY, chosenY);
             if (!keepX && !keepY) continue;
             NSView *parent = [view superview];
             Geometry &p = geometry.at(parent);
