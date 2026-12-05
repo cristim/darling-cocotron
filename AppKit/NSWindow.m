@@ -3445,8 +3445,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 // The exit of the area that raised a tool tip ends it (platformWindowSetCursorEvent:), but an area that a view
-// replaced or removed, or whose view was hidden, is never exited: the pointer left an area the window does not
-// have any more, and the tool tip would stay on screen. This is checked when the areas are rebuilt and when a
+// replaced or removed is never exited: the pointer left an area the window does not have any more, and the tool
+// tip would stay on screen. This is checked when the areas are rebuilt and when a
 // delayed tool tip is about to show.
 - (void) _dismissLostToolTip {
     NSToolTipWindow *toolTipWindow = [NSToolTipWindow _existingSharedToolTipWindow];
@@ -5354,11 +5354,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 
             if (mouseWasInside && !mouseIsInside &&
                 [toolTipWindow _trackingArea] == area) {
-                [NSObject cancelPreviousPerformRequestsWithTarget: toolTipWindow
-                                                         selector: @selector
-                                                         (orderFront:)
-                                                           object: nil];
-                [toolTipWindow orderOut: nil];
+                [toolTipWindow _dismiss];
             }
             if (!mouseWasInside && mouseIsInside) {
                 // AllowsToolTipsWhenApplicationIsInactive

@@ -38,6 +38,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // not sure where to put this
 NSString *const NSToolTipHelpKey = @"NSToolTipHelp";
 
+@interface NSWindow (NSToolTipWindowCursorEvent)
+- (BOOL) platformWindowSetCursorEvent: (id) window;
+@end
+
 @implementation NSToolTipWindow
 
 static NSToolTipWindow *singleton = nil;
@@ -134,8 +138,11 @@ static NSToolTipWindow *singleton = nil;
             return;
         }
         [owner _dismissLostToolTip];
-        if (_trackingArea == nil)
+        if (_trackingArea == nil) {
+            // a replacement area under the pointer starts its own delay
+            [owner platformWindowSetCursorEvent: nil];
             return;
+        }
     }
 
     if (!_sizeAdjusted) {
