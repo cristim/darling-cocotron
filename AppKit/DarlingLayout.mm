@@ -877,9 +877,19 @@ NSSize DarlingLayoutFittingSize(NSView *root) {
 void DarlingLayoutSubtree(NSView *root) {
     bool temporary;
     Engine *engine = engineFor(root, Engine::LayoutMode, &temporary);
+    // LOCAL DIAG, not for upstream: time of each solve pass.
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
     try { engine->layout(root); }
     catch (const std::exception &error) {
         NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
+    }
+    CFAbsoluteTime took = CFAbsoluteTimeGetCurrent() - started;
+    static int traced;
+    if (took > 0.05 && traced < 300) {
+        ++traced;
+        fprintf(stderr, "UIDIAG-SOLVE t=%.3f root=<%s %p> took=%.3f views=%zu required=%zu soft=%zu optionalTiers=%zu fromScratch=%d rebuilt=%d temporary=%d\n",
+                CFAbsoluteTimeGetCurrent(), object_getClassName(root), root, took, engine->geometry.size(), engine->required.size(),
+                engine->soft.size(), engine->optional.size(), engine->passesFromScratch, (int)engine->rebuilt, (int)temporary);
     }
     if (temporary) delete engine;
 }
