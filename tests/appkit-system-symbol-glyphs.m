@@ -121,6 +121,19 @@ int main(void) {
         CHECK(sameBitmap(terminal, render(@"apple.terminal")));
     }
 
+    // terminal.fill is the terminal with the window filled and the chevron and the cursor bar left clear.
+    NSBitmapImageRep *terminalFill = render(@"terminal.fill");
+    CHECK(terminalFill != nil);
+    if (terminalFill != nil) {
+        CHECK(inkAround(terminalFill, 16, 7));
+        CHECK(inkAround(terminalFill, 24, 11));
+        CHECK(inkAround(terminalFill, 8, 24));
+        CHECK(clearAround(terminalFill, 2, 2));
+        CHECK([terminalFill bitmapData][16 * [terminalFill bytesPerRow] + 13 * 4 + 3] <= 40);
+        CHECK([terminalFill bitmapData][20 * [terminalFill bytesPerRow] + 19 * 4 + 3] <= 40);
+        CHECK(!sameBitmap(terminalFill, terminal));
+    }
+
     NSBitmapImageRep *compass = render(@"safari");
     CHECK(compass != nil);
     if (compass != nil) {

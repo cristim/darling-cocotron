@@ -114,6 +114,24 @@ static void drawTerminal(NSRect box, CGFloat line) {
     [prompt stroke];
 }
 
+// The filled terminal: the window filled, with the chevron and the cursor bar cut out of it (even-odd fill).
+static void drawTerminalFill(NSRect box, CGFloat line) {
+    NSRect window = NSMakeRect(NSMinX(box), NSMinY(box) + 0.1 * NSHeight(box), NSWidth(box), 0.8 * NSHeight(box));
+    CGFloat radius = NSWidth(box) / 7.0;
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect: window xRadius: radius yRadius: radius];
+    [path moveToPoint: at(box, 0.235, 0.705)];
+    [path lineToPoint: at(box, 0.45, 0.5)];
+    [path lineToPoint: at(box, 0.235, 0.295)];
+    [path lineToPoint: at(box, 0.165, 0.365)];
+    [path lineToPoint: at(box, 0.31, 0.5)];
+    [path lineToPoint: at(box, 0.165, 0.635)];
+    [path closePath];
+    [path appendBezierPathWithRect: NSMakeRect(NSMinX(box) + 0.5 * NSWidth(box), NSMinY(box) + 0.28 * NSHeight(box),
+                                               0.26 * NSWidth(box), 0.1 * NSHeight(box))];
+    [path setWindingRule: NSEvenOddWindingRule];
+    [path fill];
+}
+
 // A compass: a circle with a needle along its diagonal.
 static void drawCompass(NSRect box, CGFloat line) {
     CGFloat side = MIN(NSWidth(box), NSHeight(box));
@@ -180,6 +198,7 @@ static const struct {
     { "plus.square", drawPlusSquare },
     { "safari", drawCompass },
     { "terminal", drawTerminal },
+    { "terminal.fill", drawTerminalFill },
 };
 
 static GlyphDrawer drawerForName(NSString *name) {
