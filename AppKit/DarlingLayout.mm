@@ -150,6 +150,8 @@ public:
 
     // -fittingSize runs on the same engine as the window fit, without recording the generation it read at.
     void forgetReads() { intrinsicSizesKnown = false; }
+    // LOCAL DIAG
+    void diagCounts(size_t *out) { out[0] = geometry.size(); out[1] = required.size(); out[2] = soft.size(); out[3] = optional.size(); out[4] = passesFromScratch; out[5] = rebuilt; }
 
     // Whether the views of the subtree whose intrinsic size was invalidated after generation `since` still answer
     // what the last pass read from them (a view that pass read nothing from is no input of it).
@@ -887,9 +889,10 @@ void DarlingLayoutSubtree(NSView *root) {
     static int traced;
     if (took > 0.05 && traced < 300) {
         ++traced;
+        size_t c[6]; engine->diagCounts(c);
         fprintf(stderr, "UIDIAG-SOLVE t=%.3f root=<%s %p> took=%.3f views=%zu required=%zu soft=%zu optionalTiers=%zu fromScratch=%d rebuilt=%d temporary=%d\n",
-                CFAbsoluteTimeGetCurrent(), object_getClassName(root), root, took, engine->geometry.size(), engine->required.size(),
-                engine->soft.size(), engine->optional.size(), engine->passesFromScratch, (int)engine->rebuilt, (int)temporary);
+                CFAbsoluteTimeGetCurrent(), object_getClassName(root), root, took, c[0], c[1],
+                c[2], c[3], (int)c[4], (int)c[5], (int)temporary);
     }
     if (temporary) delete engine;
 }
