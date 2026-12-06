@@ -1931,6 +1931,8 @@ static DiagCtx gDiagStack[16];
 static int gDiagDepth;
 #define DIAG_PUSH(k, v) do { if (gDiagDepth < 16) { gDiagStack[gDiagDepth].kind = (k); gDiagStack[gDiagDepth].cls = (v) ? object_getClassName(v) : "-"; } gDiagDepth++; } while (0)
 #define DIAG_POP() do { gDiagDepth--; } while (0)
+void UIDiagPush(const char *kind, id v) { DIAG_PUSH(kind, v); }
+void UIDiagPop(void) { DIAG_POP(); }
 static void diagPrintCtx(void) {
     fprintf(stderr, " ctx=");
     for (int i = 0; i < gDiagDepth && i < 16; i++)

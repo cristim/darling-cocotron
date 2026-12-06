@@ -3218,6 +3218,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     }
 }
 
+extern void UIDiagPush(const char *kind, id v);
+extern void UIDiagPop(void);
 - (void) displayIfNeeded {
     if (![self isVisible] || [self isMiniaturized] ||
         ![self viewsNeedDisplay]) {
@@ -3236,7 +3238,9 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 
         [NSGraphicsContext setQuartzDebugMode: NO];
         [self disableFlushWindow];
+        UIDiagPush("display", _backgroundView);
         [_backgroundView displayIfNeeded];
+        UIDiagPop();
         [self enableFlushWindow];
         [self flushWindowIfNeeded];
         [self setViewsNeedDisplay: NO];
