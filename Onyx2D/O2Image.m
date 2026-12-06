@@ -2084,3 +2084,19 @@ void O2ImageReadPatternSpan_largb32f_PRE(O2Image *self, O2Float x, O2Float y,
 }
 
 @end
+
+// LOCAL WORKAROUND, not for upstream: name observed at run time; returned value consumed by an app framework;
+// behaviour unknown. An application framework sends this selector to CGImage objects and the unhandled
+// selector aborts it. Nothing in this tree consumes the value. The colour space is ignored and the receiver
+// is returned retained (the "copy" in the name implies +1); what the caller does with it is not known.
+@interface O2Image (CARenderValueLocalWorkaround)
+- (id) CA_copyRenderValueWithColorspace:(id) colorSpace;
+@end
+
+@implementation O2Image (CARenderValueLocalWorkaround)
+
+- (id) CA_copyRenderValueWithColorspace:(id) colorSpace {
+    return [self retain];
+}
+
+@end
