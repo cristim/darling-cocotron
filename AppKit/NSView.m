@@ -3651,7 +3651,9 @@ static NSView *viewBeingPrinted = nil;
 }
 
 - (void) viewWillDraw {
+    DIAG_PUSH("wwd", self);
     [_subviews makeObjectsPerformSelector: _cmd];
+    DIAG_POP();
 }
 
 - (void) setCanDrawConcurrently: (BOOL) canDraw {
