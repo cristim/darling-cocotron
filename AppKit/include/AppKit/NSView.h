@@ -203,6 +203,8 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeAllScreens;
         // Set by -setMaskView:.
         NSView *_maskView;
         BOOL _opaqueOverride;   // set by the private -setOpaque:, read by the base -isOpaque
+        // Whether -invalidateIntrinsicContentSize is the only reason for _needsUpdateConstraints.
+        BOOL _updateOnlyForIntrinsicSize;
     NS_EXTRA_IVARS_END(NSView)
 }
 
