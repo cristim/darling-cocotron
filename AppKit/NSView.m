@@ -120,6 +120,12 @@ static void ltCount(NSString *kind, NSView *view, NSString *site, NSUInteger n) 
         ltCounts[key] = @([ltCounts[key] unsignedIntegerValue] + n);
     }
 }
+int NSViewLTraceEnabled(void) {
+    return ltOn();
+}
+void NSViewLTraceEvent(NSString *kind, NSUInteger n) {
+    ltCount(kind, nil, nil, n);
+}
 void NSViewLTraceFlush(void) {
     if (!ltOn())
         return;

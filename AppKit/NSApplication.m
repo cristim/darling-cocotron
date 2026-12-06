@@ -68,6 +68,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @interface NSApplication (AppearancePrivate)
 - (void) _systemAppearanceDidChange;
 - (void) _captureSystemAppearanceState;
+- (NSAppearance *) _effectiveAppearanceUntraced;
 @end
 
 BOOL NSAccessibilityDisplayShouldIncreaseContrast(void);
@@ -1128,7 +1129,21 @@ static void _propagateAppearanceChangeToView(NSView *view) {
 
 // Without an explicit appearance the application follows the system one,
 // derived from AppleInterfaceStyle.
+extern int NSViewLTraceEnabled(void);
+extern void NSViewLTraceEvent(NSString *kind, NSUInteger n);
+
+// LTRACE (local diagnostic, see NSView.m): counts the calls and the microseconds spent in -effectiveAppearance.
 - (NSAppearance *) effectiveAppearance {
+    if (!NSViewLTraceEnabled())
+        return [self _effectiveAppearanceUntraced];
+    CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
+    NSAppearance *result = [self _effectiveAppearanceUntraced];
+    NSViewLTraceEvent(@"APPEARANCE-CALLS", 1);
+    NSViewLTraceEvent(@"APPEARANCE-USEC", (NSUInteger) ((CFAbsoluteTimeGetCurrent() - start) * 1e6));
+    return result;
+}
+
+- (NSAppearance *) _effectiveAppearanceUntraced {
     if (_appearance != nil)
         return _appearance;
 
