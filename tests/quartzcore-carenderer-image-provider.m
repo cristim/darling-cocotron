@@ -123,7 +123,7 @@ static BOOL isColor(const GLubyte *p, int r, int g, int b)
     return abs(p[0] - r) < 8 && abs(p[1] - g) < 8 && abs(p[2] - b) < 8;
 }
 
-// Renders a blue root with a 8 x 8 red-backed (green) child showing contents, and returns the centre pixel.
+// Renders a blue root with an 8 x 8 green-backed child showing contents, and returns the centre pixel.
 static void renderContents(CARenderer *renderer, id contents, GLubyte centre[4])
 {
     CALayer *root = layerWithFrame(CGRectMake(0, 0, kSize, kSize), 0, 0, 1);
