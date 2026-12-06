@@ -475,6 +475,17 @@ COREGRAPHICS_EXPORT CGImageProviderRef CGImageProviderCreate(CGSize size, uint32
         return NULL;
     CGImageProviderObject *provider = [[CGImageProviderObject alloc] init];
     unsigned version = *(const unsigned *)callbacks;
+    // LOCAL DIAG, local only, not for upstream: which callbacks layout and auxiliary dictionary a caller passes.
+    static int diagCount = 0;
+    if (++diagCount <= 10) {
+        CFStringRef aux = auxiliaryInfo != NULL ? CFCopyDescription(auxiliaryInfo) : NULL;
+        fprintf(stderr, "DIAG-CGIP[%d]: CGImageProviderCreate(%.0fx%.0f comp=%u cs=%p version=%u aux=%s)\n", diagCount,
+                size.width, size.height, componentType, colorSpace, version,
+                aux != NULL ? CFStringGetCStringPtr(aux, kCFStringEncodingUTF8) ?: "(not ascii)" : "(none)");
+        fflush(stderr);
+        if (aux != NULL)
+            CFRelease(aux);
+    }
     if (version == 1) {
         const CGImageProviderCallbacksVersion1 *v1 = callbacks;
         provider->copyImageBlockSet = v1->copyImageBlockSet;
