@@ -1926,9 +1926,20 @@ static void updateLayerContextFrames(NSView *self) {
 
 // LOCAL DIAG, not for upstream: logs the frame changes and -layout calls of the editor container views.
 static int gDiagLines;
+typedef struct { const char *kind; const char *cls; } DiagCtx;
+static DiagCtx gDiagStack[16];
+static int gDiagDepth;
+#define DIAG_PUSH(k, v) do { if (gDiagDepth < 16) { gDiagStack[gDiagDepth].kind = (k); gDiagStack[gDiagDepth].cls = (v) ? object_getClassName(v) : "-"; } gDiagDepth++; } while (0)
+#define DIAG_POP() do { gDiagDepth--; } while (0)
+static void diagPrintCtx(void) {
+    fprintf(stderr, " ctx=");
+    for (int i = 0; i < gDiagDepth && i < 16; i++)
+        fprintf(stderr, "%s%s:%s", i ? ">" : "", gDiagStack[i].kind, gDiagStack[i].cls);
+    fprintf(stderr, "\n");
+}
 static BOOL diagWanted(NSView *self) {
     const char *n = object_getClassName(self);
-    return gDiagLines < 400 && (strstr(n, "EditorContext") || strstr(n, "EditorOuter") || strstr(n, "EditorInner") ||
+    return gDiagLines < 1500 && (strstr(n, "EditorContext") || strstr(n, "EditorOuter") || strstr(n, "EditorInner") ||
                                 strstr(n, "Xcode3ProjectEditorContentView"));
 }
 
@@ -1939,10 +1950,11 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
         return NO;
     if (diagWanted(self)) {
         gDiagLines++;
-        fprintf(stderr, "UIDIAG-FRAME t=%.3f <%s %p> (%g,%g,%g,%g)->(%g,%g,%g,%g) placing=%d\n", CFAbsoluteTimeGetCurrent(),
+        fprintf(stderr, "UIDIAG-FRAME t=%.3f <%s %p> (%.4f,%.4f,%.4f,%.4f)->(%.4f,%.4f,%.4f,%.4f) placing=%d", CFAbsoluteTimeGetCurrent(),
                 object_getClassName(self), self, self->_frame.origin.x, self->_frame.origin.y, self->_frame.size.width,
                 self->_frame.size.height, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height,
                 (int)DarlingLayoutIsPlacing(self));
+        diagPrintCtx();
     }
 
     NSSize oldSize = self->_bounds.size;
@@ -1985,7 +1997,9 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
                                                         // tracking areas
 
     if (NS_EXTRA(NSView, self)->_autoresizesSubviews) {
+        DIAG_PUSH("resize", self);
         [self resizeSubviewsWithOldSize: oldSize];
+        DIAG_POP();
     }
 
     updateLayerContextFrames(self);
@@ -2005,10 +2019,13 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
 }
 
 static void postFrameChange(NSView *self) {
-    if (NS_EXTRA(NSView, self)->_postsNotificationOnFrameChange && NS_EXTRA(NSView, self)->_frameChangeDepth == 0)
+    if (NS_EXTRA(NSView, self)->_postsNotificationOnFrameChange && NS_EXTRA(NSView, self)->_frameChangeDepth == 0) {
+        DIAG_PUSH("post", self);
         [[NSNotificationCenter defaultCenter]
                 postNotificationName: NSViewFrameDidChangeNotification
                               object: self];
+        DIAG_POP();
+    }
 }
 
 - (void) setFrame: (NSRect) frame {
@@ -5077,13 +5094,17 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
         gDiagLines++;
         fprintf(stderr, "UIDIAG-LAYOUTCALL t=%.3f <%s %p> frame=(%g,%g,%g,%g)\n", CFAbsoluteTimeGetCurrent(), object_getClassName(self),
                 self, self->_frame.origin.x, self->_frame.origin.y, self->_frame.size.width, self->_frame.size.height);
+        diagPrintCtx();
     }
     NS_EXTRA(NSView, self)->_needsLayout = NO;
 }
 
 - (void) _layoutSubtreeAfterUpdatingConstraints {
-    if (NS_EXTRA(NSView, self)->_needsLayout)
+    if (NS_EXTRA(NSView, self)->_needsLayout) {
+        DIAG_PUSH("layout", self);
         [self layout];
+        DIAG_POP();
+    }
     NSArray *children = [_subviews copy];
     @try {
         for (NSView *child in children) {
@@ -5126,8 +5147,12 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
         // Changes made while the pass runs (by -layout, by observers of the new frames) are
         // laid out by the next one.
         generation = DarlingLayoutGeneration();
+        DIAG_PUSH("lsin", self);
+        DIAG_PUSH("solve", self);
         DarlingLayoutSubtree(self);
+        DIAG_POP();
         [self _layoutSubtreeAfterUpdatingConstraints];
+        DIAG_POP();
         if (![self _subtreeNeedsUpdateConstraints])
             break;
     }
