@@ -3695,7 +3695,10 @@ static BOOL subtreeNeedsDisplay(NSView *view) {
 
 - (void) viewWillDraw {
     DIAG_PUSH("wwd", self);
-    [_subviews makeObjectsPerformSelector: _cmd];
+    NSArray *children = [[_subviews copy] autorelease];
+    for (NSView *child in children)
+        if ([child superview] == self && subtreeNeedsDisplay(child))
+            [child _viewWillDrawDirty];
     DIAG_POP();
 }
 
