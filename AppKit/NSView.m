@@ -85,6 +85,71 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @class IBMetricsTable;
 
+// LTRACE: local diagnostic, not for upstream. With DARLING_LAYOUT_TRACE set, once a second the counts of what
+// invalidated layout and display since the last line are logged: "kind class site" with the image and offset of the
+// code that called the AppKit method (the caller's caller for layout inputs), so the module of the caller can be told
+// without symbols. The cost is a frame-pointer walk and a dladdr per counted event.
+#include <dlfcn.h>
+static int ltOn(void) {
+    static int on = -1;
+    if (on < 0)
+        on = getenv("DARLING_LAYOUT_TRACE") != NULL;
+    return on;
+}
+static NSMutableDictionary *ltCounts;
+static CFAbsoluteTime ltLast;
+static uint64_t ltGen0;
+__attribute__((noinline)) static NSString *ltSite(int up) {
+    void **fp = (void **) __builtin_frame_address(0);
+    for (int i = 0; i < up && fp != NULL && ((uintptr_t) fp & 7) == 0; i++)
+        fp = (void **) fp[0];
+    if (fp == NULL || ((uintptr_t) fp & 7) != 0)
+        return @"?";
+    uintptr_t ret = (uintptr_t) fp[1] & 0x0000ffffffffffffULL;
+    Dl_info info;
+    if (ret == 0 || !dladdr((void *) ret, &info) || info.dli_fname == NULL)
+        return @"?";
+    const char *base = strrchr(info.dli_fname, '/');
+    return [NSString stringWithFormat: @"%s+%#lx", base ? base + 1 : info.dli_fname, (unsigned long) (ret - (uintptr_t) info.dli_fbase)];
+}
+static void ltCount(NSString *kind, NSView *view, NSString *site, NSUInteger n) {
+    NSString *key = [NSString stringWithFormat: @"%@ %s %@", kind, view ? class_getName([view class]) : "-", site ?: @""];
+    @synchronized([NSView class]) {
+        if (ltCounts == nil)
+            ltCounts = [[NSMutableDictionary alloc] init];
+        ltCounts[key] = @([ltCounts[key] unsignedIntegerValue] + n);
+    }
+}
+void NSViewLTraceFlush(void) {
+    if (!ltOn())
+        return;
+    ltCount(@"CYCLE", nil, nil, 1);
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (ltLast == 0)
+        ltLast = now;
+    if (now - ltLast < 1.0)
+        return;
+    NSArray *keys;
+    NSDictionary *counts;
+    @synchronized([NSView class]) {
+        counts = [ltCounts copy];
+        [ltCounts removeAllObjects];
+    }
+    keys = [counts keysSortedByValueUsingComparator: ^NSComparisonResult(id a, id b) { return [b compare: a]; }];
+    uint64_t gen = DarlingLayoutGeneration();
+    NSMutableString *line = [NSMutableString stringWithFormat: @"LTRACE dt=%.2f genDelta=%llu", now - ltLast, (unsigned long long) (gen - ltGen0)];
+    NSUInteger shown = 0;
+    for (NSString *key in keys) {
+        if (shown++ >= 16)
+            break;
+        [line appendFormat: @"\n  %lu %@", (unsigned long) [counts[key] unsignedIntegerValue], key];
+    }
+    NSLog(@"%@", line);
+    [counts release];
+    ltLast = now;
+    ltGen0 = gen;
+}
+
 NSString *const NSViewFrameDidChangeNotification =
         @"NSViewFrameDidChangeNotification";
 NSString *const NSViewBoundsDidChangeNotification =
@@ -1909,6 +1974,8 @@ static __thread int layoutPhaseDepth, layoutPhaseSizedDepth;
 // Something a layout pass reads changed (a frame, a constraint, an intrinsic size, the view tree): the
 // next display cycle lays the window out again.
 static void layoutInputsChanged(NSView *self) {
+    if (ltOn())
+        ltCount(@"INPUTS", self, [NSString stringWithFormat: @"%@ <- %@", ltSite(0), ltSite(1)], 1);
     DarlingLayoutInputsChanged();
     [self->_window setViewsNeedDisplay: YES];
 }
@@ -3511,6 +3578,8 @@ static NSView *displayRootView(NSView *view) {
 }
 
 - (void) setNeedsDisplay: (BOOL) flag {
+    if (flag && ltOn())
+        ltCount(@"NEEDSDISPLAY", self, ltSite(1), 1);
     NS_EXTRA(NSView, self)->_needsDisplay = flag;
 
     // We removed them for YES to indicate entire view, and NO for obvious
@@ -3531,6 +3600,8 @@ static NSView *displayRootView(NSView *view) {
 }
 
 - (void) setNeedsDisplayInRect: (NSRect) rect {
+    if (ltOn())
+        ltCount(@"NEEDSDISPLAYRECT", self, ltSite(1), 1);
     // We only add rects if its not the entire view
     if (!NS_EXTRA(NSView, self)->_needsDisplay || NS_EXTRA(NSView, self)->_invalidRects != NULL) {
         NSRect visibleRect = [self visibleRect];
@@ -4037,6 +4108,8 @@ display_subviews:
 
 - (void) displayRectIgnoringOpacity: (NSRect) rect {
     NSRect visibleRect = [self visibleRect];
+    if (ltOn())
+        ltCount(@"DISPLAYRECT", self, [NSString stringWithFormat: @"area=%.0f", NSWidth(rect) * NSHeight(rect)], 1);
 
     rect = NSIntersectionRect(rect, visibleRect);
 
@@ -4781,6 +4854,8 @@ static CGFloat backingScaleFactor(NSView *view) {
         NS_EXTRA(NSView, self)->_needsUpdateConstraints = YES;
     // Not an input change of its own: the next pass over the tree reads the size again and is skipped when it
     // is what the last pass used, as it is for a label that gets a text of the same width.
+    if (ltOn())
+        ltCount(@"INTRINSIC", self, ltSite(1), 1);
     NS_EXTRA(NSView, self)->_intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
     [self->_window setViewsNeedDisplay: YES];
     [[self superview] _subviewIntrinsicContentSizeDidChange: self];
@@ -5150,9 +5225,14 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 // window do not lay it out again.
 - (void) layoutSubtreeIfNeeded {
     if (DarlingLayoutLastGeneration(self, DarlingLayoutKindLayout) == DarlingLayoutGeneration() &&
-        !NS_EXTRA(NSView, self)->_needsLayout)
+        !NS_EXTRA(NSView, self)->_needsLayout) {
+        if (ltOn() && [self superview] == nil)
+            ltCount(@"LAYOUT-SKIP", self, nil, 1);
         return;
+    }
     uint64_t generation = 0;
+    uint64_t ltStart = DarlingLayoutGeneration();
+    int ltPasses = 0;
     for (int pass = 0; pass < 10; ++pass) {
         // Finish the update phase for the whole subtree before laying out any view.
         [self updateConstraintsForSubtreeIfNeeded];
@@ -5161,6 +5241,7 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
         // Changes made while the pass runs (by -layout, by observers of the new frames) are
         // laid out by the next one.
         generation = DarlingLayoutGeneration();
+        ++ltPasses;
         DarlingLayoutSubtree(self);
         ++layoutPhaseDepth;
         @try {
@@ -5171,6 +5252,9 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
         if (![self _subtreeNeedsUpdateConstraints])
             break;
     }
+    if (ltOn() && [self superview] == nil)
+        ltCount(@"LAYOUT-RUN", self, [NSString stringWithFormat: @"passes=%d genDuring=%llu needsLayoutAfter=%d", ltPasses,
+                (unsigned long long) (DarlingLayoutGeneration() - ltStart), (int) NS_EXTRA(NSView, self)->_needsLayout], 1);
     DarlingLayoutSetLastGeneration(self, DarlingLayoutKindLayout, generation);
 }
 

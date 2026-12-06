@@ -73,6 +73,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <math.h>
 #import <objc/runtime.h>
 #import "NSGestureRecognizer-Private.h"
+extern void NSViewLTraceFlush(void);
 #import "private-include/AppKit/NSEventTime.h"
 
 const NSNotificationName NSWindowDidBecomeKeyNotification =
@@ -3298,6 +3299,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         [_backgroundView layoutSubtreeIfNeeded];
     }
     [self displayIfNeeded];
+    NSViewLTraceFlush();
 }
 
 - (void) layoutIfNeeded {
