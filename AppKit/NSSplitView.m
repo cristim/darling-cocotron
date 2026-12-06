@@ -735,8 +735,11 @@ static const char arrangedConstraintsKey;
             constraintBased = YES;
     }
     if (constraintBased) {
+        extern int gDiagFromSplit;
+        gDiagFromSplit = 1;
         for (subview in visible)
             [subview setTranslatesAutoresizingMaskIntoConstraints: NO];
+        gDiagFromSplit = 0;
     } else {
         allConstrained = NO;
     }

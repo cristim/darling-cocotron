@@ -263,9 +263,17 @@ NS_EXTRA_SYNTHESIZE_COPY(NSView, identifier, _identifier, NSUserInterfaceItemIde
     return NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints;
 }
 
+int gDiagFromSplit;
 - (void) setTranslatesAutoresizingMaskIntoConstraints: (BOOL) flag {
     if (NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints == flag)
         return;
+    {
+        const char *n = object_getClassName(self);
+        if (strstr(n, "Editor") || strstr(n, "DVTControllerContentView") || strstr(n, "SplitView")) {
+            fprintf(stderr, "UIDIAG-TAMIC <%s %p> -> %d fromNSSplitView=%d super=<%s>\n", n, self, (int)flag, gDiagFromSplit,
+                    self->_superview ? object_getClassName(self->_superview) : "-");
+        }
+    }
     NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints = flag;
     layoutInputsChanged(self);
 }
