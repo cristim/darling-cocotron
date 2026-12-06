@@ -1913,9 +1913,6 @@ static NSRect layerContextClipRect(NSView *self) {
 // that is laid out off the main thread has its own phase.
 static __thread int layoutPhaseDepth, layoutPhaseSizedDepth;
 
-// How many displays are running on this thread (-displayIfNeeded of a view).
-static __thread int displayPhaseDepth;
-
 // Something a layout pass reads changed (a frame, a constraint, an intrinsic size, the view tree): the
 // next display cycle lays the window out again.
 static void layoutInputsChanged(NSView *self) {
@@ -2059,14 +2056,7 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
     // otherwise a view that layout resizes keeps the pixels of its old size.
     // Test: tests/appkit-view-set-frame-needs-display.m
     [self setNeedsDisplay: YES];
-    // QUIRK: a frame change made while views are displayed (a -viewWillDraw that moves a view) marks the view, not
-    // its superview, as needing display: the superview's -viewWillDraw is not sent again by the display that
-    // follows. Not documented. Evidence: black-box observation on macOS 26.1 (tier 2): a top view whose
-    // -viewWillDraw changes its subview's frame is sent -viewWillDraw once and never again, while the subview
-    // is laid out and drawn once more.
-    // Test: tests/appkit-display-cycle-settles.m
-    if (displayPhaseDepth == 0)
-        [self->_superview setNeedsDisplay: YES];
+    [self->_superview setNeedsDisplay: YES];
     return YES;
 }
 
@@ -3668,15 +3658,6 @@ static NSView *viewBeingPrinted = nil;
     return NS_EXTRA(NSView, self)->_canDrawConcurrently;
 }
 
-static BOOL subtreeNeedsDisplay(NSView *view) {
-    if ([view needsDisplay])
-        return YES;
-    for (NSView *child in [view subviews])
-        if (subtreeNeedsDisplay(child))
-            return YES;
-    return NO;
-}
-
 // Sends -viewWillDraw to the views of the subtree that need display themselves, and passes through the ones that
 // do not on the way to a descendant that does.
 // QUIRK: a view that needs no display is not sent -viewWillDraw because a descendant does. Not documented.
@@ -3689,7 +3670,7 @@ static BOOL subtreeNeedsDisplay(NSView *view) {
     }
     NSArray *children = [[_subviews copy] autorelease];
     for (NSView *child in children)
-        if ([child superview] == self && subtreeNeedsDisplay(child))
+        if ([child superview] == self)
             [child _viewWillDrawDirty];
 }
 
@@ -3697,7 +3678,7 @@ static BOOL subtreeNeedsDisplay(NSView *view) {
     DIAG_PUSH("wwd", self);
     NSArray *children = [[_subviews copy] autorelease];
     for (NSView *child in children)
-        if ([child superview] == self && subtreeNeedsDisplay(child))
+        if ([child superview] == self)
             [child _viewWillDrawDirty];
     DIAG_POP();
 }
@@ -4027,13 +4008,8 @@ display_subviews:
 }
 
 - (void) displayIfNeeded {
-    ++displayPhaseDepth;
-    @try {
-        [self _viewWillDrawDirty];
-        [self _displayIfNeededWithoutViewWillDraw];
-    } @finally {
-        --displayPhaseDepth;
-    }
+    [self _viewWillDrawDirty];
+    [self _displayIfNeededWithoutViewWillDraw];
 }
 
 - (void) displayIfNeededInRect: (NSRect) rect {
