@@ -23,6 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSDocument.h>
 #import <AppKit/NSDocumentController.h>
+#import <AppKit/NSLinkedOnOrAfter.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSOpenPanel.h>
@@ -780,6 +781,44 @@ static NSError *UntitledDocumentError(void) {
     return result;
 }
 
+// What the open methods share once no legacy override is involved: the document already open for the URL, else one made from its
+// contents.
+- (NSDocument *) _openDocumentForURL: (NSURL *) url
+                             display: (BOOL) display
+                         wasAlreadyOpen: (BOOL *) wasAlreadyOpen
+                               error: (NSError **) error
+{
+    NSDocument *result = [self documentForURL: url];
+
+    if (wasAlreadyOpen != NULL)
+        *wasAlreadyOpen = result != nil;
+
+    if (result == nil) {
+        NSError *type_error = nil;
+        NSString *type = [self typeForContentsOfURL: url error: &type_error];
+
+        if (type_error) {
+            if (error) {
+                *error = type_error;
+            }
+            return result;
+        }
+
+        result = [self makeDocumentWithContentsOfURL: url
+                                              ofType: type
+                                               error: error];
+        if (result != nil) {
+            [self addDocument: result];
+            [result makeWindowControllers];
+            [self noteNewRecentDocument: result];
+        }
+    }
+    if (display)
+        [result showWindows];
+
+    return result;
+}
+
 - openDocumentWithContentsOfURL: (NSURL *) url
                         display: (BOOL) display
                           error: (NSError **) error
@@ -792,46 +831,38 @@ static NSError *UntitledDocumentError(void) {
     if ([url isFileURL] && mine != theirs)
         return [self openDocumentWithContentsOfFile: [url path]
                                             display: display];
-    else {
-        NSDocument *result = [self documentForURL: url];
 
-        if (result == nil) {
-            NSError *type_error = nil;
-            NSString *type = [self typeForContentsOfURL: url
-                                                  error: &type_error];
-
-            if (type_error) {
-                if (error) {
-                    *error = type_error;
-                }
-                return result;
-            }
-
-            result = [self makeDocumentWithContentsOfURL: url
-                                                  ofType: type
-                                                   error: error];
-            if (result != nil) {
-                [self addDocument: result];
-                [result makeWindowControllers];
-                [self noteNewRecentDocument: result];
-            }
-        }
-        if (display)
-            [result showWindows];
-
-        return result;
-    }
+    return [self _openDocumentForURL: url display: display wasAlreadyOpen: NULL error: error];
 }
 
+// https://developer.apple.com/documentation/appkit/nsdocumentcontroller/opendocument(withcontentsof:display:completionhandler:)
+// The default implementation makes the document itself; "for backward binary compatibility with OS X v10.6 and earlier" it calls
+// -openDocumentWithContentsOfURL:display:error: when that method or -openDocumentWithContentsOfFile:display: is overridden
+// and this method is not.
+// QUIRK: that call is made only for a program built for an SDK older than 10.7. Evidence (inference tier, approval needed): a
+// current program overrides the synchronous method to fail as unreachable, opens its documents through this method without
+// overriding it, and works on macOS (the program's own assertion text names the override); the documentation names no SDK
+// condition. Test: tests/appkit-document-controller-async-open-skips-sync-variant.m, both sides.
 - (void) openDocumentWithContentsOfURL: (NSURL *) url
                                display: (BOOL) display
                      completionHandler: (void (^)(NSDocument *document, BOOL documentWasAlreadyOpen, NSError *error)) completionHandler
 {
-    BOOL wasAlreadyOpen = url != nil && [self documentForURL: url] != nil;
+    Class base = [NSDocumentController class];
+    BOOL thisOverridden = [self methodForSelector: _cmd] != [base instanceMethodForSelector: _cmd];
+    BOOL legacyOverridden = !NSProgramLinkedOnOrAfterSDK(NS_SDK_VERSION_MACOSX_10_7) &&
+            (
+            [self methodForSelector: @selector(openDocumentWithContentsOfURL:display:error:)] != [base instanceMethodForSelector: @selector(openDocumentWithContentsOfURL:display:error:)]
+            || [self methodForSelector: @selector(openDocumentWithContentsOfFile:display:)] != [base instanceMethodForSelector: @selector(openDocumentWithContentsOfFile:display:)]);
+    BOOL wasAlreadyOpen;
     NSError *error = nil;
-    NSDocument *document = [self openDocumentWithContentsOfURL: url
-                                                       display: display
-                                                         error: &error];
+    NSDocument *document;
+
+    if (legacyOverridden && !thisOverridden) {
+        wasAlreadyOpen = url != nil && [self documentForURL: url] != nil;
+        document = [self openDocumentWithContentsOfURL: url display: display error: &error];
+    } else
+        document = [self _openDocumentForURL: url display: display wasAlreadyOpen: &wasAlreadyOpen error: &error];
+
     if (document == nil && error == nil)
         error = [NSError errorWithDomain: NSCocoaErrorDomain
                                     code: NSFileReadUnknownError
