@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// LOCAL DIAG, local only, not for upstream (see O2Image.m).
+extern void O2ImageDiagNote(id obj, const char *site);
+
 @interface CALayer (PrivateMultiplyColor)
 - (CGColorRef) contentsMultiplyColor;
 @end
@@ -50,6 +53,7 @@ NS_EXTRA_SYNTHESIZE_RETAIN(CARenderer, layer, _rootLayer, CALayer *, layer, setL
 }
 
 - (void) _setBackdropImage: (CGImageRef) image {
+    O2ImageDiagNote((id) image, "-[CARenderer _setBackdropImage:]");
     if (image != NULL)
         CGImageRetain(image);
     CGImageRelease(NS_EXTRA(CARenderer, self)->_backdropImage);
@@ -1004,6 +1008,7 @@ static CGRect contentsRectForGravity(NSString *gravity, CGRect rect, CGSize size
 {
     CGRect rect = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
     id contents = [layer _contentsForRendering: &rect];
+    O2ImageDiagNote(contents, "CARenderer draw contents");
 
     if (contents == nil)
         return;

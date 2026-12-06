@@ -2084,3 +2084,109 @@ void O2ImageReadPatternSpan_largb32f_PRE(O2Image *self, O2Float x, O2Float y,
 }
 
 @end
+
+// LOCAL DIAG, local only, not for upstream. Question: who consumes the value that
+// -CA_copyRenderValueWithColorspace: returns, our QuartzCore or code outside this tree?
+// Only our own method's parameters and our own call stack (backtrace + dladdr symbol names)
+// are logged. The argument is described by class name only when the isa word is readable and
+// the class is in the public runtime class list.
+#import <dlfcn.h>
+#import <execinfo.h>
+#import <mach/mach.h>
+#import <objc/runtime.h>
+#import <pthread.h>
+#import <stdio.h>
+#import <stdlib.h>
+#import <string.h>
+#import <time.h>
+
+static BOOL diagRead(uintptr_t a, void *out, size_t n) {
+    vm_size_t got = 0;
+    return a >= 0x10000 && vm_read_overwrite(mach_task_self(), (vm_address_t) a, n, (vm_address_t) out, &got) == KERN_SUCCESS &&
+           got == n;
+}
+
+static const char *diagClassName(const void *p) {
+    uint64_t isa = 0;
+    if (p == NULL || ((uintptr_t) p & 7) || !diagRead((uintptr_t) p, &isa, 8))
+        return NULL;
+    Class c = object_getClass((id) p);
+    unsigned n = 0;
+    Class *list = objc_copyClassList(&n);
+    const char *name = NULL;
+    for (unsigned i = 0; list != NULL && i < n; i++)
+        if (list[i] == c) {
+            name = class_getName(c);
+            break;
+        }
+    free(list);
+    return name;
+}
+
+static void diagFrames(const char *tag, int seq) {
+    void *frames[14];
+    int n = backtrace(frames, 14);
+    for (int i = 1; i < n; i++) {
+        Dl_info info;
+        const char *file = "?", *sym = "-";
+        if (dladdr(frames[i], &info)) {
+            if (info.dli_fname != NULL) {
+                const char *slash = strrchr(info.dli_fname, '/');
+                file = slash != NULL ? slash + 1 : info.dli_fname;
+            }
+            if (info.dli_sname != NULL)
+                sym = info.dli_sname;
+        }
+        fprintf(stderr, "  %s[%d] #%02d %s `%s`\n", tag, seq, i, file, sym);
+    }
+}
+
+static long diagMs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+static int diagCalls;
+static int diagNotes;
+static int diagUnmarked;
+
+__attribute__((visibility("default"))) void O2ImageDiagNote(id obj, const char *site) {
+    if (obj == nil)
+        return;
+    int seq = (int) (uintptr_t) objc_getAssociatedObject(obj, @selector(CA_copyRenderValueWithColorspace:));
+    if (seq == 0) {
+        if (__sync_add_and_fetch(&diagUnmarked, 1) <= 8) {
+            const char *cn = diagClassName(obj);
+            fprintf(stderr, "DIAG-CAR-NOTE unmarked site=%s obj=%p class=%s\n", site, (void *) obj, cn != NULL ? cn : "?");
+        }
+        return;
+    }
+    int n = __sync_add_and_fetch(&diagNotes, 1);
+    if (n > 40)
+        return;
+    fprintf(stderr, "DIAG-CAR-NOTE[%d] MARKED site=%s obj=%p returned-by-call=%d t=%ldms main=%d\n", n, site, (void *) obj, seq,
+            diagMs(), pthread_main_np());
+    diagFrames("DIAG-CAR-NOTE", n);
+    fflush(stderr);
+}
+
+@implementation O2Image (CARenderValueDiag)
+
+- (id) CA_copyRenderValueWithColorspace: (void *) colorSpace {
+    int seq = __sync_add_and_fetch(&diagCalls, 1);
+    const char *argClass = diagClassName(colorSpace);
+    if (seq <= 12) {
+        fprintf(stderr, "DIAG-CAR[%d] CA_copyRenderValueWithColorspace: self=%p (%zux%zu) arg=%p argClass=%s t=%ldms main=%d\n", seq,
+                (void *) self, _width, _height, colorSpace, colorSpace == NULL ? "NULL" : argClass != NULL ? argClass : "not an object",
+                diagMs(), pthread_main_np());
+        for (Class k = argClass != NULL ? object_getClass((id) colorSpace) : Nil; k != Nil; k = class_getSuperclass(k))
+            fprintf(stderr, "  DIAG-CAR[%d] arg superclass chain: %s\n", seq, class_getName(k));
+        diagFrames("DIAG-CAR", seq);
+        fflush(stderr);
+    }
+    objc_setAssociatedObject(self, @selector(CA_copyRenderValueWithColorspace:), (id) (uintptr_t) seq, OBJC_ASSOCIATION_ASSIGN);
+    return [self retain];
+}
+
+@end

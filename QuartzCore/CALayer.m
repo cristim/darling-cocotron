@@ -516,7 +516,11 @@ static void unuseSurfaceContents(id contents) {
         IOSurfaceDecrementUseCount((IOSurfaceRef) contents);
 }
 
+// LOCAL DIAG, local only, not for upstream (see O2Image.m).
+extern void O2ImageDiagNote(id obj, const char *site);
+
 - (void) setContents: (id) value {
+    O2ImageDiagNote(value, "-[CALayer setContents:]");
     if (contentsUnchanged(self, value))
         return;
     id old = NS_EXTRA(CALayer, self)->_contents;
