@@ -170,10 +170,8 @@ CFDataRef O2DataProviderCopyData(O2DataProviderRef self) {
     if (self->_data != nil)
         return (CFDataRef) [[NSData alloc] initWithBytes: [self->_data bytes]
                                                 length: [self->_data length]];
-    // A provider made from no data (CGDataProviderCreateWithCFData(NULL)) has neither content nor file.
-    if (self->_path == nil)
-        return NULL;
-    return (CFDataRef) [[NSData alloc] initWithContentsOfFile: self->_path];
+    else
+        return (CFDataRef) [[NSData alloc] initWithContentsOfFile: self->_path];
 }
 
 - (void) dealloc {
