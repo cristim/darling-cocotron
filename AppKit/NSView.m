@@ -1924,11 +1924,26 @@ static void updateLayerContextFrames(NSView *self) {
         updateLayerContextFrames(child);
 }
 
+// LOCAL DIAG, not for upstream: logs the frame changes and -layout calls of the editor container views.
+static int gDiagLines;
+static BOOL diagWanted(NSView *self) {
+    const char *n = object_getClassName(self);
+    return gDiagLines < 400 && (strstr(n, "EditorContext") || strstr(n, "EditorOuter") || strstr(n, "EditorInner") ||
+                                strstr(n, "Xcode3ProjectEditorContentView"));
+}
+
 // Stores a new frame and lays out the subviews, without posting
 // NSViewFrameDidChangeNotification. Returns whether the frame changed.
 static BOOL applyFrame(NSView *self, NSRect frame) {
     if (NSEqualRects(self->_frame, frame))
         return NO;
+    if (diagWanted(self)) {
+        gDiagLines++;
+        fprintf(stderr, "UIDIAG-FRAME t=%.3f <%s %p> (%g,%g,%g,%g)->(%g,%g,%g,%g) placing=%d\n", CFAbsoluteTimeGetCurrent(),
+                object_getClassName(self), self, self->_frame.origin.x, self->_frame.origin.y, self->_frame.size.width,
+                self->_frame.size.height, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height,
+                (int)DarlingLayoutIsPlacing(self));
+    }
 
     NSSize oldSize = self->_bounds.size;
 
@@ -5058,6 +5073,11 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 }
 
 - (void) layout {
+    if (diagWanted(self)) {
+        gDiagLines++;
+        fprintf(stderr, "UIDIAG-LAYOUTCALL t=%.3f <%s %p> frame=(%g,%g,%g,%g)\n", CFAbsoluteTimeGetCurrent(), object_getClassName(self),
+                self, self->_frame.origin.x, self->_frame.origin.y, self->_frame.size.width, self->_frame.size.height);
+    }
     NS_EXTRA(NSView, self)->_needsLayout = NO;
 }
 
