@@ -151,7 +151,8 @@ int main(void) {
         CHECK(inkAround(columns, 16, 25));
         CHECK(inkAround(columns, 19, 16));
         CHECK(inkAround(columns, 24, 16));
-        CHECK(clearAround(columns, 16, 10));
+        CHECK(clearAround(columns, 10, 18));   // between the first two columns
+        CHECK(clearAround(columns, 16, 7));    // inside the pediment
     }
 
     NSBitmapImageRep *laptop = render(@"macbook.and.vision.pro");
