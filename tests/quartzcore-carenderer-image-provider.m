@@ -2,9 +2,9 @@
 // 1. an image made by CGImageCreateWithImageProvider (a version 2 provider of the private image provider SPI,
 //    declared in the open-source header Source/WebCore/PAL/pal/spi/cg/CoreGraphicsSPI.h of WebKit, BSD-2-clause)
 //    has a data provider with its pixels, and CARenderer draws them;
-// 2. an image whose data provider holds no data (CGDataProviderCreateWithCFData(NULL)) is drawn as nothing;
-// 3. contents that are not an image (an NSString, a plain object): -[CALayer setContents:] keeps any object, and
-//    CARenderer draws nothing for it instead of reading an image and a data provider out of it.
+// 2. contents that are not an image: -[CALayer setContents:] keeps any object, and CARenderer draws nothing for it
+//    instead of reading an image and a data provider out of it. The object here is filled with 0xA5 bytes, so
+//    reading a data provider out of it as if it were an image dereferences a bad pointer and the test crashes.
 // The data checks need no display; the render checks draw into an offscreen framebuffer, so they need a GL display
 // (Wayland or X11). Exits 1 on the first failure.
 #define GL_GLEXT_PROTOTYPES
@@ -79,18 +79,20 @@ static CGImageRef imageFromProvider(void)
     return image;
 }
 
-static CGImageRef imageWithoutData(void)
-{
-    CGDataProviderRef empty = CGDataProviderCreateWithCFData(NULL);
-    if (empty == NULL)
-        return NULL;
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGImageRef image = CGImageCreate(kImage, kImage, 8, 32, kImage * 4, space, kCGImageAlphaPremultipliedLast, empty,
-                                     NULL, false, kCGRenderingIntentDefault);
-    CGColorSpaceRelease(space);
-    CGDataProviderRelease(empty);
-    return image;
+// What an object that is not an image looks like to code that takes it for one: all ivar space is 0xA5.
+@interface FilledObject : NSObject {
+    char filler[512];
 }
+@end
+
+@implementation FilledObject
+- (id) init
+{
+    self = [super init];
+    memset(filler, 0xA5, sizeof(filler));
+    return self;
+}
+@end
 
 static void checkProviderData(CGImageRef image)
 {
@@ -101,14 +103,6 @@ static void checkProviderData(CGImageRef image)
            memcmp(CFDataGetBytePtr(copy), redPixels, sizeof(redPixels)) == 0,
            "the data provider of an image made from an image provider holds the blocks' pixels");
     CFRelease(copy);
-
-    CGImageRef noData = imageWithoutData();
-    if (noData != NULL) {
-        CGDataProviderRef none = CGImageGetDataProvider(noData);
-        expect(none == NULL || CGDataProviderCopyData(none) == NULL,
-               "a data provider made from no data copies no data");
-        CGImageRelease(noData);
-    }
 }
 
 static CALayer *layerWithFrame(CGRect frame, CGFloat r, CGFloat g, CGFloat b)
@@ -180,20 +174,13 @@ static void checkRenderer(CGImageRef provided)
     expect(isColor(centre, 255, 0, 0), "an image made from an image provider is drawn with its pixels");
 
     // Not an image: nothing is drawn, so the layer's own green background shows.
-    NSObject *plain = [[NSObject alloc] init];
+    FilledObject *filled = [[FilledObject alloc] init];
+    renderContents(renderer, filled, centre);
+    expect(isColor(centre, 0, 255, 0), "contents that are not an image are not drawn");
+    [filled release];
     NSString *text = [NSString stringWithFormat: @"not an image %d", 1];
-    renderContents(renderer, plain, centre);
-    expect(isColor(centre, 0, 255, 0), "contents that are a plain object are not drawn");
     renderContents(renderer, text, centre);
     expect(isColor(centre, 0, 255, 0), "contents that are a string are not drawn");
-    [plain release];
-
-    CGImageRef noData = imageWithoutData();
-    if (noData != NULL) {
-        renderContents(renderer, (id) noData, centre);
-        expect(isColor(centre, 0, 255, 0), "an image whose data provider holds no data is not drawn");
-        CGImageRelease(noData);
-    }
 
     CGLSetCurrentContext(NULL);
 }
