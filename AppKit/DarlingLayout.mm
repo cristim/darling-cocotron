@@ -63,7 +63,8 @@ BOOL DarlingLayoutIsPlacing(NSView *view) {
     return viewBeingPlaced != nil && view != nil && (view == viewBeingPlaced || [view isDescendantOf:viewBeingPlaced]);
 }
 
-static std::map<std::string, std::pair<uint64_t, double>> traceEvents;
+// A pointer: a global with a destructor would register it with __cxa_atexit, which AppKit does not bind.
+static std::map<std::string, std::pair<uint64_t, double>> *traceEventsPointer;
 static bool traceEnabled() {
     static int enabled = -1;
     if (enabled < 0) enabled = getenv("DARLING_LAYOUT_TRACE") != NULL;
@@ -79,7 +80,8 @@ void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double 
     Dl_info info;
     long offset = caller && dladdr(caller, &info) ? (long)((char *)caller - (char *)info.dli_fbase) : 0;
     snprintf(key, sizeof key, "%s %s +0x%lx", event, object ? class_getName(object_getClass(object)) : "-", offset);
-    auto &entry = traceEvents[key];
+    if (!traceEventsPointer) traceEventsPointer = new std::map<std::string, std::pair<uint64_t, double>>();
+    auto &entry = (*traceEventsPointer)[key];
     entry.first++;
     entry.second += microseconds;
 }
@@ -924,7 +926,8 @@ void DarlingLayoutTraceDump(NSWindow *window) {
     double now = traceNow();
     if (now - last < 5) return;
     last = now;
-    for (auto &entry : traceEvents)
+    if (traceEventsPointer)
+    for (auto &entry : *traceEventsPointer)
         if (entry.second.first >= 10)
             NSLog(@"LTRACE %s n=%llu us=%.0f", entry.first.c_str(), (unsigned long long)entry.second.first, entry.second.second);
     NSView *content = [window contentView];
