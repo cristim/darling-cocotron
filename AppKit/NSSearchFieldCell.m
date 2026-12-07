@@ -112,8 +112,11 @@ static NSButtonCell *defaultButtonCell(NSString *imageName) {
     return copy;
 }
 
+// The recent searches are an array of strings, empty when there are none: the property is declared
+// as a non-optional array of strings in Swift (documented), and Swift code reads it without a nil check.
+// A cell that was never given searches answers an empty array, not nil.
 - (NSArray *) recentSearches {
-    return _recentSearches;
+    return _recentSearches != nil ? _recentSearches : [NSArray array];
 }
 
 - (NSString *) recentsAutosaveName {
