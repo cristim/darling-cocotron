@@ -531,11 +531,30 @@ private:
             size_t group = find(entry->second);
             return !determined.count(group) && chosen.insert(group).second;
         };
+        // A width or height that nothing but the view's own floor (>= 0) mentions is kept the same way, at the size of the view's
+        // frame: no other view's result depends on it, and without it the pass answers 0 for a size an application gave such a
+        // view from its own layout code. By inference from the origin observation (not run on macOS; probe P30,
+        // xcode-mac-requests item 20); tier 3. Test: tests/appkit-layout-underconstrained-size.m
+        std::vector<kiwi::Variable> mentioned;
+        auto mention = [&](const kiwi::Constraint &constraint) {
+            for (const kiwi::Term &term : constraint.expression().terms())
+                if (term.coefficient() != 0) mentioned.push_back(term.variable());
+        };
+        for (const Item &item : required) mention(item.constraint);
+        for (const auto &tier : optional)
+            for (const Soft &item : tier.second) mention(item.constraint);
+        std::sort(mentioned.begin(), mentioned.end());
+        auto mentions = [&](const kiwi::Variable &v) {
+            auto range = std::equal_range(mentioned.begin(), mentioned.end(), v);
+            return range.second - range.first;
+        };
         for (NSView *view : traversal) {
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
             bool keepX = keeps(g.x, fixedX, chosenX), keepY = keeps(g.y, fixedY, chosenY);
-            if (!keepX && !keepY) continue;
+            // The floor of build() is the one mention of a size nothing else constrains.
+            bool keepWidth = mentions(g.width) == 1, keepHeight = mentions(g.height) == 1;
+            if (!keepX && !keepY && !keepWidth && !keepHeight) continue;
             NSView *parent = [view superview];
             Geometry &p = geometry.at(parent);
             // The inverse of applyResults: the frame less the parent's bounds origin, which a clip view does not add.
@@ -551,6 +570,10 @@ private:
                 else
                     add(p.y + p.height - g.y - g.height == origin.y);
             }
+            if (keepWidth)
+                add(g.width == std::max<double>(0, [view frame].size.width));
+            if (keepHeight)
+                add(g.height == std::max<double>(0, [view frame].size.height));
         }
         generatedOwner = nil;
     }
