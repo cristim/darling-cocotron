@@ -4072,7 +4072,7 @@ extern void DarlingUITrace(NSString *format, ...);
     NSRect visibleRect = [self visibleRect];
     {
         static int used;
-        if ([[self superview] isKindOfClass: [NSTableCellView class]] && DarlingUITraceBudget(&used, 120))
+        if (DarlingUITraceBudget(&used, 120) && [[self superview] isKindOfClass: [NSTableCellView class]])
             DarlingUITrace(@"VIEW %@ %p displayRectIgnoringOpacity rect=%@ visibleRect=%@ frame=%@ canDraw=%d hidden=%d superFrame=%@", NSStringFromClass([self class]), self,
                 NSStringFromRect(rect), NSStringFromRect(visibleRect), NSStringFromRect([self frame]), [self canDraw] ? 1 : 0, [self isHidden] ? 1 : 0,
                 NSStringFromRect([[self superview] frame]));
