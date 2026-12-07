@@ -87,6 +87,18 @@ void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double 
     entry.first++;
     entry.second += microseconds;
 }
+// Frames that changed by less than 0.01 in every component, as they are set (the first 150).
+void DarlingLayoutTraceFrame(NSView *view, NSRect before, NSRect after, BOOL inLayout) {
+    static int logged;
+    if (!lspinOn() || logged >= 150) return;
+    double d = std::max(std::max(fabs(before.origin.x - after.origin.x), fabs(before.origin.y - after.origin.y)),
+                        std::max(fabs(before.size.width - after.size.width), fabs(before.size.height - after.size.height)));
+    if (d >= 0.01) return;
+    ++logged;
+    NSLog(@"LSPIN jitter %s inLayout=%d placing=%d before=%.17g,%.17g,%.17g,%.17g after=%.17g,%.17g,%.17g,%.17g", class_getName(object_getClass(view)), inLayout,
+          (int)DarlingLayoutIsPlacing(view), before.origin.x, before.origin.y, before.size.width, before.size.height, after.origin.x, after.origin.y,
+          after.size.width, after.size.height);
+}
 static void lspinSummary(double now) {
     if (lspinLastSummaryUs == 0) { lspinLastSummaryUs = now; if (lspinStartUs == 0) lspinStartUs = now; return; }
     if (now - lspinLastSummaryUs < 1e6) return;
@@ -778,7 +790,7 @@ private:
                          (long)[item.source secondAttribute], (long)[item.source relation], [item.source constant]);
             } else {
                 double old = isNew ? 0 : found->second.expression().constant();
-                snprintf(buf, sizeof buf, "%s generated(owner=%s ord=%d const %g->%g) ", isNew ? "NEW" : "CHANGED",
+                snprintf(buf, sizeof buf, "%s generated(owner=%s ord=%d const %.17g->%.17g) ", isNew ? "NEW" : "CHANGED",
                          class_getName(object_getClass(owner)), item.key.ordinal, old, item.constraint.expression().constant());
             }
             out += buf;

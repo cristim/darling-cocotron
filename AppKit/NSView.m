@@ -1980,6 +1980,7 @@ static void frameInputChanged(NSView *self) {
 static BOOL applyFrame(NSView *self, NSRect frame) {
     if (NSEqualRects(self->_frame, frame))
         return NO;
+    DarlingLayoutTraceFrame(self, self->_frame, frame, layoutPhaseDepth > 0);
 
     NSSize oldSize = self->_bounds.size;
 

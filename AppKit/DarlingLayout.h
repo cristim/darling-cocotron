@@ -38,6 +38,7 @@ void DarlingLayoutInputsChangedInWindow(NSWindow *window);
 uint64_t DarlingLayoutGeneration(void);
 // lspin stage only (throwaway): DARLING_LSPIN_TRACE=1 counts events per name, object class and caller.
 void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double microseconds);
+void DarlingLayoutTraceFrame(NSView *view, NSRect before, NSRect after, BOOL inLayout);
 typedef enum { DarlingLayoutKindLayout = 0, DarlingLayoutKindWindowFit = 1 } DarlingLayoutKind;
 uint64_t DarlingLayoutLastGeneration(NSView *root, DarlingLayoutKind kind);
 void DarlingLayoutSetLastGeneration(NSView *root, DarlingLayoutKind kind, uint64_t generation);
