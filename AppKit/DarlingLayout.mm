@@ -13,6 +13,7 @@
 #include <cmath>
 #include <algorithm>
 #include <string>
+#include <functional>
 #include <time.h>
 #include <dlfcn.h>
 
@@ -72,7 +73,7 @@ static double lspinNow() {
 }
 // Counters are plain statics of trivial types (a global with a destructor needs __cxa_atexit, which AppKit does not bind).
 static uint64_t lspinSolves, lspinScratch, lspinTiersOnly, lspinUnchangedSolves, lspinRemovals, lspinLines, lspinCalls, lspinTemporary;
-static double lspinBuildUs, lspinSolveUs, lspinApplyUs, lspinMaxSolveUs, lspinStartUs, lspinLastSummaryUs;
+static double lspinTierAddUs, lspinTierUpdateUs, lspinTierRemoveUs, lspinTierRefreezeUs, lspinBuildUs, lspinSolveUs, lspinApplyUs, lspinMaxSolveUs, lspinStartUs, lspinLastSummaryUs;
 static uint64_t lspinSumRequired, lspinSumSoft, lspinSumViews;
 static std::map<std::string, std::pair<uint64_t, double>> *lspinEventsPointer;
 void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double microseconds) {
@@ -90,14 +91,14 @@ static void lspinSummary(double now) {
     if (lspinLastSummaryUs == 0) { lspinLastSummaryUs = now; if (lspinStartUs == 0) lspinStartUs = now; return; }
     if (now - lspinLastSummaryUs < 1e6) return;
     NSLog(@"LSPIN summary t=%.1fs window=%.2fs calls=%llu temporaryEngines=%llu solves=%llu scratch=%llu tiersOnly=%llu unchanged=%llu "
-          "removeConstraint=%llu build_us=%.0f solve_us=%.0f apply_us=%.0f maxSolve_us=%.0f avgViews=%.0f avgRequired=%.0f avgSoft=%.0f",
+          "removeConstraint=%llu tierAdd_us=%.0f tierUpdate_us=%.0f tierRemove_us=%.0f tierRefreeze_us=%.0f build_us=%.0f solve_us=%.0f apply_us=%.0f maxSolve_us=%.0f avgViews=%.0f avgRequired=%.0f avgSoft=%.0f",
           (now - lspinStartUs) / 1e6, (now - lspinLastSummaryUs) / 1e6, (unsigned long long)lspinCalls, (unsigned long long)lspinTemporary,
           (unsigned long long)lspinSolves, (unsigned long long)lspinScratch, (unsigned long long)lspinTiersOnly,
-          (unsigned long long)lspinUnchangedSolves, (unsigned long long)lspinRemovals, lspinBuildUs, lspinSolveUs, lspinApplyUs,
+          (unsigned long long)lspinUnchangedSolves, (unsigned long long)lspinRemovals, lspinTierAddUs, lspinTierUpdateUs, lspinTierRemoveUs, lspinTierRefreezeUs, lspinBuildUs, lspinSolveUs, lspinApplyUs,
           lspinMaxSolveUs, lspinSolves ? (double)lspinSumViews / lspinSolves : 0, lspinSolves ? (double)lspinSumRequired / lspinSolves : 0,
           lspinSolves ? (double)lspinSumSoft / lspinSolves : 0);
     lspinCalls = lspinTemporary = lspinSolves = lspinScratch = lspinTiersOnly = lspinUnchangedSolves = lspinRemovals = 0;
-    lspinBuildUs = lspinSolveUs = lspinApplyUs = lspinMaxSolveUs = 0;
+    lspinTierAddUs = lspinTierUpdateUs = lspinTierRemoveUs = lspinTierRefreezeUs = lspinBuildUs = lspinSolveUs = lspinApplyUs = lspinMaxSolveUs = 0;
     lspinSumRequired = lspinSumSoft = lspinSumViews = 0;
     lspinLastSummaryUs = now;
     if (lspinEventsPointer) {
@@ -759,8 +760,44 @@ private:
         return out;
     }
 
+    // lspin stage only: the connected components of the variables, joined by every constraint of the pass.
+    std::string lspinComponents() const {
+        std::map<kiwi::Variable, kiwi::Variable> up;
+        std::function<kiwi::Variable(const kiwi::Variable &)> find = [&](const kiwi::Variable &v) {
+            auto entry = up.emplace(v, v);
+            if (entry.first->second.equals(v)) return v;
+            kiwi::Variable root = find(entry.first->second);
+            entry.first->second = root;
+            return root;
+        };
+        std::vector<kiwi::Constraint> all;
+        for (const Item &item : required) all.push_back(item.constraint);
+        for (const auto &tier : optional) for (const Soft &item : tier.second) all.push_back(item.constraint);
+        for (const kiwi::Constraint &constraint : all) {
+            const auto &terms = constraint.expression().terms();
+            for (size_t i = 1; i < terms.size(); ++i) {
+                kiwi::Variable a = find(terms[0].variable()), b = find(terms[i].variable());
+                if (!a.equals(b)) up[a] = b;
+            }
+            if (!terms.empty()) find(terms[0].variable());
+        }
+        std::map<kiwi::Variable, std::pair<size_t, size_t>> sizes; // variables, constraints
+        for (auto &entry : up) ++sizes[find(entry.first)].first;
+        for (const kiwi::Constraint &constraint : all)
+            if (!constraint.expression().terms().empty()) ++sizes[find(constraint.expression().terms()[0].variable())].second;
+        std::vector<std::pair<size_t, size_t>> list;
+        for (auto &entry : sizes) list.push_back(entry.second);
+        std::sort(list.begin(), list.end(), [](const std::pair<size_t, size_t> &a, const std::pair<size_t, size_t> &b) { return a.second > b.second; });
+        char buf[500];
+        int n = snprintf(buf, sizeof buf, "components=%zu largest(vars/constraints):", list.size());
+        for (size_t i = 0; i < list.size() && i < 6 && n < 450; ++i)
+            n += snprintf(buf + n, sizeof buf - n, " %zu/%zu", list[i].first, list[i].second);
+        return buf;
+    }
+
     void solve() {
         double started = lspinNow();
+        double addBefore = lspinTierAddUs, updateBefore = lspinTierUpdateUs, removeBefore = lspinTierRemoveUs, refreezeBefore = lspinTierRefreezeUs;
         build();
         double built = lspinNow();
         ++counts.passes;
@@ -788,12 +825,13 @@ private:
         if (how[0] != 'u' && (lspinLines < 700 || finished - built > 20000)) {
             ++lspinLines;
             NSLog(@"LSPIN solve %s t=%.2fs mode=%s root=%s@%p window=%s views=%zu guides=%zu vars=%zu required=%zu soft=%zu tiers=%zu tierSolves=%llu "
-                  "removeConstraint=%llu build_us=%.0f solve_us=%.0f%s%s",
+                  "removeConstraint=%llu build_us=%.0f solve_us=%.0f tier(add/update/remove/refreeze)_us=%.0f/%.0f/%.0f/%.0f%s%s",
                   how, (started - lspinStartUs) / 1e6, mode == LayoutMode ? "layout" : "fit", class_getName(object_getClass(root)), root,
                   [root window] ? class_getName(object_getClass([root window])) : "-", traversal.size(), guides.size(),
                   (traversal.size() + guides.size()) * 4, required.size(), soft, optional.size(),
                   (unsigned long long)(counts.tierSolves - tiersBefore), (unsigned long long)(lspinRemovals - removalsBefore),
-                  built - started, finished - built, why.empty() ? "" : " why: ", why.c_str());
+                  built - started, finished - built, lspinTierAddUs - addBefore, lspinTierUpdateUs - updateBefore, lspinTierRemoveUs - removeBefore, lspinTierRefreezeUs - refreezeBefore, why.empty() ? "" : " why: ", why.c_str());
+            if (how[0] == 's') NSLog(@"LSPIN   graph %s", lspinComponents().c_str());
         }
         lspinSummary(finished);
     }
@@ -879,20 +917,29 @@ private:
             Tier &tier = tiers.back();
             std::vector<kiwi::Constraint> soft;
             soft.reserve(tier.items.size());
+            double tierStarted = lspinNow();
             for (const Soft &item : tier.items) {
                 soft.push_back(item.constraint | 1.0);
                 solver.addConstraint(soft.back());
             }
+            double tierAdded = lspinNow();
             solver.updateVariables();
+            double tierUpdated = lspinNow();
             for (const Soft &item : tier.items) {
                 if (satisfied(item.constraint))
                     tier.frozen.push_back(item.constraint | kiwi::strength::required);
                 else
                     tier.frozen.push_back(item.constraint.expression() == item.constraint.expression().value());
             }
+            double tierFrozen = lspinNow();
             for (const auto &constraint : soft) solver.removeConstraint(constraint);
             lspinRemovals += soft.size();
+            double tierRemoved = lspinNow();
             for (const auto &constraint : tier.frozen) solver.addConstraint(constraint);
+            if (tierStarted) {
+                lspinTierAddUs += tierAdded - tierStarted; lspinTierUpdateUs += tierUpdated - tierAdded;
+                lspinTierRemoveUs += tierRemoved - tierFrozen; lspinTierRefreezeUs += lspinNow() - tierRemoved;
+            }
         }
         solver.updateVariables();
     }
