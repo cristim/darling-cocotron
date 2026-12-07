@@ -3208,6 +3208,8 @@ static char inputContextKey;
         return;
 
     // STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): trace the sync of the host of a SwiftUI strip
+    if (getenv("EDTABS_NOSYNC") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL)
+        return; // STAGE-ONLY experiment: the sublayers of the strip host are left as the program put them
     BOOL edtabsTrace = getenv("EDTABS_SYNCLOG") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL;
     if (edtabsTrace) {
         fprintf(stderr, "EDTABS-SYNC enter subviews=%lu sublayers=%lu:", (unsigned long) [_subviews count], (unsigned long) [[_layer sublayers] count]);
