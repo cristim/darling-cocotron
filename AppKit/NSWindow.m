@@ -1098,7 +1098,7 @@ static NSArray *onScreenWindowDescriptions(void) {
     for (NSUInteger i = 0; i < 3; i++)
         [NS_EXTRA(NSWindow, self)->_standardWindowButtons[i] release];
     [NS_EXTRA(NSWindow, self)->_animations release];
-    [NS_EXTRA(NSWindow, self)->_tabGroup _windowWillDeallocate];
+    [NS_EXTRA(NSWindow, self)->_tabGroup _windowWillDeallocate: self];
     [NS_EXTRA(NSWindow, self)->_tabGroup release];
     [NS_EXTRA(NSWindow, self)->_separatorTrackingAdapters release];
     [NS_EXTRA(NSWindow, self)->_tabbingIdentifier release];
@@ -2115,6 +2115,12 @@ static NSArray *onScreenWindowDescriptions(void) {
         NS_EXTRA(NSWindow, self)->_tabGroup = group;
     }
     return group;
+}
+
+- (void) _setTabGroup: (NSWindowTabGroup *) group {
+    [group retain];
+    [NS_EXTRA(NSWindow, self)->_tabGroup release];
+    NS_EXTRA(NSWindow, self)->_tabGroup = group;
 }
 
 - (BOOL) _participatesInTabbing {
