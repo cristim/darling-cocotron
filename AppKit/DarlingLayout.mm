@@ -16,7 +16,6 @@
 #include <sys/time.h>
 #include <dlfcn.h>
 #include <pthread.h>
-#include <libgen.h>
 
 // Layout guides take part as rectangles without a view. The solved frame
 // is set on the guide, measured from its owning view's own origin.
@@ -106,10 +105,14 @@ void DarlingLayoutTraceFrame(NSView *view, NSRect oldFrame, NSRect newFrame, int
     const char *cls = class_getName(object_getClass(view));
     if (!strstr(cls, "HostedSwiftUI") && !strstr(cls, "HostingView")) return;
     static std::map<std::string, int> *counts;
+    static pthread_mutex_t countsLock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&countsLock);
     if (!counts) counts = new std::map<std::string, int>();
-    if (++(*counts)[cls] > 30) return;
+    int count = ++(*counts)[cls];
+    pthread_mutex_unlock(&countsLock);
+    if (count > 30) return;
     char line[3000];
-    int n = snprintf(line, sizeof line, "LTRACE-BT %s #%d main=%d phase=%d placing=%d old=%g,%g,%g,%g new=%g,%g,%g,%g super=%s :", cls, (*counts)[cls],
+    int n = snprintf(line, sizeof line, "LTRACE-BT %s #%d main=%d phase=%d placing=%d old=%g,%g,%g,%g new=%g,%g,%g,%g super=%s :", cls, count,
                      (int)[NSThread isMainThread], layoutPhaseDepth, (int)DarlingLayoutIsPlacing(view),
                      oldFrame.origin.x, oldFrame.origin.y, oldFrame.size.width, oldFrame.size.height,
                      newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height,
@@ -123,9 +126,8 @@ void DarlingLayoutTraceFrame(NSView *view, NSRect oldFrame, NSRect newFrame, int
         void **next = (void **)fp[0];
         Dl_info info;
         if (ret && dladdr(ret, &info) && info.dli_fname) {
-            char path[1024];
-            strlcpy(path, info.dli_fname, sizeof path);
-            const char *base = basename(path);
+            const char *slash = strrchr(info.dli_fname, '/');
+            const char *base = slash ? slash + 1 : info.dli_fname;
             long offset = (long)((char *)ret - (char *)info.dli_fbase);
             if (ourImage(base) && info.dli_sname)
                 n += snprintf(line + n, sizeof line - n, " %s+0x%lx(%s)", base, offset, info.dli_sname);
