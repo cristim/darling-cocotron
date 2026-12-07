@@ -900,8 +900,8 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
     for (NSMenuItem *item in items) {
         if (tr && [[item keyEquivalent] length] &&
             [[item keyEquivalent] caseInsensitiveCompare: [event charactersIgnoringModifiers]] == NSOrderedSame)
-            DarlingUITrace(@"menu '%@' item '%@' has the key '%@' with mask 0x%lx; event flags 0x%lx matches=%d", [self title],
-                [item title], [item keyEquivalent], (unsigned long) [item keyEquivalentModifierMask],
+            DarlingUITrace(@"menu '%@' item %p '%@' class=%@ has the key '%@' with mask 0x%lx; event flags 0x%lx matches=%d", [self title],
+                item, [item title], NSStringFromClass([item class]), [item keyEquivalent], (unsigned long) [item keyEquivalentModifierMask],
                 (unsigned long) [event modifierFlags],
                 NSKeyEquivalentMatchesEvent([item keyEquivalent], [item keyEquivalentModifierMask], event) ? 1 : 0);
         if (NSKeyEquivalentMatchesEvent([item keyEquivalent],

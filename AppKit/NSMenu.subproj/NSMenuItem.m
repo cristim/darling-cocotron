@@ -30,6 +30,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSAccessibility.h>
 #import "../NSAccessibilityStorage.h"
 
+// STAGE-ONLY TRACE (never upstream): DARLING_UI_TRACE=1 logs how an item gets its key equivalent, mask and title.
+extern BOOL DarlingUITraceBudget(int *used, int max);
+extern NSString *DarlingUITraceCaller(void *address);
+extern void DarlingUITrace(NSString *format, ...);
+
 // Not declared in a public header.
 APPKIT_EXPORT NSString *const NSAppleMenuName;
 NSString *const NSAppleMenuName = @"NSAppleMenu";
@@ -100,6 +105,10 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenuItem, badge, _badge, NSMenuItemBadge *, badge, 
 // -initWithTitle:action:keyEquivalent:, which a subclass need not have (a Swift subclass that only
 // inherits init(coder:) does not, and a call to it there is a fatal error).
 static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, NSString *keyEquivalent) {
+    static int usedInit;
+    if (DarlingUITraceBudget(&usedInit, 1500))
+        DarlingUITrace(@"ITEMINIT item=%p class=%@ title='%@' key='%@' action=%s caller=%@", self, NSStringFromClass([self class]), title,
+            keyEquivalent, action ? sel_getName(action) : "NULL", DarlingUITraceCaller(__builtin_return_address(0)));
     self->_title = [title copy];
     objc_storeWeak(&NS_EXTRA(NSMenuItem, self)->_target, nil);
     NS_EXTRA(NSMenuItem, self)->_action = action;
@@ -420,6 +429,10 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
 }
 
 - (void) setTitle: (NSString *) title {
+    static int usedTitle;
+    if (DarlingUITraceBudget(&usedTitle, 1500))
+        DarlingUITrace(@"TITLESET item=%p class=%@ title='%@' key='%@' mask 0x%lx", self, NSStringFromClass([self class]), title,
+            NS_EXTRA(NSMenuItem, self)->_keyEquivalent, (unsigned long) NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask);
     title = [title copy];
     [_title autorelease];
     _title = title;
@@ -466,6 +479,11 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
 }
 
 - (void) setKeyEquivalent: (NSString *) keyEquivalent {
+    static int usedKey;
+    if (DarlingUITraceBudget(&usedKey, 1500))
+        DarlingUITrace(@"KEYSET item=%p class=%@ title='%@' key='%@' (mask now 0x%lx) caller=%@", self, NSStringFromClass([self class]),
+            self->_title, keyEquivalent, (unsigned long) NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask,
+            DarlingUITraceCaller(__builtin_return_address(0)));
     keyEquivalent = [keyEquivalent copy];
     [NS_EXTRA(NSMenuItem, self)->_keyEquivalent autorelease];
     NS_EXTRA(NSMenuItem, self)->_keyEquivalent = keyEquivalent;
@@ -473,6 +491,12 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
 }
 
 - (void) setKeyEquivalentModifierMask: (unsigned) mask {
+    static int usedMask;
+    if (DarlingUITraceBudget(&usedMask, 1500))
+        DarlingUITrace(@"MASKSET item=%p class=%@ title='%@' key='%@' mask 0x%lx -> 0x%lx caller=%@", self, NSStringFromClass([self class]),
+            self->_title, NS_EXTRA(NSMenuItem, self)->_keyEquivalent,
+            (unsigned long) NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask, (unsigned long) mask,
+            DarlingUITraceCaller(__builtin_return_address(0)));
     NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask = mask;
     [_menu itemChanged: self];
 }
