@@ -575,7 +575,10 @@ private:
                 unflipped[geometry.at(view).height] = {view, true};
             }
         std::map<NSView *, long> unflippedHeight;
-        auto decide = [&](const kiwi::Constraint &constraint) {
+        auto decide = [&](const Key &key, const kiwi::Constraint &constraint) {
+            // A subview's autoresizing constraints decide the view's height only through its height variable (see master).
+            id owner = (id)key.owner;
+            bool ofSubview = [owner isKindOfClass:[NSView class]] && [(NSView *)owner translatesAutoresizingMaskIntoConstraints];
             std::map<NSView *, std::pair<double, double>> coefficients;
             for (const kiwi::Term &term : constraint.expression().terms()) {
                 auto found = unflipped.find(term.variable());
@@ -584,11 +587,11 @@ private:
                 c += term.coefficient();
             }
             for (const auto &entry : coefficients)
-                if (std::fabs(entry.second.first - entry.second.second) > 1e-9) unflippedHeight[entry.first]++;
+                if (std::fabs(ofSubview ? entry.second.second : entry.second.first - entry.second.second) > 1e-9) unflippedHeight[entry.first]++;
         };
-        for (const Item &item : required) decide(item.constraint);
+        for (const Item &item : required) decide(item.key, item.constraint);
         for (const auto &tier : optional)
-            for (const Soft &item : tier.second) decide(item.constraint);
+            for (const Soft &item : tier.second) decide(item.key, item.constraint);
         for (NSView *view : traversal) {
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
