@@ -396,11 +396,16 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
 }
 
 // The object value of a pop-up cell is the index of its selected item (-1 for none). Setting it
-// selects by that index for a number, or by title for a string, and selects nothing for nil, a
-// number beyond the items or a title no item has. Not documented. Evidence: black-box observation
-// of NSPopUpButtonCell on macOS 26.1 (tier 2), 1 item: @0 -> index 0; @1, @5, @-1, nil -> index -1,
-// objectValue -1; @"item0" -> index 0; 0 items, @0 -> index -1. A title no item has selecting nothing is the
-// same rule for a string (not observed).
+// selects that index for a number, or for a string by the integer value of the string (a title is
+// not looked up), and selects nothing for nil, an index beyond the items or one below 0. The numeric
+// and string accessors do not follow the index: they say whether an item is selected (1 or 0, "1" or
+// "0"), and -setIntValue: and -setStringValue: leave the selection alone. Not documented. Evidence:
+// black-box observation of NSPopUpButtonCell and NSPopUpButton on macOS 26.1 (tier 2, Mac probes P35
+// and P39): 3 items, fresh: index 0, objectValue 0, intValue 1; selected 1 or 2: intValue/integerValue/
+// doubleValue 1, stringValue "1"; no selection: objectValue -1, those 0 and "0"; setObjectValue: @2 -> 2,
+// @9 -> -1, @"item1" and @"nothing" -> 0, nil -> -1; with no selection, setIntValue:1 and
+// setStringValue:@"item2" leave index -1. Not observed: floatValue (taken to be doubleValue), strings of
+// digits, the other value setters.
 // Test: appkit-popup-cell-set-object-value
 - (void) setObjectValue: (id<NSCopying>) value {
     NSInteger index = -1;
@@ -409,19 +414,46 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
     if (_menu == nil)
         return;
 
-    if ([(id) value isKindOfClass: [NSNumber class]]) {
-        index = [(NSNumber *) value integerValue];
+    if ([(id) value isKindOfClass: [NSNumber class]] || [(id) value isKindOfClass: [NSString class]]) {
+        index = [(id) value integerValue];
         if (index >= [self numberOfItems])
             index = -1;
-    } else if ([(id) value isKindOfClass: [NSString class]]) {
-        [self selectItemWithTitle: (NSString *) value];
-        return;
     }
     [self selectItemAtIndex: index];
 }
 
 - (id) objectValue {
     return [NSNumber numberWithInteger: [self indexOfSelectedItem]];
+}
+
+- (int) _hasSelectedItem {
+    return _menu != nil && [self indexOfSelectedItem] >= 0;
+}
+
+- (int) intValue {
+    return [self _hasSelectedItem];
+}
+
+- (NSInteger) integerValue {
+    return [self _hasSelectedItem];
+}
+
+- (float) floatValue {
+    return [self _hasSelectedItem];
+}
+
+- (double) doubleValue {
+    return [self _hasSelectedItem];
+}
+
+- (NSString *) stringValue {
+    return [self _hasSelectedItem] ? @"1" : @"0";
+}
+
+- (void) setIntValue: (int) value {
+}
+
+- (void) setStringValue: (NSString *) value {
 }
 
 // The state of the cell is NSCell's own, not the object value: a button cell derives its state from the object
