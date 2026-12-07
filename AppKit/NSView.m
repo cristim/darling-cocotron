@@ -3170,6 +3170,8 @@ static char inputContextKey;
     if (_layer == nil) {
         return;
     }
+    if (getenv("EDTABS_SYNCLOG") != NULL && _superview != nil && strstr(class_getName(object_getClass(_superview)), "CapsuleRoot") != NULL)
+        fprintf(stderr, "EDTABS-SYNC addLayerToSuperlayer v%p l%p superlayerOfIt=%p hostLayer=%p\n", (void *) self, (void *) _layer, (void *) [_layer superlayer], (void *) [_superview layer]);
     CALayer *superlayer = [_superview layer];
     if (superlayer != nil) {
         if ([_layer superlayer] != superlayer || NS_EXTRA(NSView, self)->_layerContext != nil) {
@@ -3205,6 +3207,17 @@ static char inputContextKey;
     if (_layer == nil)
         return;
 
+    // STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): trace the sync of the host of a SwiftUI strip
+    BOOL edtabsTrace = getenv("EDTABS_SYNCLOG") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL;
+    if (edtabsTrace) {
+        fprintf(stderr, "EDTABS-SYNC enter subviews=%lu sublayers=%lu:", (unsigned long) [_subviews count], (unsigned long) [[_layer sublayers] count]);
+        for (NSView *sv in _subviews)
+            fprintf(stderr, " v%p(l%p,%s)", (void *) sv, (void *) [sv layer], ([sv layer] != nil && [[sv layer] superlayer] == _layer) ? "in" : "out");
+        fprintf(stderr, " | current:");
+        for (CALayer *l in [_layer sublayers])
+            fprintf(stderr, " l%p", (void *) l);
+        fprintf(stderr, "\n");
+    }
     NSMutableArray *wanted = [NSMutableArray arrayWithCapacity: [_subviews count]];
     for (NSView *subview in _subviews) {
         CALayer *sublayer = [subview layer];
@@ -3226,6 +3239,8 @@ static char inputContextKey;
         }
     }
 
+    if (edtabsTrace)
+        fprintf(stderr, "EDTABS-SYNC changed=%d wanted=%lu\n", (int) changed, (unsigned long) [wanted count]);
     if (changed)
         [_layer setSublayers: ordered];
 }
@@ -3324,6 +3339,8 @@ static char inputContextKey;
 - (void) setLayer: (CALayer *) value {
     if (!NSViewLayersEnabled)
         return;
+    if (getenv("EDTABS_SYNCLOG") != NULL && _superview != nil && strstr(class_getName(object_getClass(_superview)), "CapsuleRoot") != NULL)
+        fprintf(stderr, "EDTABS-SYNC setLayer v%p old=l%p new=l%p\n", (void *) self, (void *) _layer, (void *) value);
 
     if (value != _layer) {
         [_subviews makeObjectsPerformSelector: @selector
