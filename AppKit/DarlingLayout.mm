@@ -308,7 +308,7 @@ private:
                 return false;
             if (solverSized) {
                 NSRect now = [view frame];
-                if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
+                if (now.origin.x != read.applied.origin.x || now.origin.y != read.applied.origin.y ||
                     now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
                     return false;
             }
