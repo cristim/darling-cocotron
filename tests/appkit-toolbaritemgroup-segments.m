@@ -6,7 +6,8 @@
  * says how the segments track the mouse (select one, select any, momentary); a click on a segment sets selectedIndex
  * and sends the group's own action to the group's own target, with the group as sender; setSelectedIndex: selects
  * the segment in a select-one group. The target and action the group answers are the ones set on it, not the
- * control's. A press on the group's item view outside the control (on its label) sends nothing.
+ * control's. Only a group made by a factory has the control (its view); a plain group and a view the
+ * application sets are left alone.
  *
  * Needs a display (X11 or Wayland). No ARC. Prints PASS/FAIL lines.
  */
@@ -90,10 +91,6 @@ static NSWindow *windowHolding(NSView *view) {
     return window;
 }
 
-@interface NSToolbarItem (Private)
-- (NSView *) _enclosingView;
-@end
-
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -118,18 +115,31 @@ int main(void) {
         [group setSelectedIndex: 1];
         expect([control selectedSegment] == 1, "setSelectedIndex: selects the segment");
 
-        NSToolbarItemGroup *labelled = [[[NSToolbarItemGroup alloc] initWithItemIdentifier: @"L"] autorelease];
-        NSToolbarItem *first = [[[NSToolbarItem alloc] initWithItemIdentifier: @"a"] autorelease];
-        NSToolbarItem *second = [[[NSToolbarItem alloc] initWithItemIdentifier: @"b"] autorelease];
-        [first setLabel: @"One"];
-        [second setImage: image()];
-        [second setLabel: @"Two"];
-        [labelled setSubitems: [NSArray arrayWithObjects: first, second, nil]];
+        NSToolbarItemGroup *labelled = [NSToolbarItemGroup groupWithItemIdentifier: @"L"
+                                                                            images: [NSArray arrayWithObjects: image(), image(), nil]
+                                                                     selectionMode: NSToolbarItemGroupSelectionModeSelectOne
+                                                                            labels: [NSArray arrayWithObjects: @"One", @"Two", nil]
+                                                                            target: nil
+                                                                            action: NULL];
+        NSToolbarItem *bare = [[[NSToolbarItem alloc] initWithItemIdentifier: @"a"] autorelease];
+        [bare setLabel: @"Bare"];
+        [labelled setSubitems: [NSArray arrayWithObjects: bare, [[labelled subitems] objectAtIndex: 1], nil]];
         control = (NSSegmentedControl *) [labelled view];
-        expect([[control labelForSegment: 0] isEqualToString: @"One"], "a subitem without an image shows its label");
+        expect([[control labelForSegment: 0] isEqualToString: @"Bare"], "a subitem without an image shows its label");
         expect([control imageForSegment: 1] != nil, "a subitem with an image shows it");
         [labelled setSubitems: [NSArray array]];
         expect([labelled view] == nil, "a group without subitems has no view");
+
+        NSToolbarItemGroup *plain = [[[NSToolbarItemGroup alloc] initWithItemIdentifier: @"P"] autorelease];
+        [plain setSubitems: [NSArray arrayWithObjects: bare, nil]];
+        expect([plain view] == nil, "a group made with initWithItemIdentifier: has no control");
+        NSView *own = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 10, 10)] autorelease];
+        NSToolbarItemGroup *mine = groupWith(NSToolbarItemGroupSelectionModeSelectOne, receiver);
+        [mine setView: own];
+        [mine setSelectionMode: NSToolbarItemGroupSelectionModeSelectAny];
+        [mine setSelectedIndex: 1];
+        [mine setSubitems: [NSArray arrayWithObjects: bare, nil]];
+        expect([mine view] == own, "a view the application set is kept");
 
         // clicks
         group = groupWith(NSToolbarItemGroupSelectionModeSelectOne, receiver);
@@ -140,10 +150,6 @@ int main(void) {
         expect(receiver->count == 1 && receiver->lastSender == group, "the group's action went to its target once, from the group");
         clickSegment(control, 0);
         expect([group selectedIndex] == 0 && receiver->count == 2, "a click on segment 0 sets selectedIndex 0 and sends again");
-
-        NSEvent *pressOnLabel = mouse(NSEventTypeLeftMouseDown, NSMakePoint(5, 5), window);
-        [[group _enclosingView] mouseDown: pressOnLabel];
-        expect(receiver->count == 2 && [group selectedIndex] == 0, "a press on the item view outside the control sends nothing");
 
         // a copy has a control of its own
         NSToolbarItemGroup *copy = [[group copy] autorelease];

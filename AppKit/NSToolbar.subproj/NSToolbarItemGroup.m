@@ -62,9 +62,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         }
         [subitems addObject: subitem];
     }
-    [group setSubitems: subitems];
     NS_EXTRA(NSToolbarItemGroup, group)->_hasSegmentedControl = YES;
     [group setSelectionMode: selectionMode];
+    [group setSubitems: subitems];
     [group setTarget: target];
     [group setAction: action];
     return group;
@@ -76,7 +76,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setSelectionMode: (NSToolbarItemGroupSelectionMode) mode {
     NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode = mode;
-    [NS_EXTRA(NSToolbarItemGroup, self)->_segments setTrackingMode: [self _trackingMode]];
+    [[self _ownedSegments] setTrackingMode: [self _trackingMode]];
+    [self _showSelectedIndex];
+}
+
+// The control the group made, while it is still the group's view (an application may replace the view, which
+// releases the control).
+- (NSSegmentedControl *) _ownedSegments {
+    NSSegmentedControl *control = NS_EXTRA(NSToolbarItemGroup, self)->_segments;
+
+    return control != nil && [self view] == (NSView *) control ? control : nil;
 }
 
 // How the segments track the mouse: select-one, select-any and momentary, as the selection mode names them
@@ -93,14 +102,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 }
 
-// The group is shown as a segmented control with a segment for each subitem, as the NSToolbarItemGroup documentation
-// describes a group of subitems; with no subitems it has no view. The segment shows the subitem's image, or its
+// A group made by one of the factories is shown as a segmented control with a segment for each subitem, as the
+// NSToolbarItemGroup documentation describes a group of subitems; with no subitems, or with a view the application
+// set, it keeps no control of its own. The segment shows the subitem's image, or its
 // label when it has no image, and is disabled with the subitem. The control keeps the group's own target and action
 // out of reach: it sends -_segmentClicked: to the group, which sends the group's action.
 - (void) _rebuildSegments {
     NSUInteger count = [_subitems count];
     NSSegmentedControl *control = nil;
 
+    if (!NS_EXTRA(NSToolbarItemGroup, self)->_hasSegmentedControl ||
+        ([self view] != nil && [self _ownedSegments] == nil))
+        return;
     if (count > 0) {
         control = [[[NSSegmentedControl alloc] initWithFrame: NSMakeRect(0, 0, 40 * count, 24)] autorelease];
         [control setSegmentCount: count];
@@ -123,11 +136,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) _showSelectedIndex {
-    NSSegmentedControl *control = NS_EXTRA(NSToolbarItemGroup, self)->_segments;
+    NSSegmentedControl *control = [self _ownedSegments];
     NSInteger index = [self selectedIndex];
 
     if (NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode == NSToolbarItemGroupSelectionModeSelectOne)
         [control setSelectedSegment: index < (NSInteger) [control segmentCount] ? index : -1];
+    else
+        [control setSelectedSegment: -1];
 }
 
 - (void) _segmentClicked: (NSSegmentedControl *) control {
@@ -200,12 +215,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NS_EXTRA(NSToolbarItemGroup, copy)->_selectionMode = NSToolbarItemGroupSelectionModeSelectOne;
     NS_EXTRA(NSToolbarItemGroup, copy)->_controlRepresentation = NSToolbarItemGroupControlRepresentationAutomatic;
     NS_EXTRA(NSToolbarItemGroup, copy)->_selectedIndexPlusOne = 0;
-    NS_EXTRA(NSToolbarItemGroup, copy)->_segments = nil;
+    // the copy's view is a copy of the control the original made: make it the copy's own control, then rebuild it
+    NS_EXTRA(NSToolbarItemGroup, copy)->_segments = [self _ownedSegments] != nil ? (NSSegmentedControl *) [copy view] : nil;
     [copy _rebuildSegments];
     return copy;
 }
 
 - (void) dealloc {
+    [[self _ownedSegments] setTarget: nil];
     [_subitems release];
     [super dealloc];
 }
