@@ -64,6 +64,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <pthread.h>
 #include <notify.h>
 #include <mach-o/dyld_priv.h>
+#include "DarlingMclickTrace.inc"
 
 @interface NSApplication (AppearancePrivate)
 - (void) _systemAppearanceDidChange;
