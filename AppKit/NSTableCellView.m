@@ -27,13 +27,10 @@
 
 @synthesize textField = _textField;
 @synthesize imageView = _imageView;
+@synthesize objectValue = _objectValue;  // the getter stays synthesized; only the setter is explicit, for the trace
 extern BOOL DarlingUITraceBudget(int *used, int max);
 extern NSString *DarlingUITraceCaller(void *address);
 extern void DarlingUITrace(NSString *format, ...);
-
-- (id) objectValue {
-    return _objectValue;
-}
 
 - (void) setObjectValue: (id) value {
     static int used;
