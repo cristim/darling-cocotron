@@ -780,11 +780,45 @@ static NSError *UntitledDocumentError(void) {
     return result;
 }
 
-// The open every public entry point shares: the document already open for the URL, else one made from the contents,
-// then shown. -openDocumentWithContentsOfFile:display: is the Mac OS 10.3 hook and wins when a subclass overrides it.
+// The open every entry point shares: the document already open for the URL, else one made from the contents, then shown.
 - (NSDocument *) _openDocumentWithContentsOfURL: (NSURL *) url
                                         display: (BOOL) display
                                           error: (NSError **) error
+{
+    NSDocument *result = [self documentForURL: url];
+
+    if (result == nil) {
+        NSError *type_error = nil;
+        NSString *type = [self typeForContentsOfURL: url
+                                              error: &type_error];
+
+        if (type_error) {
+            if (error) {
+                *error = type_error;
+            }
+            return result;
+        }
+
+        result = [self makeDocumentWithContentsOfURL: url
+                                              ofType: type
+                                               error: error];
+        if (result != nil) {
+            [self addDocument: result];
+            [result makeWindowControllers];
+            [self noteNewRecentDocument: result];
+        }
+    }
+    if (display)
+        [result showWindows];
+
+    return result;
+}
+
+// Kept for callers of the deprecated method. -openDocumentWithContentsOfFile:display: is the Mac OS 10.3 hook and wins when a
+// subclass overrides it.
+- openDocumentWithContentsOfURL: (NSURL *) url
+                        display: (BOOL) display
+                          error: (NSError **) error
 {
     IMP mine = [NSDocumentController instanceMethodForSelector: @selector
                                      (openDocumentWithContentsOfFile:display:)];
@@ -794,42 +828,6 @@ static NSError *UntitledDocumentError(void) {
     if ([url isFileURL] && mine != theirs)
         return [self openDocumentWithContentsOfFile: [url path]
                                             display: display];
-    else {
-        NSDocument *result = [self documentForURL: url];
-
-        if (result == nil) {
-            NSError *type_error = nil;
-            NSString *type = [self typeForContentsOfURL: url
-                                                  error: &type_error];
-
-            if (type_error) {
-                if (error) {
-                    *error = type_error;
-                }
-                return result;
-            }
-
-            result = [self makeDocumentWithContentsOfURL: url
-                                                  ofType: type
-                                                   error: error];
-            if (result != nil) {
-                [self addDocument: result];
-                [result makeWindowControllers];
-                [self noteNewRecentDocument: result];
-            }
-        }
-        if (display)
-            [result showWindows];
-
-        return result;
-    }
-}
-
-// Kept for callers of the deprecated method; the work is in the internal opener.
-- openDocumentWithContentsOfURL: (NSURL *) url
-                        display: (BOOL) display
-                          error: (NSError **) error
-{
     return [self _openDocumentWithContentsOfURL: url display: display error: error];
 }
 

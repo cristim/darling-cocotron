@@ -13,7 +13,8 @@
 //   - a file named in the process arguments is opened by an application that declares document types, also without it
 //     (the launch order is documented: -application:openFile: comes before -applicationDidFinishLaunching:);
 //   - -application:openFile: answers YES for a file that opened, NO for one that did not.
-// And for a controller that overrides only the synchronous method, the completion-handler method calls it.
+// And for a controller that overrides only the synchronous method (or only -openDocumentWithContentsOfFile:display:), the
+// completion-handler method calls it.
 // GUESS: that -application:openFile: and the recent documents menu open through the completion-handler method is not
 // documented; the argument launch of an application whose controller refuses the synchronous method is the evidence.
 //
@@ -89,6 +90,53 @@ static int errorsPresented; // -presentError: of the controller
 }
 @end
 
+// Overrides only the Mac OS 10.3 method, which the documentation puts in the same legacy rule.
+static int fileCalls;
+@interface FileController : NSDocumentController
+@end
+
+@implementation FileController
+- (id) openDocumentWithContentsOfFile: (NSString *) path display: (BOOL) display {
+    fileCalls++;
+    NSDocument *document = [[[ProbeDocument alloc] init] autorelease];
+    [self addDocument: document];
+    documentsRead++;
+    return document;
+}
+@end
+
+// The same, with the completion-handler method overridden too: that method is then not subject to the legacy rule.
+@interface FileStrictController : FileController
+@end
+
+@implementation FileStrictController
+- (void) openDocumentWithContentsOfURL: (NSURL *) url
+                               display: (BOOL) display
+                     completionHandler: (void (^)(NSDocument *, BOOL, NSError *)) handler {
+    [super openDocumentWithContentsOfURL: url display: display completionHandler: handler];
+}
+@end
+
+// Calls its handler on a later turn of the run loop, as an override that opens in the background does.
+@interface AsyncController : NSDocumentController
+@end
+
+@implementation AsyncController
+- (void) openDocumentWithContentsOfURL: (NSURL *) url
+                               display: (BOOL) display
+                     completionHandler: (void (^)(NSDocument *, BOOL, NSError *)) handler {
+    void (^copy)(NSDocument *, BOOL, NSError *) = [handler copy];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [super openDocumentWithContentsOfURL: url display: display completionHandler: copy];
+      [copy release];
+    });
+}
+- (BOOL) presentError: (NSError *) error {
+    errorsPresented++;
+    return YES;
+}
+@end
+
 static int failCase(const char *what) {
     fprintf(stderr, "FAIL: %s (documents read %d, synchronous calls %d, errors presented %d)\n", what, documentsRead,
             syncCalls, errorsPresented);
@@ -105,6 +153,17 @@ static int checkCase(const char *kind, NSString *file1, NSString *file2) {
             return failCase("the argument launch called the synchronous method");
         return 0;
     }
+    if (strcmp(kind, "async") == 0) {
+        // The result is still pending when application:openFile: returns: the file is taken as opened.
+        if (![controller application: NSApp openFile: file1] || documentsRead != 0)
+            return failCase("application:openFile: did not answer YES for an open that is still pending");
+        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.3]];
+        if (documentsRead != 1 || syncCalls != 0)
+            return failCase("the pending open did not finish");
+        [controller application: NSApp openFile: @"/nonexistent/argdoc-open"];
+        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.3]];
+        return errorsPresented == 1 ? 0 : failCase("the failure of the pending open was not presented once");
+    }
     __block NSDocument *got = nil;
     __block int handlerCalls = 0;
     [controller openDocumentWithContentsOfURL: [NSURL fileURLWithPath: file1]
@@ -117,6 +176,10 @@ static int checkCase(const char *kind, NSString *file1, NSString *file2) {
         return failCase("the completion-handler method did not open the file");
     if (strcmp(kind, "legacy") == 0)
         return syncCalls == 1 ? 0 : failCase("the synchronous override of a legacy controller was not called once");
+    if (strcmp(kind, "file") == 0)
+        return fileCalls == 1 ? 0 : failCase("the 10.3 override of a legacy controller was not called once");
+    if (strcmp(kind, "filestrict") == 0)
+        return fileCalls == 0 && documentsRead == 1 ? 0 : failCase("the 10.3 override was called although the completion-handler method is overridden");
     if (syncCalls != 0)
         return failCase("the completion-handler method called the synchronous method");
     if (![controller application: NSApp openFile: file2])
@@ -139,6 +202,12 @@ static int child(void) {
         // The first instance becomes the shared controller.
         if (strcmp(kind, "legacy") == 0)
             [[LegacyController alloc] init];
+        else if (strcmp(kind, "file") == 0)
+            [[FileController alloc] init];
+        else if (strcmp(kind, "filestrict") == 0)
+            [[FileStrictController alloc] init];
+        else if (strcmp(kind, "async") == 0)
+            [[AsyncController alloc] init];
         else
             [[StrictController alloc] init];
         NSApplication *app = [NSApplication sharedApplication];
@@ -217,6 +286,9 @@ int main(int argc, char **argv) {
         failures += spawnChild(exe, "argv", file1, file2, YES);
         failures += spawnChild(exe, "direct", file1, file2, NO);
         failures += spawnChild(exe, "legacy", file1, file2, NO);
+        failures += spawnChild(exe, "file", file1, file2, NO);
+        failures += spawnChild(exe, "filestrict", file1, file2, NO);
+        failures += spawnChild(exe, "async", file1, file2, NO);
         [fm removeItemAtPath: dir error: NULL];
     }
     if (failures == 0)
