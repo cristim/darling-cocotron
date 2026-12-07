@@ -1954,7 +1954,9 @@ static void updateLayerContextFrames(NSView *self) {
 // whose subviews it sizes too, only through the answers of the view's intrinsic size (a label that wraps at the width layout
 // gave it answers a height for it): it does not read the frame itself, nor the bounds of a parent for the frame of an
 // autoresizing subview. The content view is excluded, as the target of the fit is the size of the window. A layout pass
-// reads the frame in any case, as it keeps the position of a view that no constraint places.
+// reads the frame only for the origin and size that no constraint mentions (it keeps them, and no other view depends on
+// them), and solves the other components back, so it is made again for such a frame only if the frame moved one it solved
+// (DarlingLayoutPassNeeded).
 // A view that answers a size that depends on the frame of another view the solver sizes, and does not invalidate its
 // size when that frame changes, is not read again by the fit: the contract of -invalidateIntrinsicContentSize.
 static void frameInputChanged(NSView *self) {
