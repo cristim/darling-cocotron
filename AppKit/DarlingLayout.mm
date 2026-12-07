@@ -952,7 +952,17 @@ NSSize DarlingLayoutFittingSize(NSView *root) {
     return result;
 }
 
+// layfu stage only (throwaway, not for upstream): DARLING_LAYFU_COUNT=1 logs how many layout passes and window fits ran, every 25.
+static void layfuCount(int *counter, const char *what) {
+    static int on = -1;
+    if (on < 0) on = getenv("DARLING_LAYFU_COUNT") != NULL;
+    if (on && (__atomic_add_fetch(counter, 1, __ATOMIC_RELAXED) % 25) == 0)
+        NSLog(@"LAYFU %s=%d", what, __atomic_load_n(counter, __ATOMIC_RELAXED));
+}
+static int layfuPasses, layfuFits;
+
 void DarlingLayoutSubtree(NSView *root) {
+    layfuCount(&layfuPasses, "passes");
     bool temporary;
     Engine *engine = engineFor(root, Engine::LayoutMode, &temporary);
     try { engine->layout(root); }
@@ -963,6 +973,7 @@ void DarlingLayoutSubtree(NSView *root) {
 }
 
 NSSize DarlingLayoutPreferredSize(NSView *root, NSSize currentSize) {
+    layfuCount(&layfuFits, "fits");
     bool temporary;
     Engine *engine = engineFor(root, Engine::FitMode, &temporary);
     NSSize result = currentSize;
