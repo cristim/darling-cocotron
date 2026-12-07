@@ -3,7 +3,7 @@
 // displaying at every run loop wake.
 //
 // The layout pass used to answer 0 x 0 for the size nothing decides, and to count the application's frame as an input of
-// the next pass, so every display cycle was followed by a layout pass that zeroed the frame again and a display cycle in
+// the next pass, so every display cycle was followed by a layout pass that zeroed the size again and a display cycle in
 // which the application set it again, with the main thread busy for as long as the window was open.
 //
 // The layout passes are counted by the intrinsic size reads of a view nothing else touches, made outside the window fit
@@ -31,7 +31,8 @@ static long passReads, willDraws;
 
 static const NSRect appFrame = {{40, 25}, {300, 150}};
 
-// An application that lays its views out by hand when they are about to be drawn.
+// An application that lays its views out by hand when they are about to be drawn: it gives each view its size, and then
+// its place, with two calls (the frame is back where it started when the call ends).
 @interface Host : NSView
 @property(nonatomic, strong) NSArray<NSView *> *handLaidOut;
 @end
@@ -39,8 +40,10 @@ static const NSRect appFrame = {{40, 25}, {300, 150}};
 - (void)viewWillDraw
 {
     willDraws++;
-    for (NSView *view in self.handLaidOut)
-        [view setFrame:appFrame];
+    for (NSView *view in self.handLaidOut) {
+        [view setFrame:NSMakeRect(0, 0, appFrame.size.width, appFrame.size.height)];
+        [view setFrameOrigin:appFrame.origin];
+    }
     [super viewWillDraw];
 }
 @end
@@ -123,7 +126,6 @@ int main(void)
         NSView *loose = place([[NSView alloc] initWithFrame:NSMakeRect(5, 6, 70, 80)], host);
         NSView *positioned = place([[NSView alloc] initWithFrame:NSMakeRect(5, 6, 70, 80)], host);
         pin(NSLayoutAttributeLeading, positioned, host, 40);
-        pin(NSLayoutAttributeTop, positioned, host, 25);
         host.handLaidOut = @[loose, positioned];
 
         // Not laid out by the application: a view no constraint sizes, and one whose size the constraints decide.
@@ -146,10 +148,8 @@ int main(void)
         CHECK(passReads <= 1);
         CHECK(willDraws <= 2);
         CHECK_RECT([loose frame], appFrame);
-        // x is pinned to 40 and the width left open; the y the constraints do not mention is the application's
-        CHECK([positioned frame].origin.x == 40);
-        CHECK([positioned frame].size.width == 300);
-        CHECK([positioned frame].size.height == 150);
+        // x is pinned to the application's 40; nothing mentions y, the width or the height
+        CHECK_RECT([positioned frame], appFrame);
 
         // 2. A size no constraint decides stays what the view had when layout runs for another reason; the origin was already so.
         [content setNeedsLayout:YES];
@@ -171,12 +171,27 @@ int main(void)
         // 4. A move of a view no constraint places, by the application, is no reason to lay the window out again.
         passReads = 0;
         for (int i = 0; i < 20; i++) {
-            [untouched setFrame:NSMakeRect(5 + i, 300, 70 + i, 80)];
+            [untouched setFrameOrigin:NSMakePoint(5 + i, 300 + i)];
             wake();
         }
         fprintf(stderr, "20 wakes with a moved unconstrained view: layout pass reads %ld\n", passReads);
         CHECK(passReads <= 1);
-        CHECK_RECT([untouched frame], NSMakeRect(24, 300, 89, 80));
+        CHECK_RECT([untouched frame], NSMakeRect(24, 319, 70, 80));
+
+        // 5. A new size of such a view is laid out: the subviews that constraints place in it follow it (its top edge is
+        // placed from its height in a view that is not flipped), and its own -layout is sent.
+        NSView *container = place([[NSView alloc] initWithFrame:NSMakeRect(300, 20, 100, 150)], host);
+        NSView *child = place([[NSView alloc] initWithFrame:NSZeroRect], container);
+        pin(NSLayoutAttributeLeading, child, container, 10);
+        pin(NSLayoutAttributeTop, child, container, 10);
+        size(NSLayoutAttributeWidth, child, 20);
+        size(NSLayoutAttributeHeight, child, 20);
+        settle();
+        CHECK_RECT([child frame], NSMakeRect(10, 150 - 10 - 20, 20, 20));
+        [container setFrameSize:NSMakeSize(100, 200)];
+        settle();
+        CHECK_RECT([container frame], NSMakeRect(300, 20, 100, 200));
+        CHECK_RECT([child frame], NSMakeRect(10, 200 - 10 - 20, 20, 20));
 
         [window orderOut:nil];
     }

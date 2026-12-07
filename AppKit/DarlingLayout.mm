@@ -150,11 +150,11 @@ struct ViewReads {
     CGFloat firstBaselineOffset = 0, lastBaselineOffset = 0;
     // The hugging and compression resistance priorities, by orientation, that came with the intrinsic size.
     NSLayoutPriority hugging[2] = {0, 0}, compression[2] = {0, 0};
-    // The frame the layout pass gave a view it sizes, and the components of it that were not solved but kept from the
-    // frame the view had (no constraint decides them): a later change of those is no input of the next pass.
+    // The frame the layout pass left a view it sizes, and whether its origin was not solved but kept from the frame the view
+    // had (no constraint mentions it): a later move of a kept origin is no input of the next pass.
     bool placed = false;
     NSRect applied = NSZeroRect;
-    bool keptX = false, keptY = false, keptWidth = false, keptHeight = false;
+    bool keptX = false, keptY = false;
 };
 
 struct Geometry {
@@ -379,14 +379,15 @@ private:
             auto found = geometry.find(view);
             if (found == geometry.end() || !readsUnchanged(view, found->second.reads))
                 return false;
-            // A frame an application sets on a view the pass sized stays, as far as the constraints do not decide it, until a
-            // pass is made for another reason; one that moves a component the constraints decide is solved back by the next pass.
+            // A frame an application sets on a view the pass sized stays until a pass is made for another reason, as far as it
+            // only moves an origin that no constraint mentions: nothing depends on that origin. A new size, or an origin the
+            // constraints decide, is solved or laid out by the next pass (the view's own -layout and the placing of its subviews
+            // follow its size, and in an unflipped superview the height also sets where its top edge is).
             const ViewReads &read = found->second.reads;
             if (mode == LayoutMode && read.placed) {
                 NSRect now = [view frame];
                 if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
-                    (!read.keptWidth && now.size.width != read.applied.size.width) ||
-                    (!read.keptHeight && now.size.height != read.applied.size.height))
+                    now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
                     return false;
             }
         }
@@ -669,7 +670,7 @@ private:
                 add(g.width == std::max<double>(0, [view frame].size.width));
             if (keepHeight)
                 add(g.height == std::max<double>(0, [view frame].size.height));
-            g.reads.keptX = keepX; g.reads.keptY = keepY; g.reads.keptWidth = keepWidth; g.reads.keptHeight = keepHeight;
+            g.reads.keptX = keepX; g.reads.keptY = keepY;
         }
         generatedOwner = nil;
     }
@@ -866,9 +867,6 @@ private:
         NSMutableArray *keep = [NSMutableArray arrayWithCapacity:frames.size()];
         for (auto &entry : frames) [keep addObject:entry.first];
         for (auto &entry : frames) {
-            ViewReads &reads = geometry.at(entry.first).reads;
-            reads.placed = true;
-            reads.applied = entry.second;
             // The frames set here are the result of this pass, not new input to the next one.
             NSView *previous = viewBeingPlaced;
             viewBeingPlaced = entry.first;
@@ -887,6 +885,10 @@ private:
             // Test: tests/appkit-layout-superview-layout-after-solve.m
             if (!NSEqualRects(before, [entry.first frame]))
                 [[entry.first superview] _solverMovedSubview];
+            // What the host's -layout made of the frame is the settled one.
+            ViewReads &reads = geometry.at(entry.first).reads;
+            reads.placed = true;
+            reads.applied = [entry.first frame];
         }
         for (NSLayoutGuide *guide : guides) {
             NSView *owner = [guide owningView];
