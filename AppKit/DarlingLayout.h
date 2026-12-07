@@ -35,6 +35,9 @@ uint64_t DarlingLayoutFrameChanged(void);
 @class NSWindow;
 void DarlingLayoutInputsChangedInWindow(NSWindow *window);
 uint64_t DarlingLayoutGeneration(void);
+// Throwaway trace (DARLING_LAYOUT_TRACE=1): counts events per name, object class and line, and logs them every 5 s.
+void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double microseconds);
+void DarlingLayoutTraceDump(NSWindow *window);
 typedef enum { DarlingLayoutKindLayout = 0, DarlingLayoutKindWindowFit = 1 } DarlingLayoutKind;
 uint64_t DarlingLayoutLastGeneration(NSView *root, DarlingLayoutKind kind);
 void DarlingLayoutSetLastGeneration(NSView *root, DarlingLayoutKind kind, uint64_t generation);

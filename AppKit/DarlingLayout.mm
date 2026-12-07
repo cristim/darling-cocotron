@@ -12,6 +12,9 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include <string>
+#include <sys/time.h>
+#include <dlfcn.h>
 
 // Layout guides take part as rectangles without a view. The solved frame
 // is set on the guide, measured from its owning view's own origin.
@@ -58,6 +61,27 @@ uint64_t DarlingLayoutGeneration(void) {
 
 BOOL DarlingLayoutIsPlacing(NSView *view) {
     return viewBeingPlaced != nil && view != nil && (view == viewBeingPlaced || [view isDescendantOf:viewBeingPlaced]);
+}
+
+static std::map<std::string, std::pair<uint64_t, double>> traceEvents;
+static bool traceEnabled() {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("DARLING_LAYOUT_TRACE") != NULL;
+    return enabled && [NSThread isMainThread];
+}
+static double traceNow() {
+    struct timeval tv; gettimeofday(&tv, NULL);
+    return tv.tv_sec + tv.tv_usec / 1e6;
+}
+void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double microseconds) {
+    if (!traceEnabled()) return;
+    char key[200];
+    Dl_info info;
+    long offset = caller && dladdr(caller, &info) ? (long)((char *)caller - (char *)info.dli_fbase) : 0;
+    snprintf(key, sizeof key, "%s %s +0x%lx", event, object ? class_getName(object_getClass(object)) : "-", offset);
+    auto &entry = traceEvents[key];
+    entry.first++;
+    entry.second += microseconds;
 }
 
 namespace {
@@ -885,6 +909,8 @@ NSSize DarlingLayoutFittingSize(NSView *root) {
 void DarlingLayoutSubtree(NSView *root) {
     bool temporary;
     Engine *engine = engineFor(root, Engine::LayoutMode, &temporary);
+    double started = traceEnabled() ? traceNow() : 0;
+    struct Timed { double started; NSView *root; ~Timed() { if (started) DarlingLayoutTraceEvent("layout-solve", root, NULL, (traceNow() - started) * 1e6); } } timed{started, root};
     try { engine->layout(root); }
     catch (const std::exception &error) {
         NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());
@@ -892,9 +918,29 @@ void DarlingLayoutSubtree(NSView *root) {
     if (temporary) delete engine;
 }
 
+void DarlingLayoutTraceDump(NSWindow *window) {
+    static double last;
+    if (!traceEnabled()) return;
+    double now = traceNow();
+    if (now - last < 5) return;
+    last = now;
+    for (auto &entry : traceEvents)
+        if (entry.second.first >= 10)
+            NSLog(@"LTRACE %s n=%llu us=%.0f", entry.first.c_str(), (unsigned long long)entry.second.first, entry.second.second);
+    NSView *content = [window contentView];
+    for (int kind = 0; kind < 2; ++kind) {
+        DarlingLayoutSolveCounts c = DarlingLayoutSolveStatistics(content, (DarlingLayoutKind)kind);
+        NSLog(@"LTRACE engine %s of %@ passes=%llu rebuilds=%llu tierSolves=%llu unchanged=%llu", kind ? "fit" : "layout",
+              [window class], (unsigned long long)c.passes, (unsigned long long)c.rebuilds, (unsigned long long)c.tierSolves,
+              (unsigned long long)c.unchanged);
+    }
+}
+
 NSSize DarlingLayoutPreferredSize(NSView *root, NSSize currentSize) {
     bool temporary;
     Engine *engine = engineFor(root, Engine::FitMode, &temporary);
+    double started = traceEnabled() ? traceNow() : 0;
+    struct Timed { double started; NSView *root; ~Timed() { if (started) DarlingLayoutTraceEvent("fit-solve", root, NULL, (traceNow() - started) * 1e6); } } timed{started, root};
     NSSize result = currentSize;
     try {
         if (!engine->fit(root, currentSize, NSLayoutPriorityWindowSizeStayPut, true, &result))

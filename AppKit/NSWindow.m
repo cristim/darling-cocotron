@@ -3255,12 +3255,19 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 - (void) _fitContentSizeToConstraints {
     if (_contentView == nil || [self isMiniaturized])
         return;
-    if (DarlingLayoutLastGeneration(_contentView, DarlingLayoutKindWindowFit) == DarlingLayoutGeneration())
+    DarlingLayoutTraceDump(self);
+    DarlingLayoutTraceEvent("fit-call", self, NULL, 0);
+    if (DarlingLayoutLastGeneration(_contentView, DarlingLayoutKindWindowFit) == DarlingLayoutGeneration()) {
+        DarlingLayoutTraceEvent("fit-same-generation", self, NULL, 0);
         return;
+    }
 
     [self updateConstraintsIfNeeded];
-    if (!DarlingLayoutPassNeeded(_contentView, DarlingLayoutKindWindowFit))
+    if (!DarlingLayoutPassNeeded(_contentView, DarlingLayoutKindWindowFit)) {
+        DarlingLayoutTraceEvent("fit-not-needed", self, NULL, 0);
         return;
+    }
+    DarlingLayoutTraceEvent("fit-run", self, NULL, 0);
 
     uint64_t generation = DarlingLayoutGeneration();
     NSRect content = [self contentRectForFrameRect: _frame];
