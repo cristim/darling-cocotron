@@ -12,6 +12,9 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include <string>
+#include <time.h>
+#include <dlfcn.h>
 
 // Layout guides take part as rectangles without a view. The solved frame
 // is set on the guide, measured from its owning view's own origin.
@@ -52,6 +55,58 @@ uint64_t DarlingLayoutIntrinsicSizeInvalidated(void) {
 
 uint64_t DarlingLayoutGeneration(void) {
     return __atomic_load_n(&layoutGeneration, __ATOMIC_RELAXED);
+}
+
+
+// lspin stage only (throwaway, not for upstream): DARLING_LSPIN_TRACE=1 logs, on the main thread, every layout pass and
+// window fit solve (why the solver is made again, sizes, times) and a summary every second. Default off.
+static bool lspinOn() {
+    static int on = -1;
+    if (on < 0) on = getenv("DARLING_LSPIN_TRACE") != NULL;
+    return on && [NSThread isMainThread];
+}
+static double lspinNow() {
+    if (!lspinOn()) return 0;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3;
+}
+// Counters are plain statics of trivial types (a global with a destructor needs __cxa_atexit, which AppKit does not bind).
+static uint64_t lspinSolves, lspinScratch, lspinTiersOnly, lspinUnchangedSolves, lspinRemovals, lspinLines, lspinCalls, lspinTemporary;
+static double lspinBuildUs, lspinSolveUs, lspinApplyUs, lspinMaxSolveUs, lspinStartUs, lspinLastSummaryUs;
+static uint64_t lspinSumRequired, lspinSumSoft, lspinSumViews;
+static std::map<std::string, std::pair<uint64_t, double>> *lspinEventsPointer;
+void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double microseconds) {
+    if (!lspinOn()) return;
+    char key[200];
+    Dl_info info;
+    long offset = caller && dladdr(caller, &info) ? (long)((char *)caller - (char *)info.dli_fbase) : 0;
+    snprintf(key, sizeof key, "%s %s +0x%lx", event, object ? class_getName(object_getClass(object)) : "-", offset);
+    if (!lspinEventsPointer) lspinEventsPointer = new std::map<std::string, std::pair<uint64_t, double>>();
+    auto &entry = (*lspinEventsPointer)[key];
+    entry.first++;
+    entry.second += microseconds;
+}
+static void lspinSummary(double now) {
+    if (lspinLastSummaryUs == 0) { lspinLastSummaryUs = now; if (lspinStartUs == 0) lspinStartUs = now; return; }
+    if (now - lspinLastSummaryUs < 1e6) return;
+    NSLog(@"LSPIN summary t=%.1fs window=%.2fs calls=%llu temporaryEngines=%llu solves=%llu scratch=%llu tiersOnly=%llu unchanged=%llu "
+          "removeConstraint=%llu build_us=%.0f solve_us=%.0f apply_us=%.0f maxSolve_us=%.0f avgViews=%.0f avgRequired=%.0f avgSoft=%.0f",
+          (now - lspinStartUs) / 1e6, (now - lspinLastSummaryUs) / 1e6, (unsigned long long)lspinCalls, (unsigned long long)lspinTemporary,
+          (unsigned long long)lspinSolves, (unsigned long long)lspinScratch, (unsigned long long)lspinTiersOnly,
+          (unsigned long long)lspinUnchangedSolves, (unsigned long long)lspinRemovals, lspinBuildUs, lspinSolveUs, lspinApplyUs,
+          lspinMaxSolveUs, lspinSolves ? (double)lspinSumViews / lspinSolves : 0, lspinSolves ? (double)lspinSumRequired / lspinSolves : 0,
+          lspinSolves ? (double)lspinSumSoft / lspinSolves : 0);
+    lspinCalls = lspinTemporary = lspinSolves = lspinScratch = lspinTiersOnly = lspinUnchangedSolves = lspinRemovals = 0;
+    lspinBuildUs = lspinSolveUs = lspinApplyUs = lspinMaxSolveUs = 0;
+    lspinSumRequired = lspinSumSoft = lspinSumViews = 0;
+    lspinLastSummaryUs = now;
+    if (lspinEventsPointer) {
+        std::vector<std::pair<uint64_t, std::string>> top;
+        for (auto &entry : *lspinEventsPointer) top.push_back(std::make_pair(entry.second.first, entry.first));
+        std::sort(top.begin(), top.end(), [](const std::pair<uint64_t, std::string> &a, const std::pair<uint64_t, std::string> &b) { return a.first > b.first; });
+        for (size_t i = 0; i < top.size() && i < 12; ++i)
+            NSLog(@"LSPIN events %s n=%llu (cumulative)", top[i].second.c_str(), (unsigned long long)top[i].first);
+    }
 }
 
 BOOL DarlingLayoutIsPlacing(NSView *view) {
@@ -143,7 +198,9 @@ public:
         Pass pass(*this, view);
         if ([constraints count] == 0) { pass.done = true; return; }
         solve();
+        double applyStarted = lspinNow();
         applyResults();
+        if (applyStarted) lspinApplyUs += lspinNow() - applyStarted;
         pass.done = true;
     }
 
@@ -659,13 +716,86 @@ private:
         }
     }
 
+    // lspin stage only: why the solver is made again (what differs from the last full rebuild).
+    std::string lspinWhy() const {
+        std::string out;
+        char buf[400];
+        if (!solved) return "unsolved (first pass, or reset after an exception)";
+        if (required.size() != scratchRequired.size()) {
+            snprintf(buf, sizeof buf, "requiredCount %zu->%zu; ", scratchRequired.size(), required.size());
+            out += buf;
+        }
+        if (mode == LayoutMode && !NSEqualSizes([root bounds].size, scratchRootSize)) {
+            snprintf(buf, sizeof buf, "rootBounds %gx%g->%gx%g; ", scratchRootSize.width, scratchRootSize.height,
+                     [root bounds].size.width, [root bounds].size.height);
+            out += buf;
+        }
+        std::set<Key> now;
+        int shown = 0, added = 0, changed = 0;
+        for (const Item &item : required) {
+            now.insert(item.key);
+            auto found = scratchRequired.find(item.key);
+            bool isNew = found == scratchRequired.end();
+            if (!isNew && sameConstraint(found->second, item.constraint)) continue;
+            ++(isNew ? added : changed);
+            if (shown++ >= 6) continue;
+            id owner = (id)item.key.owner;
+            if (item.source) {
+                snprintf(buf, sizeof buf, "%s NSLayoutConstraint(first=%s attr%ld second=%s attr%ld rel%ld const=%g) ", isNew ? "NEW" : "CHANGED",
+                         class_getName(object_getClass([item.source firstItem])), (long)[item.source firstAttribute],
+                         [item.source secondItem] ? class_getName(object_getClass([item.source secondItem])) : "-",
+                         (long)[item.source secondAttribute], (long)[item.source relation], [item.source constant]);
+            } else {
+                double old = isNew ? 0 : found->second.expression().constant();
+                snprintf(buf, sizeof buf, "%s generated(owner=%s ord=%d const %g->%g) ", isNew ? "NEW" : "CHANGED",
+                         class_getName(object_getClass(owner)), item.key.ordinal, old, item.constraint.expression().constant());
+            }
+            out += buf;
+        }
+        int removed = 0;
+        for (const auto &entry : scratchRequired) if (!now.count(entry.first)) ++removed;
+        snprintf(buf, sizeof buf, "[added=%d changed=%d removed=%d]", added, changed, removed);
+        out += buf;
+        return out;
+    }
+
     void solve() {
+        double started = lspinNow();
         build();
+        double built = lspinNow();
         ++counts.passes;
-        if (solved && sameRequired())
+        const char *how = "unchanged";
+        std::string why;
+        uint64_t unchangedBefore = counts.unchanged, tiersBefore = counts.tierSolves, removalsBefore = lspinRemovals;
+        bool on = started != 0;
+        if (solved && sameRequired()) {
             solveChangedTiers();
-        else
+            if (counts.unchanged == unchangedBefore) how = "tiers";
+        } else {
+            if (on) why = lspinWhy();
             solveFromScratch();
+            how = "scratch";
+        }
+        if (!on) return;
+        double finished = lspinNow();
+        size_t soft = 0;
+        for (const auto &tier : optional) soft += tier.second.size();
+        ++lspinSolves;
+        if (how[0] == 's') ++lspinScratch; else if (how[0] == 't') ++lspinTiersOnly; else ++lspinUnchangedSolves;
+        lspinBuildUs += built - started; lspinSolveUs += finished - built;
+        lspinMaxSolveUs = std::max(lspinMaxSolveUs, finished - built);
+        lspinSumViews += traversal.size(); lspinSumRequired += required.size(); lspinSumSoft += soft;
+        if (how[0] != 'u' && (lspinLines < 700 || finished - built > 20000)) {
+            ++lspinLines;
+            NSLog(@"LSPIN solve %s t=%.2fs mode=%s root=%s@%p window=%s views=%zu guides=%zu vars=%zu required=%zu soft=%zu tiers=%zu tierSolves=%llu "
+                  "removeConstraint=%llu build_us=%.0f solve_us=%.0f%s%s",
+                  how, (started - lspinStartUs) / 1e6, mode == LayoutMode ? "layout" : "fit", class_getName(object_getClass(root)), root,
+                  [root window] ? class_getName(object_getClass([root window])) : "-", traversal.size(), guides.size(),
+                  (traversal.size() + guides.size()) * 4, required.size(), soft, optional.size(),
+                  (unsigned long long)(counts.tierSolves - tiersBefore), (unsigned long long)(lspinRemovals - removalsBefore),
+                  built - started, finished - built, why.empty() ? "" : " why: ", why.c_str());
+        }
+        lspinSummary(finished);
     }
 
     // Whether this pass's required constraints are those of the last full rebuild.
@@ -703,6 +833,7 @@ private:
         }
         for (size_t i = tiers.size(); i-- > keep;)
             for (const auto &constraint : tiers[i].frozen) solver.removeConstraint(constraint);
+        for (size_t i = tiers.size(); i-- > keep;) lspinRemovals += tiers[i].frozen.size();
         tiers.resize(keep);
         solvePriorities(next);
     }
@@ -760,6 +891,7 @@ private:
                     tier.frozen.push_back(item.constraint.expression() == item.constraint.expression().value());
             }
             for (const auto &constraint : soft) solver.removeConstraint(constraint);
+            lspinRemovals += soft.size();
             for (const auto &constraint : tier.frozen) solver.addConstraint(constraint);
         }
         solver.updateVariables();
@@ -931,6 +1063,7 @@ NSSize DarlingLayoutFittingSize(NSView *root) {
 void DarlingLayoutSubtree(NSView *root) {
     bool temporary;
     Engine *engine = engineFor(root, Engine::LayoutMode, &temporary);
+    if (lspinOn()) { ++lspinCalls; if (temporary) ++lspinTemporary; DarlingLayoutTraceEvent(temporary ? "layout-call-temporary-engine" : "layout-call", root, NULL, 0); }
     try { engine->layout(root); }
     catch (const std::exception &error) {
         NSLog(@"Unable to simultaneously satisfy constraints: %s", error.what());

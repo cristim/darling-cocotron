@@ -1909,6 +1909,7 @@ static __thread int layoutPhaseDepth, layoutPhaseSizedDepth;
 // Something a layout pass reads changed (a frame, a constraint, an intrinsic size, the view tree): the
 // next display cycle lays the window out again.
 static void layoutInputsChanged(NSView *self) {
+    DarlingLayoutTraceEvent(layoutPhaseDepth > 0 ? "bump-in-layout" : "bump", self, __builtin_return_address(0), 0);
     DarlingLayoutInputsChangedInWindow(self->_window);
     [self->_window setViewsNeedDisplay: YES];
 }
@@ -1967,6 +1968,7 @@ static void frameInputChanged(NSView *self) {
         readAsIntrinsicSize = !NS_EXTRA(NSView, subview)->_translatesAutoresizingMaskIntoConstraints;
     }
     if (readAsIntrinsicSize) {
+        DarlingLayoutTraceEvent(layoutPhaseDepth > 0 ? "frame-only-in-layout" : "frame-only", self, NULL, 0);
         NS_EXTRA(NSView, self)->_intrinsicInvalidatedAt = DarlingLayoutFrameChanged();
         [self->_window setViewsNeedDisplay: YES];
     } else
@@ -5226,6 +5228,7 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
         [self updateConstraintsForSubtreeIfNeeded];
         if (pass == 0 && !NS_EXTRA(NSView, self)->_needsLayout && !DarlingLayoutPassNeeded(self, DarlingLayoutKindLayout))
             return;
+        DarlingLayoutTraceEvent(pass > 0 ? "lsin-repeat-pass" : (NS_EXTRA(NSView, self)->_needsLayout ? "lsin-enter-needsLayout" : "lsin-enter-generation"), self, NULL, 0);
         // Changes made while the pass runs (by -layout, by observers of the new frames) are
         // laid out by the next one.
         generation = DarlingLayoutGeneration();
