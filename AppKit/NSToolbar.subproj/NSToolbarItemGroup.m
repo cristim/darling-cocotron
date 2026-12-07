@@ -80,12 +80,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self _showSelectedIndex];
 }
 
-// The control the group made, while it is still the group's view (an application may replace the view, which
-// releases the control).
+// The control the group made, while it is still the group's view: -setView: forgets it when the view changes, which
+// releases the control.
 - (NSSegmentedControl *) _ownedSegments {
-    NSSegmentedControl *control = NS_EXTRA(NSToolbarItemGroup, self)->_segments;
+    return NS_EXTRA(NSToolbarItemGroup, self)->_segments;
+}
 
-    return control != nil && [self view] == (NSView *) control ? control : nil;
+- (void) setView: (NSView *) view {
+    if (view != (NSView *) NS_EXTRA(NSToolbarItemGroup, self)->_segments)
+        NS_EXTRA(NSToolbarItemGroup, self)->_segments = nil;
+    [super setView: view];
 }
 
 // How the segments track the mouse: select-one, select-any and momentary, as the selection mode names them
@@ -141,8 +145,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     if (NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode == NSToolbarItemGroupSelectionModeSelectOne)
         [control setSelectedSegment: index < (NSInteger) [control segmentCount] ? index : -1];
-    else
-        [control setSelectedSegment: -1];
 }
 
 - (void) _segmentClicked: (NSSegmentedControl *) control {
@@ -172,7 +174,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 // The documentation gives no default; macOS 26.7.3 starts at automatic, the first case (probe tig.m). The value is
-// only stored: the group is always shown as a segmented control.
+// only stored: a factory-made group is always shown as a segmented control.
 - (NSToolbarItemGroupControlRepresentation) controlRepresentation {
     return NS_EXTRA(NSToolbarItemGroup, self)->_controlRepresentation;
 }
