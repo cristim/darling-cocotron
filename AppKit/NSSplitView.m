@@ -707,6 +707,9 @@ static const char arrangedConstraintsKey;
 // that come from its frame), is the content view of its window, or appears in a constraint of its own or of any
 // ancestor. The constraints the split view created for its subviews are removed before this is asked.
 - (BOOL) _isSizedByConstraints {
+    // STAGE ONLY control switch: DARLING_SPLITVIEW_VARIANT=off restores the pinned arrangement.
+    if (getenv("DARLING_SPLITVIEW_VARIANT") != NULL && getenv("DARLING_SPLITVIEW_VARIANT")[0] == 'o')
+        return YES;
     if ([self translatesAutoresizingMaskIntoConstraints] || [[self window] contentView] == self)
         return YES;
     for (NSView *view = self; view != nil; view = [view superview])
