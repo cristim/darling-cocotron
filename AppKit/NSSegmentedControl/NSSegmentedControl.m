@@ -300,7 +300,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSColor *) selectedSegmentBezelColor
 {
     @synchronized(self) {
-        return [[NS_EXTRA(NSControl, self)->_selectedSegmentBezelColor retain] autorelease];
+        return [[NS_EXTRA(NSControl, self)->_bezelColorOfSelectedSegment retain] autorelease];
     }
 }
 
@@ -309,8 +309,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     color = [color copy];
     NSColor *old;
     @synchronized(self) {
-        old = NS_EXTRA(NSControl, self)->_selectedSegmentBezelColor;
-        NS_EXTRA(NSControl, self)->_selectedSegmentBezelColor = color;
+        old = NS_EXTRA(NSControl, self)->_bezelColorOfSelectedSegment;
+        NS_EXTRA(NSControl, self)->_bezelColorOfSelectedSegment = color;
     }
     [old release];
 }

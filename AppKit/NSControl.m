@@ -223,7 +223,7 @@ static NSMutableDictionary *cellClassDictionary = nil;
     [_aux release];
     [_cell release];
     if (NS_EXTRA_ALLOCATED(NSControl, self))
-        [NS_EXTRA(NSControl, self)->_selectedSegmentBezelColor release];
+        [NS_EXTRA(NSControl, self)->_bezelColorOfSelectedSegment release];
     NS_EXTRA_FREE(NSControl, self);
     [super dealloc];
 }

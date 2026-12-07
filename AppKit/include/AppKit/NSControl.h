@@ -56,7 +56,7 @@ typedef NS_ENUM(NSInteger, NSTintProminence) {
         BOOL _setsMaxLayoutWidthAtFirstLayout;
         BOOL _allowsLogicalLayoutDirection;
         BOOL _springLoaded;
-        NSColor *_selectedSegmentBezelColor;
+        NSColor *_bezelColorOfSelectedSegment;
         NSControlBorderShape _borderShape;
         NSInteger _segmentDistribution;
         NSTintProminence _tintProminence;
