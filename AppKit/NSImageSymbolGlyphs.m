@@ -1029,6 +1029,8 @@ static const struct {
     { "macwindow.badge.plus", "window-new-symbolic" },
     { "macwindow.stack", "focus-windows-symbolic" },
     { "magnifyingglass", "system-search-symbolic" },
+    // The enclosure is not drawn, as for the other circle names.
+    { "magnifyingglass.circle", "system-search-symbolic" },
     { "minus", "list-remove-symbolic" },
     { "minus.circle", "list-remove-symbolic" },
     { "minus.magnifyingglass", "zoom-out-symbolic" },
