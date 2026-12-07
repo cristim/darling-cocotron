@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSKeyEquivalentMatching.h>
 extern BOOL DarlingUITraceKeyActive(void);
 extern void DarlingUITrace(NSString *format, ...);
+#import "../NSEventQueue.h"
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSScreen.h>
 #import <Foundation/NSProcessInfo.h>
@@ -897,15 +898,20 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
         [validated addObject: [NSNumber numberWithBool: validateItem(self, item)]];
 
     BOOL tr = DarlingUITraceKeyActive();
+    // An event made from a CGEvent follows the rule of NSKeyEquivalentMatchesCGEvent and is not consumed by an item that
+    // matches but is disabled; the search goes on.
+    BOOL fromCGEvent = [event _storedCGEvent] != NULL;
+
     for (NSMenuItem *item in items) {
+        BOOL matches = fromCGEvent ? NSKeyEquivalentMatchesCGEvent([item keyEquivalent], [item keyEquivalentModifierMask], event)
+                                   : NSKeyEquivalentMatchesEvent([item keyEquivalent], [item keyEquivalentModifierMask], event);
+
         if (tr && [[item keyEquivalent] length] &&
             [[item keyEquivalent] caseInsensitiveCompare: [event charactersIgnoringModifiers]] == NSOrderedSame)
-            DarlingUITrace(@"menu '%@' item %p '%@' class=%@ has the key '%@' with mask 0x%lx; event flags 0x%lx matches=%d", [self title],
+            DarlingUITrace(@"menu '%@' item %p '%@' class=%@ has the key '%@' with mask 0x%lx; event flags 0x%lx cgevent=%d matches=%d", [self title],
                 item, [item title], NSStringFromClass([item class]), [item keyEquivalent], (unsigned long) [item keyEquivalentModifierMask],
-                (unsigned long) [event modifierFlags],
-                NSKeyEquivalentMatchesEvent([item keyEquivalent], [item keyEquivalentModifierMask], event) ? 1 : 0);
-        if (NSKeyEquivalentMatchesEvent([item keyEquivalent],
-                                        [item keyEquivalentModifierMask], event)) {
+                (unsigned long) [event modifierFlags], fromCGEvent ? 1 : 0, matches ? 1 : 0);
+        if (matches) {
             // With automatic enabling the validation above brought isEnabled in line with it. Without it only
             // isEnabled counts and validation is not consulted.
             BOOL enabled = [item isEnabled];
@@ -933,17 +939,20 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
                                            to: [item target]
                                          from: item];
                 if (tr)
-                    DarlingUITrace(@"MATCH sendAction returned %d (the result is discarded, the key is consumed)", sent ? 1 : 0);
+                    DarlingUITrace(@"MATCH sendAction returned %d (enabled: performed)", sent ? 1 : 0);
             } else if (tr)
-                DarlingUITrace(@"MATCH not enabled: no action sent, the key is consumed");
-            // QUIRK: a matching item consumes the key equivalent even when it
-            // is disabled or has no target to perform the action; the
-            // result is YES in every case. Not documented. Evidence:
-            // black-box observation on macOS 27 (tier 2), recorded as
-            // MC11.12 and MC11.13 of the upstreaming evidence notes.
-            // Test: appkit-menu-key-equivalents.m
-            // (disabled_matching_item_consumes_the_key)
-            return YES;
+                DarlingUITrace(@"MATCH not enabled: cgevent=%d, %s", fromCGEvent ? 1 : 0, fromCGEvent ? "the search goes on" : "the key is consumed");
+            // QUIRK: an event built with +keyEventWithType:... that matches an item consumes the key equivalent even
+            // when the item is disabled or has no target to perform the action; the result is YES in every case, and
+            // a later enabled item with the same equivalent is not reached. Not documented. Evidence: black-box
+            // observation on macOS 27 (tier 2), recorded as MC11.12 and MC11.13 of the upstreaming evidence notes;
+            // macOS 26.1 (probe p31-keyequiv-matrix.m, "[D:b:c:x E:b:c]" hand Cmd+lo/lo = "!"). An event made from a
+            // CGEvent is not consumed by a disabled match, and a later enabled twin takes it (26.1, same probe, the
+            // "real Cmd" column of "[D:b:c:x E:b:c]", "[D:b:c:v E:b:c]" and the lone "[D:b:c:x]" = ".").
+            // Test: appkit-menu-key-equivalents.m (disabled_matching_item_consumes_the_key),
+            // appkit-menu-key-equivalent-cgevents.m
+            if (enabled || !fromCGEvent)
+                return YES;
         }
 
         if ([[item submenu] performKeyEquivalent: event])

@@ -43,3 +43,31 @@ static inline BOOL NSKeyEquivalentMatchesEvent(NSString *key, NSUInteger itemMas
 
     return [key isEqualToString: characters];
 }
+
+// QUIRK: for an event made from a CGEvent (what the window system delivers, and NSEvent +eventWithCGEvent:) a menu
+// takes a letter equivalent the way the documentation says: the equivalent asks for Shift when it is uppercase or
+// its mask has Shift, the event must have Shift exactly then, and the letter is compared ignoring case. So "b" with
+// Command takes Command+b and not Command+Shift+b, "b" with Command and Shift (or "B" with Command) takes
+// Command+Shift+b and not Command+b. Command, Option and Control must match exactly as before. An equivalent that is
+// not a letter keeps the rule above. Events built with +keyEventWithType:... keep the rule above for every key.
+// Evidence: black-box observation on macOS 26.1 (tier 2, probe p31-keyequiv-matrix.m, output lines "[I:y:c]",
+// "[I:y:cs]", "[I:Y:c]", "[I:Y:cs]", "[A:b:cs B:b:c]" and "[B:b:c A:b:cs]": real Cmd and real CmdShift columns).
+// The real-event rows pinned from macOS 26.7.3 in appkit-menu-key-equivalent-shifted-characters.m (ZREAL, built there
+// with +keyEventWithType:) say the opposite for an "z" equivalent with Command and Shift; the older probe's source is
+// not available to compare, so those rows are kept for hand-built events and the two are not reconciled.
+// Test: appkit-menu-key-equivalent-cgevents.m
+static inline BOOL NSKeyEquivalentMatchesCGEvent(NSString *key, NSUInteger itemMask, NSEvent *event) {
+    NSString *lower = [key lowercaseString];
+    BOOL isLetter = [key length] > 0 && ![lower isEqualToString: [key uppercaseString]];
+
+    if (!isLetter)
+        return NSKeyEquivalentMatchesEvent(key, itemMask, event);
+
+    const NSUInteger exactModifiers = NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask;
+    NSUInteger flags = [event modifierFlags];
+    BOOL wantsShift = ![key isEqualToString: lower] || (itemMask & NSShiftKeyMask) != 0;
+
+    if ((flags & exactModifiers) != (itemMask & exactModifiers) || wantsShift != ((flags & NSShiftKeyMask) != 0))
+        return NO;
+    return [lower isEqualToString: [[event charactersIgnoringModifiers] lowercaseString]];
+}
