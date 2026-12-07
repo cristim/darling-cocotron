@@ -1980,6 +1980,7 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
         return NO;
 
     NSSize oldSize = self->_bounds.size;
+    DarlingLayoutTraceFrame(self, self->_frame, frame, layoutPhaseDepth);
 
     // QUIRK: a change of the frame size marks the view as needing layout, whether the new size came
     // from the constraint solver, autoresizing or a direct call, and also outside of a window.

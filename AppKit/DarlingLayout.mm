@@ -15,6 +15,8 @@
 #include <string>
 #include <sys/time.h>
 #include <dlfcn.h>
+#include <pthread.h>
+#include <libgen.h>
 
 // Layout guides take part as rectangles without a view. The solved frame
 // is set on the guide, measured from its owning view's own origin.
@@ -84,6 +86,57 @@ void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double 
     auto &entry = (*traceEventsPointer)[key];
     entry.first++;
     entry.second += microseconds;
+}
+
+// Throwaway trace (not for upstream): the first 30 frame changes of each hosting-view class, with the image and offset of every
+// return address on the frame-pointer chain. Only the names of our own images (AppKit and the other system libraries we build)
+// get a symbol from dladdr; any other image is logged as basename + offset.
+static bool traceFrameEnabled() {
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv("DARLING_LAYOUT_TRACE") != NULL;
+    return enabled;
+}
+static bool ourImage(const char *base) {
+    static const char *const names[] = {"AppKit", "Foundation", "CoreFoundation", "QuartzCore", "CoreGraphics", "CoreText", "Onyx2D", "libdispatch.dylib", "libobjc.A.dylib", "AppKitWayland", NULL};
+    for (int i = 0; names[i]; ++i) if (!strcmp(base, names[i])) return true;
+    return false;
+}
+void DarlingLayoutTraceFrame(NSView *view, NSRect oldFrame, NSRect newFrame, int layoutPhaseDepth) {
+    if (!traceFrameEnabled()) return;
+    const char *cls = class_getName(object_getClass(view));
+    if (!strstr(cls, "HostedSwiftUI") && !strstr(cls, "HostingView")) return;
+    static std::map<std::string, int> *counts;
+    if (!counts) counts = new std::map<std::string, int>();
+    if (++(*counts)[cls] > 30) return;
+    char line[3000];
+    int n = snprintf(line, sizeof line, "LTRACE-BT %s #%d main=%d phase=%d placing=%d old=%g,%g,%g,%g new=%g,%g,%g,%g super=%s :", cls, (*counts)[cls],
+                     (int)[NSThread isMainThread], layoutPhaseDepth, (int)DarlingLayoutIsPlacing(view),
+                     oldFrame.origin.x, oldFrame.origin.y, oldFrame.size.width, oldFrame.size.height,
+                     newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height,
+                     [view superview] ? class_getName(object_getClass([view superview])) : "-");
+    char *stackLow = (char *)pthread_get_stackaddr_np(pthread_self()) - pthread_get_stacksize_np(pthread_self());
+    char *stackHigh = (char *)pthread_get_stackaddr_np(pthread_self());
+    void **fp = (void **)__builtin_frame_address(0);
+    for (int depth = 0; depth < 40 && n < (int)sizeof line - 160; ++depth) {
+        if ((char *)fp < stackLow || (char *)(fp + 2) > stackHigh || ((uintptr_t)fp & 7)) break;
+        void *ret = fp[1];
+        void **next = (void **)fp[0];
+        Dl_info info;
+        if (ret && dladdr(ret, &info) && info.dli_fname) {
+            char path[1024];
+            strlcpy(path, info.dli_fname, sizeof path);
+            const char *base = basename(path);
+            long offset = (long)((char *)ret - (char *)info.dli_fbase);
+            if (ourImage(base) && info.dli_sname)
+                n += snprintf(line + n, sizeof line - n, " %s+0x%lx(%s)", base, offset, info.dli_sname);
+            else
+                n += snprintf(line + n, sizeof line - n, " %s+0x%lx", base, offset);
+        } else
+            n += snprintf(line + n, sizeof line - n, " ?%p", ret);
+        if (next <= fp) break;
+        fp = next;
+    }
+    NSLog(@"%s", line);
 }
 
 namespace {
