@@ -34,6 +34,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTreeNode.h>
 #import "NSKeyValueBinding/NSBinder.h"
 #import <Foundation/NSKeyedArchiver.h>
+extern BOOL DarlingUITraceBudget(int *used, int max);
+extern NSString *DarlingUITraceCaller(void *address);
+extern void DarlingUITrace(NSString *format, ...);
 
 NSString *const NSOutlineViewItemWillExpandNotification =
         @"NSOutlineViewItemWillExpandNotification";
@@ -197,6 +200,10 @@ static inline NSInteger numberOfChildrenOfItemAndReload(NSOutlineView *self,
                          : [[boundNode(self, item) childNodes] count];
 
         NSMapInsert(NS_EXTRA(NSOutlineView, self)->_itemToNumberOfChildren, key, (void *) result);
+        static int used;
+        if (DarlingUITraceBudget(&used, 80))
+            DarlingUITrace(@"OUTLINE %p numberOfChildrenOfItemAndReload item=%p class=%@ count=%ld dataSourceContent=%d", self, item,
+                item ? NSStringFromClass([item class]) : @"nil(root)", (long) result, usesDataSourceContent(self) ? 1 : 0);
     }
 
     return result;
@@ -215,6 +222,10 @@ static inline id childOfItemAtIndex(NSOutlineView *self, id item,
                                   objectAtIndex: index];
 
     // NSLog(@"item %@ child %d = %@",item,index,result);
+    static int used;
+    if (DarlingUITraceBudget(&used, 80))
+        DarlingUITrace(@"OUTLINE %p child:%ld ofItem:%p (%@) -> %p %@", self, (long) index, item,
+            item ? NSStringFromClass([item class]) : @"nil(root)", result, result ? NSStringFromClass([result class]) : @"nil");
 
     return result;
 #else // broken
@@ -352,9 +363,19 @@ static inline id childOfItemAtIndex(NSOutlineView *self, id item,
         // Test: tests/appkit-outline-view-nil-data-source.m
         if ([self _binderForBinding: @"content"] == nil)
             return NO;
-        return ![boundNode(self, item) isLeaf];
+        BOOL boundAnswer = ![boundNode(self, item) isLeaf];
+        static int usedBound;
+        if (DarlingUITraceBudget(&usedBound, 60))
+            DarlingUITrace(@"OUTLINE %p isExpandable item=%p class=%@ (bound node) -> %d", self, item,
+                item ? NSStringFromClass([item class]) : @"nil(root)", boundAnswer ? 1 : 0);
+        return boundAnswer;
     }
-    return [_dataSource outlineView: self isItemExpandable: item];
+    BOOL answer = [_dataSource outlineView: self isItemExpandable: item];
+    static int used;
+    if (DarlingUITraceBudget(&used, 60))
+        DarlingUITrace(@"OUTLINE %p isExpandable item=%p class=%@ (data source) -> %d", self, item,
+            item ? NSStringFromClass([item class]) : @"nil(root)", answer ? 1 : 0);
+    return answer;
 }
 
 - (NSInteger) levelForItem: (id) item {
@@ -1241,7 +1262,14 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
 }
 
 - (NSView *) _delegateCellViewForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
-    return [_delegate outlineView: self viewForTableColumn: column item: [self itemAtRow: row]];
+    id item = [self itemAtRow: row];
+    NSView *view = [_delegate outlineView: self viewForTableColumn: column item: item];
+    static int used;
+    if (DarlingUITraceBudget(&used, 60))
+        DarlingUITrace(@"OUTLINE %p delegate view for column=%@ row=%ld item=%p (%@) -> %@ isGroupItem=%d", self, [column identifier],
+            (long) row, item, item ? NSStringFromClass([item class]) : @"nil", view ? NSStringFromClass([view class]) : @"nil",
+            [_delegate respondsToSelector: @selector(outlineView:isGroupItem:)] ? ([_delegate outlineView: self isGroupItem: item] ? 1 : 0) : -1);
+    return view;
 }
 
 - (NSCell *) _delegateDataCellForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
@@ -1273,8 +1301,14 @@ static void loadItemIntoMapTables(NSOutlineView *self, id item,
 }
 
 - (void) _setObjectValueOfCellView: (NSView *) view column: (NSTableColumn *) column row: (NSInteger) row {
-    if (![view respondsToSelector: @selector(setObjectValue:)] ||
-        ![_dataSource respondsToSelector: @selector(outlineView:objectValueForTableColumn:byItem:)])
+    static int used;
+    BOOL viewTakes = [view respondsToSelector: @selector(setObjectValue:)];
+    BOOL dsAnswers = [_dataSource respondsToSelector: @selector(outlineView:objectValueForTableColumn:byItem:)];
+    if (DarlingUITraceBudget(&used, 60))
+        DarlingUITrace(@"OUTLINE %p _setObjectValueOfCellView view=%@ column=%@ row=%ld viewTakesObjectValue=%d dataSource=%@ dataSourceAnswersObjectValue=%d (returns early unless both)",
+            self, view ? NSStringFromClass([view class]) : @"nil", [column identifier], (long) row, viewTakes ? 1 : 0,
+            _dataSource ? NSStringFromClass([_dataSource class]) : @"nil", dsAnswers ? 1 : 0);
+    if (!viewTakes || !dsAnswers)
         return;
     [(id) view setObjectValue: [_dataSource outlineView: self objectValueForTableColumn: column byItem: [self itemAtRow: row]]];
 }

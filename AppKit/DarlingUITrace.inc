@@ -12,6 +12,7 @@
 #import <AppKit/NSTextField.h>
 #import <AppKit/NSTreeNode.h>
 #import <AppKit/NSTreeController.h>
+#include <dlfcn.h>
 
 static BOOL uiTraceOn(void) {
     static int on = -1;
@@ -20,6 +21,21 @@ static BOOL uiTraceOn(void) {
     return on;
 }
 static int uiTraceKeyDepth;
+
+// The first `max` calls of a probe site: *used counts them.
+BOOL DarlingUITraceBudget(int *used, int max) {
+    return uiTraceOn() && (*used)++ < max;
+}
+
+// Image basename and offset of a return address (no symbol names).
+NSString *DarlingUITraceCaller(void *address) {
+    Dl_info info;
+    if (address == NULL || !dladdr(address, &info) || info.dli_fname == NULL)
+        return @"?";
+    const char *base = strrchr(info.dli_fname, '/');
+    return [NSString stringWithFormat: @"%s+0x%lx", base ? base + 1 : info.dli_fname,
+        (unsigned long) ((char *) address - (char *) info.dli_fbase)];
+}
 
 BOOL DarlingUITraceKeyActive(void) {
     return uiTraceOn() && uiTraceKeyDepth > 0;

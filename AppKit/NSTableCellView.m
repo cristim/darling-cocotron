@@ -27,7 +27,25 @@
 
 @synthesize textField = _textField;
 @synthesize imageView = _imageView;
-@synthesize objectValue = _objectValue;
+extern BOOL DarlingUITraceBudget(int *used, int max);
+extern NSString *DarlingUITraceCaller(void *address);
+extern void DarlingUITrace(NSString *format, ...);
+
+- (id) objectValue {
+    return _objectValue;
+}
+
+- (void) setObjectValue: (id) value {
+    static int used;
+    if (DarlingUITraceBudget(&used, 60))
+        DarlingUITrace(@"NSTableCellView %p %@ setObjectValue: %@ (same=%d) from %@ main=%d textField=%@", self,
+            NSStringFromClass([self class]), value ? NSStringFromClass([value class]) : @"nil", value == _objectValue ? 1 : 0,
+            DarlingUITraceCaller(__builtin_return_address(0)), [NSThread isMainThread] ? 1 : 0,
+            _textField ? NSStringFromClass([_textField class]) : @"nil");
+    [value retain];
+    [_objectValue release];
+    _objectValue = value;
+}
 @synthesize rowSizeStyle = _rowSizeStyle;
 
 - (NSBackgroundStyle) backgroundStyle {
