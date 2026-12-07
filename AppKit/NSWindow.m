@@ -3079,7 +3079,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 // marks the loop as dirty: YES asks for a new loop, which a window that recalculates its loop automatically builds
 // once, lazily (as for a view that joins the window); a window that does not (the default) keeps the loop it has, and
 // NO changes nothing.
-- (void) _setKeyViewLoopNeedsRecalc: (BOOL) needsRecalc {
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): the argument is declared as a full register to log it raw; the
+// behaviour below is the upstream commit's, which takes a BOOL.
+- (void) _setKeyViewLoopNeedsRecalc: (unsigned long) raw {
+    BOOL needsRecalc = (BOOL) raw;
+    fprintf(stderr, "EDTABS-NVLR raw=0x%lx autorecalculatesKeyViewLoop=%d class=%s\n", raw, (int) [self autorecalculatesKeyViewLoop],
+            class_getName(object_getClass(self)));
     if (needsRecalc && [self autorecalculatesKeyViewLoop])
         [self _scheduleKeyViewLoopRecalculation];
 }
