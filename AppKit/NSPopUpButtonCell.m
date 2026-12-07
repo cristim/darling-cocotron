@@ -395,6 +395,35 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
     [self selectItem: item];
 }
 
+// The object value of a pop-up cell is the index of its selected item (-1 for none). Setting it
+// selects by that index for a number, or by title for a string, and selects nothing for nil, a
+// number beyond the items or a title no item has. Not documented. Evidence: black-box observation
+// of NSPopUpButtonCell on macOS 26.1 (tier 2), 1 item: @0 -> index 0; @1, @5, @-1, nil -> index -1,
+// objectValue -1; @"item0" -> index 0; 0 items, @0 -> index -1.
+// Test: appkit-popup-cell-set-object-value
+- (void) setObjectValue: (id<NSCopying>) value {
+    NSInteger index = -1;
+
+    if ([(id) value isKindOfClass: [NSNumber class]]) {
+        index = [(NSNumber *) value integerValue];
+        if (index >= [self numberOfItems])
+            index = -1;
+    } else if ([(id) value isKindOfClass: [NSString class]]) {
+        [self selectItemWithTitle: (NSString *) value];
+        return;
+    }
+    [self selectItemAtIndex: index];
+}
+
+- (id) objectValue {
+    return [NSNumber numberWithInteger: [self indexOfSelectedItem]];
+}
+
+// The title the cell shows lives in the NSCell value storage, which -setObjectValue: no longer reaches.
+- (void) _storeTitle: (NSString *) title {
+    [super setObjectValue: title];
+}
+
 // QUIRK: a title that only matches a separator item (an empty title) selects nothing: the index
 // of the selected item becomes -1. Not documented. Evidence: black-box observation of
 // NSPopUpButtonCell on macOS 26.7.3 and 10.14.4 (tier 2), [A, separator] with @"".
@@ -462,7 +491,7 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
     // With no items the title is the empty string rather than nil.
     NSString *oldTitle = [[self title] retain];
 
-    [super setTitle: item != nil ? [item title] : @""];
+    [self _storeTitle: item != nil ? [item title] : @""];
     // The size of a pop-up button follows the title it shows.
     if (![oldTitle isEqual: [self title]])
         [[self controlView] invalidateIntrinsicContentSize];
@@ -753,7 +782,7 @@ static void texturedPopUpTitleInsets(BOOL pullsDown, NSControlSize size, CGFloat
     if (NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown) {
         // Doc.s for pulls down behavior are not correct, it just sets the title
         // to the argument and doesn't affect the selection
-        [super setTitle: title];
+        [self _storeTitle: title];
     } else {
         NSMenuItem *item = [_menu itemWithTitle: title];
 

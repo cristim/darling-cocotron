@@ -3721,10 +3721,7 @@ static NSNumber *CellViewKey(NSInteger row, NSInteger column, BOOL group) {
 
     id value = [self dataSourceObjectValueForTableColumn: column row: row];
 
-    if ([cell isKindOfClass: [NSPopUpButtonCell class]])
-        [(NSPopUpButtonCell *) cell selectItemAtIndex: [value intValue]];
-    else
-        [cell setObjectValue: value];
+    [cell setObjectValue: value];
 }
 
 // Whether a cell gets its value from the data source: always, except a cell from the delegate when nothing answers.
