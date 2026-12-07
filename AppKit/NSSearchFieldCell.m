@@ -36,6 +36,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSRect) _aquaRoundedBezelRectForFrame: (NSRect) frame inView: (NSView *) control;
 @end
 
+extern void DarlingQactNil(const char *what, id arg);
+
 @implementation NSSearchFieldCell
 
 // The default button cell of the search or cancel button: an image cell with the named image.
@@ -113,6 +115,7 @@ static NSButtonCell *defaultButtonCell(NSString *imageName) {
 }
 
 - (NSArray *) recentSearches {
+    DarlingQactNil(_recentSearches == nil ? "NSSearchFieldCell recentSearches" : "NSSearchFieldCell recentSearches (non-nil)", nil); // stage-only trace
     return _recentSearches;
 }
 

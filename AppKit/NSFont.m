@@ -113,6 +113,8 @@ const CGFloat *NSFontIdentityMatrix = identityFontMatrix;
 + (NSFont *) _fontWithCoreTextFont: (CTFontRef) ctFont;
 @end
 
+extern void DarlingQactNil(const char *what, id arg);
+
 @implementation NSFont
 
 #ifndef DARLING
@@ -359,6 +361,8 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
 + (NSFont *) monospacedSystemFontOfSize: (CGFloat) size
                                  weight: (NSFontWeight) weight {
     NSFont *font = [self userFixedPitchFontOfSize: size];
+    if (font == nil)
+        DarlingQactNil("NSFont monospacedSystemFontOfSize:weight:", [NSString stringWithFormat: @"size=%g weight=%g", size, weight]); // stage-only trace
     if (font == nil || fabs(weight - NSFontWeightRegular) < 1e-6)
         return font;
     NSString *family = [(NSString *) CTFontCopyFamilyName((CTFontRef) font) autorelease];

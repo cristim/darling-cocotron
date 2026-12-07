@@ -207,6 +207,7 @@ static void uiDumpAllOutlines(NSString *tag, BOOL expandFirst) {
         DarlingUITrace(@"[%@] expand: no expandable first row found", tag);
 }
 
+#include "DarlingQactTrace.inc"
 static NSString *uiLastCmd;
 
 static void uiPoll(void) {
@@ -221,6 +222,8 @@ static void uiPoll(void) {
     uiLastCmd = [cmd copy];
     NSArray *parts = [cmd componentsSeparatedByString: @" "];
     NSString *tag = [parts count] > 1 ? [parts objectAtIndex: 1] : @"x";
+    if ([parts count] > 1 && qactCommand(parts))
+        return;
     @try {
         uiDumpAllOutlines(tag, [[parts objectAtIndex: 0] isEqualToString: @"expand"]);
     } @catch (NSException *e) {

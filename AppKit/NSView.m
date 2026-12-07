@@ -227,6 +227,9 @@ static void postViewMovedInWindow(NSView *view) {
 }
 @end
 
+extern void DarlingQactNil(const char *what, id arg);
+extern void DarlingQactRect(const char *what, id obj, NSRect r, void *caller);
+
 @implementation NSView
 
 // QUIRK: a new view needs its constraints updated and needs layout, so the first layout pass over it calls
@@ -746,6 +749,7 @@ typedef struct __VFlags {
 }
 
 - initWithFrame: (NSRect) frame {
+    DarlingQactRect("initWithFrame:", self, frame, __builtin_return_address(0)); // stage-only trace
     _frame = frame;
     _bounds.origin = NSMakePoint(0, 0);
     _bounds.size = frame.size;
@@ -2054,6 +2058,7 @@ static void postFrameChange(NSView *self) {
 }
 
 - (void) setFrame: (NSRect) frame {
+    DarlingQactRect("setFrame:", self, frame, __builtin_return_address(0)); // stage-only trace
     // QUIRK: -setFrame: sends -setFrameOrigin: and then -setFrameSize: with
     // the new values, also when the frame does not change, so a subclass
     // overriding either sees every frame change. One
@@ -2075,6 +2080,7 @@ static void postFrameChange(NSView *self) {
 
 - (void) setFrameSize: (NSSize) size {
     NSRect frame = _frame;
+    DarlingQactRect("setFrameSize:", self, NSMakeRect(0, 0, size.width, size.height), __builtin_return_address(0)); // stage-only trace
 
     frame.size = size;
     if (applyFrame(self, frame))
@@ -2083,6 +2089,7 @@ static void postFrameChange(NSView *self) {
 
 - (void) setFrameOrigin: (NSPoint) origin {
     NSRect frame = _frame;
+    DarlingQactRect("setFrameOrigin:", self, NSMakeRect(origin.x, origin.y, 0, 0), __builtin_return_address(0)); // stage-only trace
 
     frame.origin = origin;
     if (applyFrame(self, frame))

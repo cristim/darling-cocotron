@@ -308,6 +308,8 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 - (id) initWithFlipped: (BOOL) flipped;
 @end
+extern void DarlingQactNil(const char *what, id arg);
+
 @implementation NSImageCacheView
 - (id) initWithFlipped: (BOOL) flipped {
     if ((self = [super init])) {
@@ -474,6 +476,8 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
         }
     }
 
+    if (image == nil)
+        DarlingQactNil("NSImage imageNamed:", name); // stage-only trace
     // Cocoa AppKit always returns the same shared cached image
     return image;
 }

@@ -81,6 +81,8 @@ static NSColor *constantWhite(CGFloat white, CGFloat alpha) {
 
 void NSColorInitializeDynamicSystemColors(void);
 
+extern void DarlingQactNil(const char *what, id arg);
+
 @implementation NSColor
 
 - (NSColorType) type {
@@ -1297,7 +1299,10 @@ static NSColor *systemCatalogColor(NSColorName name, NSColor *fallback) {
 // Looks a color up by name in the bundle's asset catalog (the main bundle if nil). A name that is
 // not in the catalog gives nil, including the names of NSColor's own class methods such as labelColor.
 + (NSColor *) colorNamed: (NSColorName) name bundle: (NSBundle *) bundle {
-    return [self _colorNamedInAssetCatalog: name bundle: bundle];
+    NSColor *named = [self _colorNamedInAssetCatalog: name bundle: bundle];
+    if (named == nil)
+        DarlingQactNil("NSColor colorNamed:bundle:", [NSString stringWithFormat: @"%@ bundle=%@", name, [bundle bundleIdentifier]]); // stage-only trace
+    return named;
 }
 
 + (NSColor *) colorWithGenericGamma22White: (CGFloat) white
