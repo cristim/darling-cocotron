@@ -88,7 +88,7 @@ void DarlingLayoutTraceEvent(const char *event, id object, void *caller, double 
 }
 
 // Throwaway trace (not for upstream): the first 30 frame changes of each hosting-view class, with the image and offset of every
-// return address on the frame-pointer chain. Only the names of our own images (AppKit and the other system libraries we build)
+// return address on the frame-pointer chain. Only the names of our own images (the AppKit overlay and the other libraries this stage installs over the guest)
 // get a symbol from dladdr; any other image is logged as basename + offset.
 static bool traceFrameEnabled() {
     static int enabled = -1;
@@ -96,7 +96,8 @@ static bool traceFrameEnabled() {
     return enabled;
 }
 static bool ourImage(const char *base) {
-    static const char *const names[] = {"AppKit", "Foundation", "CoreFoundation", "QuartzCore", "CoreGraphics", "CoreText", "Onyx2D", "libdispatch.dylib", "libobjc.A.dylib", "AppKitWayland", NULL};
+    // Only the images this stage installs over the guest (set files.txt and the overlay libraries); the others may come from a shared cache.
+    static const char *const names[] = {"AppKit", "AppKitWayland", "QuartzCore", "CoreGraphics", "CoreText", "Onyx2D", NULL};
     for (int i = 0; names[i]; ++i) if (!strcmp(base, names[i])) return true;
     return false;
 }
