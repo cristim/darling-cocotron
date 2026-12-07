@@ -703,6 +703,19 @@ static const char preferredLengthKey;
 
 static const char arrangedConstraintsKey;
 
+// A split view takes part in Auto Layout as a sized item when it translates its autoresizing mask (the constraints
+// that come from its frame), is the content view of its window, or appears in a constraint of its own or of any
+// ancestor. The constraints the split view created for its subviews are removed before this is asked.
+- (BOOL) _isSizedByConstraints {
+    if ([self translatesAutoresizingMaskIntoConstraints] || [[self window] contentView] == self)
+        return YES;
+    for (NSView *view = self; view != nil; view = [view superview])
+        for (NSLayoutConstraint *constraint in [view constraints])
+            if ([constraint firstItem] == self || [constraint secondItem] == self)
+                return YES;
+    return NO;
+}
+
 // When every visible arranged subview is laid out by constraints, the split view
 // provides the constraints that arrange them: the subviews follow one another
 // along the split axis separated by the divider thickness, fill the split view
@@ -737,6 +750,11 @@ static const char arrangedConstraintsKey;
         if (![subview translatesAutoresizingMaskIntoConstraints] || [[subview constraints] count] > 0)
             constraintBased = YES;
     }
+    // A split view that no constraint sizes (it opted out of the autoresizing mask and nothing refers to it) keeps the
+    // frame its owner gives it, and arranges its subviews inside that frame: pinning them to its edges would make the
+    // subviews' own minimum sizes the split view's size.
+    if (![self _isSizedByConstraints])
+        constraintBased = NO;
     if (constraintBased) {
         for (subview in visible)
             [subview setTranslatesAutoresizingMaskIntoConstraints: NO];
