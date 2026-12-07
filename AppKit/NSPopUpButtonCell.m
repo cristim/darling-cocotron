@@ -942,8 +942,8 @@ static void texturedPopUpTitleInsets(BOOL pullsDown, NSControlSize size, CGFloat
         if ([controlView respondsToSelector: @selector(selectItemAtIndex:)]) {
             [(id) controlView selectItemAtIndex: itemIndex];
         }
+        _selectedIndex = itemIndex;
     }
-    _selectedIndex = (itemIndex == NSNotFound) ? -1 : itemIndex;
     [window close]; // release when closed=YES
     if ([[_menu delegate] respondsToSelector: @selector(menuDidClose:)])
         [[_menu delegate] menuDidClose: _menu];
