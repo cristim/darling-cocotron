@@ -8,28 +8,11 @@
 // of the guest); "qamenu Show_Quick_Actions TAG" performs the first main menu item whose title starts with the given text
 // (underscores are spaces) the way a click on it does, logging any exception it raises with the image offsets of its return
 // addresses; "qawin TAG" lists every window (class, title, frame, visibility, level, alpha, key/main state, controller class)
-// through public AppKit API; "qaupd yes|no" sets the answer of the stage-only -[NSMenu _isUpdatedExcludingContentTypes:] below.
-// That selector name was observed at run time as an unrecognized selector sent by the guest app; the method logs the receiver menu,
-// its title and delegate class, the argument as an integer and the caller image offset, and answers the qaupd value (default YES)
-// with no side effect (it never calls -update or -menuNeedsUpdate:), nothing else.
+// through public AppKit API.
 #include <math.h>
 #include <pthread.h>
 extern void instrumentObjcMessageSends(BOOL flag);
 static BOOL qactWindow;
-static BOOL qactUpdatedAnswer = YES;
-
-@implementation NSMenu (DarlingQactTrace)
-// The argument is logged as a plain integer, never messaged: its type is not known. The [self title] / [self delegate] sends
-// below show up in the libobjc message log (qamsglog) as markers, so the messages the app sends to the menu next are readable.
-- (BOOL) _isUpdatedExcludingContentTypes: (NSUInteger) types {
-    static int used;
-    if (DarlingUITraceBudget(&used, 40))
-        DarlingUITrace(@"QACT isUpdatedExcludingContentTypes menu=%p title='%@' delegate=%@ arg=%lu (0x%lx) answer=%d caller %@",
-            self, [self title], uiCls([self delegate]), (unsigned long) types, (unsigned long) types, qactUpdatedAnswer ? 1 : 0,
-            DarlingUITraceCaller(__builtin_return_address(0)));
-    return qactUpdatedAnswer;
-}
-@end
 
 void DarlingQactNil(const char *what, id arg) {
     if (!uiTraceOn())
@@ -113,11 +96,6 @@ static BOOL qactCommand(NSArray *parts) {
                 [frames appendFormat: @" %@", DarlingUITraceCaller((void *) [a unsignedLongValue])];
             DarlingUITrace(@"QACT menu perform raised %@: %@ frames:%@", [e name], [e reason], frames);
         }
-        return YES;
-    }
-    if ([name isEqualToString: @"qaupd"]) {
-        qactUpdatedAnswer = [[parts objectAtIndex: 1] isEqualToString: @"yes"];
-        DarlingUITrace(@"QACT isUpdated answer now %d", qactUpdatedAnswer ? 1 : 0);
         return YES;
     }
     if ([name isEqualToString: @"qawin"]) {
