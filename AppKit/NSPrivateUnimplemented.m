@@ -16,8 +16,6 @@
 */
 
 #import <AppKit/AppKitExport.h>
-#import <Foundation/Foundation.h>
-#import <objc/runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -43,19 +41,7 @@ APPKIT_EXPORT intptr_t NSColorEffectiveUserAccentColor(void)
 APPKIT_FAIL_LOUD(NSAccessibilityEntryPointIsAttributeSettable)
 APPKIT_FAIL_LOUD(NSAccessibilityEntryPointIsAttributeSupported)
 APPKIT_FAIL_LOUD(NSAccessibilityEntryPointPerformAction)
-// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): a SwiftUI segmented Picker calls this private function (name seen in
-// the guest's missing-symbol message, runs/edtabs-s2). The signature (id, id) -> id is a GUESS that this stub tests: it logs
-// the two argument registers as raw pointers first, then the class of the first and the description of the second when
-// they are objects (messaging a pointer that is not an object would crash; the raw line is already written), and answers
-// nil so the program under test goes on to the sections after the Picker.
-APPKIT_EXPORT id NSAccessibilityEntryPointValueForAttribute(id a, id b)
-{
-    fprintf(stderr, "EDTABS-AX NSAccessibilityEntryPointValueForAttribute raw x0=%p x1=%p\n", (void *) a, (void *) b);
-    fprintf(stderr, "EDTABS-AX NSAccessibilityEntryPointValueForAttribute arg1class=%s arg2=%s\n",
-            a ? class_getName(object_getClass(a)) : "nil",
-            [b isKindOfClass: [NSString class]] ? [[b description] UTF8String] : "(not a string)");
-    return nil;
-}
+APPKIT_FAIL_LOUD(NSAccessibilityEntryPointValueForAttribute)
 APPKIT_FAIL_LOUD(NSSidebarGroupRowFont)
 APPKIT_FAIL_LOUD(NSSidebarGroupRowTextColor_isEmphasized)
 APPKIT_FAIL_LOUD(_NSNameFromKeyEquivalentString)
