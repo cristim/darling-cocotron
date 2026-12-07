@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Lubos Dolezel
  *
  * A text view that is editable is also selectable, and one that is not selectable is not editable
- * (not documented). The last setter wins its own side:
+ * (the coupling NSCell documents). The last setter wins its own side:
  * -setEditable:YES makes the view selectable, -setSelectable:NO makes it not editable, while
  * -setEditable:NO and -setSelectable:YES leave the other flag as it was.
  *
@@ -61,8 +61,10 @@ int main(void) {
 
         NSTextView *view = [[[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         expect([view isEditable] && [view isSelectable], "a new text view is editable and selectable");
+        expect([[view registeredDraggedTypes] count] > 0, "an editable view accepts drops");
         [view setSelectable: NO];
         expect(![view isEditable] && ![view isSelectable], "setSelectable:NO on an editable view clears editable");
+        expect([[view registeredDraggedTypes] count] == 0, "a view made not editable by setSelectable:NO accepts no drops");
         [view setSelectable: YES];
         expect(![view isEditable] && [view isSelectable], "setSelectable:YES does not make a view editable");
         [view setEditable: YES];
