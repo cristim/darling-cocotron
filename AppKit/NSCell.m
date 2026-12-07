@@ -39,6 +39,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextView.h>
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSNumberFormatter.h>
+#import "DarlingUITrace.h"  // stage-only trace
 
 typedef NS_OPTIONS(unsigned int, NSCellAppleFlags) {
     NSCellAppleFlagOnState              = 1u << 31,
@@ -1024,6 +1025,7 @@ static BOOL bindingValueIsTrue(id value) {
 
 - (void) setEnabled: (BOOL) flag {
     if (NS_EXTRA(NSCell, self)->_isEnabled != flag) {
+        DarlingUITraceCellEnabled(self, flag, __builtin_return_address(0));
         NS_EXTRA(NSCell, self)->_isEnabled = flag;
         [[[self controlView] window]
                 invalidateCursorRectsForView: [self controlView]];

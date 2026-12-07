@@ -75,7 +75,17 @@ NSString *DarlingUITraceViewChain(NSView *v) {
     NSMutableString *s = [NSMutableString string];
     int n = 0;
     for (NSView *a = v; a != nil && n < 14; a = [a superview], n++)
-        [s appendFormat: @"%@%@[%@]", n ? " <- " : "", uiCls(a), NSStringFromRect([a frame])];
+        [s appendFormat: @"%@%@[%@]", n ? @" <- " : @"", uiCls(a), NSStringFromRect([a frame])];
+    return s;
+}
+
+static NSString *uiBindings(NSControl *c) {
+    NSMutableString *s = [NSMutableString string];
+    for (NSString *key in @[@"enabled", @"enabled2", @"hidden", @"value", @"title", @"target", @"argument"]) {
+        NSDictionary *info = [c infoForBinding: key];
+        if ([info count])
+            [s appendFormat: @" binding[%@]=%@.%@", key, uiCls([info objectForKey: NSObservedObjectKey]), [info objectForKey: NSObservedKeyPathKey]];
+    }
     return s;
 }
 
@@ -83,8 +93,33 @@ static NSString *uiControlInfo(id v) {
     if (![v isKindOfClass: [NSControl class]])
         return @"(not an NSControl)";
     NSControl *c = v;
-    return [NSString stringWithFormat: @"enabled=%d action=%@ target=%@ cell=%@ hidden=%d", [c isEnabled] ? 1 : 0, uiActionName([c action]),
-        uiCls([c target]), uiCls([c cell]), [c isHidden] ? 1 : 0];
+    return [NSString stringWithFormat: @"enabled=%d action=%@ target=%@ cell=%@ hidden=%d%@", [c isEnabled] ? 1 : 0, uiActionName([c action]),
+        uiCls([c target]), uiCls([c cell]), [c isHidden] ? 1 : 0, uiBindings(c)];
+}
+
+// Image basename and offset of a return address (no symbol names; offsets in other images only tell call sites apart).
+static NSString *uiCaller(void *address) {
+    Dl_info info;
+    if (address == NULL || !dladdr(address, &info) || info.dli_fname == NULL)
+        return @"?";
+    const char *base = strrchr(info.dli_fname, '/');
+    return [NSString stringWithFormat: @"%s+0x%lx", base ? base + 1 : info.dli_fname, (unsigned long) ((char *) address - (char *) info.dli_fbase)];
+}
+
+// Enabled state changes of cells whose class or control view class names mention Run, Delayed or Toolbar.
+void DarlingUITraceCellEnabled(NSCell *cell, BOOL flag, void *caller) {
+    if (!DarlingUITraceOn())
+        return;
+    static int budget = 80;
+    NSString *cellName = NSStringFromClass([cell class]);
+    NSString *viewName = NSStringFromClass([[cell controlView] class]);
+    NSString *both = [cellName stringByAppendingString: viewName];
+    if (budget <= 0 || ([both rangeOfString: @"Run"].location == NSNotFound && [both rangeOfString: @"Delayed"].location == NSNotFound &&
+        [both rangeOfString: @"Toolbar"].location == NSNotFound))
+        return;
+    budget--;
+    DarlingUITrace(@"CELL setEnabled:%d cell=%@ controlView=%@ caller=%@ thread=%s", flag ? 1 : 0, cellName, viewName, uiCaller(caller),
+        [NSThread isMainThread] ? "main" : "other");
 }
 
 void DarlingUITraceMouseDown(NSView *hit, NSEvent *event) {

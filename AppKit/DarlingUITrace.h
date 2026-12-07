@@ -10,5 +10,6 @@ NSString *DarlingUITraceChain(SEL action);
 NSString *DarlingUITraceViewChain(NSView *view);
 NSString *DarlingUITraceClassChain(id object);
 void DarlingUITraceMouseDown(NSView *hit, NSEvent *event);
-@class NSToolbarItem;
+@class NSToolbarItem, NSCell;
+void DarlingUITraceCellEnabled(NSCell *cell, BOOL flag, void *caller);
 void DarlingUITraceToolbarValidation(NSToolbarItem *item, id target, BOOL enabled);
