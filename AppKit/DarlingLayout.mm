@@ -302,7 +302,11 @@ private:
             // constraints decide, is solved or laid out by the next pass (the view's own -layout and the placing of its subviews
             // follow its size, and in an unflipped superview the height also sets where its top edge is).
             const ViewReads &read = found->second.reads;
-            if (mode == LayoutMode && read.placed) {
+            // A view the solver sizes that the pass did not place (it ran without constraints) is laid out again.
+            bool solverSized = mode == LayoutMode && ![view translatesAutoresizingMaskIntoConstraints] && geometry.count([view superview]);
+            if (solverSized && !read.placed)
+                return false;
+            if (solverSized) {
                 NSRect now = [view frame];
                 if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
                     now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
