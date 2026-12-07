@@ -72,6 +72,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 BOOL NSAccessibilityDisplayShouldIncreaseContrast(void);
 
+#include "DarlingUITrace.inc"  // stage-only trace
+
 // The state the last system appearance change left, so that a change is only reported when a value differs.
 static id s_lastAccent = nil;
 static id s_lastHighlight = nil;
@@ -1931,6 +1933,7 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
 
     pool = [NSAutoreleasePool new];
     [self finishLaunching];
+    DarlingUITraceStart();
     [pool release];
 
     int scrollBurst = 0;
@@ -1972,12 +1975,20 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
     if (event.charactersIgnoringModifiers.length > 0) {
         /* order is important here, views may want to handle the event before
          * menu*/
+        BOOL tr = DarlingUITraceKeyActive();
+        BOOL r;
 
-        if ([[self keyWindow] performKeyEquivalent: event])
+        r = [[self keyWindow] performKeyEquivalent: event];
+        if (tr) DarlingUITrace(@"keyWindow %@ performKeyEquivalent -> %d", uiCls([self keyWindow]), r);
+        if (r)
             return YES;
-        if ([[self mainWindow] performKeyEquivalent: event])
+        r = [[self mainWindow] performKeyEquivalent: event];
+        if (tr) DarlingUITrace(@"mainWindow %@ performKeyEquivalent -> %d", uiCls([self mainWindow]), r);
+        if (r)
             return YES;
-        if ([[self mainMenu] performKeyEquivalent: event])
+        r = [[self mainMenu] performKeyEquivalent: event];
+        if (tr) DarlingUITrace(@"mainMenu %@ performKeyEquivalent -> %d", uiCls([self mainMenu]), r);
+        if (r)
             return YES;
     }
     // documentation says to send it to all windows
@@ -2018,9 +2029,28 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
         unsigned modifierFlags = [event modifierFlags];
 
         // A shortcut written with Control (menus show it as such) works too.
-        if (modifierFlags & (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask))
-            if ([self _performKeyEquivalent: event])
+        if (modifierFlags & (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask)) {
+            BOOL tr = uiTraceOn(), handled;
+            if (tr) {
+                uiTraceKeyDepth++;
+                DarlingUITrace(@"KEYDOWN chars='%@' ignoring='%@' flags=0x%lx code=%u eventWindow=%@ | %@", [event characters],
+                    [event charactersIgnoringModifiers], (unsigned long) modifierFlags, (unsigned) [event keyCode],
+                    uiCls([event window]), DarlingUITraceChain(NULL));
+            }
+            @try {
+                handled = [self _performKeyEquivalent: event];
+            } @finally {
+                if (tr) uiTraceKeyDepth--;
+            }
+            if (tr) DarlingUITrace(@"KEYDOWN handled by key equivalents: %d", handled);
+            if (handled)
                 return;
+        } else if (uiTraceOn()) {
+            static int plain;
+            if (plain++ < 10)
+                DarlingUITrace(@"KEYDOWN plain chars='%@' flags=0x%lx eventWindow=%@ keyWindow=%@", [event characters],
+                    (unsigned long) modifierFlags, uiCls([event window]), uiCls([self keyWindow]));
+        }
     }
 
     [[event window] sendEvent: event];
@@ -2338,22 +2368,38 @@ static BOOL responderChainContains(id start, id obj) {
         return YES;
     }
 
+    id explicitTarget = target;
     target = [self targetForAction: action to: target from: sender];
+    if (DarlingUITraceKeyActive())
+        DarlingUITrace(@"sendAction: %s explicitTarget=%@ resolvedTarget=%@ sender=%@ | %@", action ? sel_getName(action) : "NULL",
+            uiCls(explicitTarget), uiCls(target), uiCls(sender), DarlingUITraceChain(action));
     if (target != nil) {
-        [target performSelector: action withObject: sender];
+        @try {
+            [target performSelector: action withObject: sender];
+        } @catch (NSException *e) {
+            if (DarlingUITraceKeyActive())
+                DarlingUITrace(@"sendAction: %s raised %@: %@", sel_getName(action), [e name], [e reason]);
+            @throw;
+        }
+        if (DarlingUITraceKeyActive())
+            DarlingUITrace(@"sendAction: %s performed on %@ -> YES", sel_getName(action), uiCls(target));
         return YES;
     }
+    if (DarlingUITraceKeyActive())
+        DarlingUITrace(@"sendAction: %s found no target -> NO", action ? sel_getName(action) : "NULL");
 
     return NO;
 }
 
 - (BOOL) tryToPerform: (SEL) selector with: object {
     if ([self respondsToSelector: selector]) {
+        if (DarlingUITraceKeyActive()) DarlingUITrace(@"tryToPerform: %s performed by NSApplication", sel_getName(selector));
         [self performSelector: selector withObject: object];
         return YES;
     }
 
     if ([[self delegate] respondsToSelector: selector]) {
+        if (DarlingUITraceKeyActive()) DarlingUITrace(@"tryToPerform: %s performed by app delegate %@", sel_getName(selector), uiCls([self delegate]));
         [[self delegate] performSelector: selector withObject: object];
         return YES;
     }

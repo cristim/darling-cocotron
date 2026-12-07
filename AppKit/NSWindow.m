@@ -536,6 +536,9 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
 - (CGFloat) _shapedCornerRadius;
 @end
 
+extern BOOL DarlingUITraceKeyActive(void);
+extern void DarlingUITrace(NSString *format, ...);
+
 @implementation NSWindow
 
 static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen);
@@ -4040,6 +4043,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 
     id<NSWindowDelegate> delegate = [self delegate];
     if ([delegate respondsToSelector: selector]) {
+        if (DarlingUITraceKeyActive()) DarlingUITrace(@"tryToPerform: %s performed by window delegate %@", sel_getName(selector), NSStringFromClass([delegate class]));
         [delegate performSelector: selector withObject: object];
         return YES;
     }

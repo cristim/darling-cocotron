@@ -27,6 +27,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSMainMenuView.h>
 #import <AppKit/NSSubmenuView.h>
 #import <AppKit/NSKeyEquivalentMatching.h>
+extern BOOL DarlingUITraceKeyActive(void);
+extern void DarlingUITrace(NSString *format, ...);
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSScreen.h>
 #import <Foundation/NSProcessInfo.h>
@@ -894,7 +896,14 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
     for (NSMenuItem *item in items)
         [validated addObject: [NSNumber numberWithBool: validateItem(self, item)]];
 
+    BOOL tr = DarlingUITraceKeyActive();
     for (NSMenuItem *item in items) {
+        if (tr && [[item keyEquivalent] length] &&
+            [[item keyEquivalent] caseInsensitiveCompare: [event charactersIgnoringModifiers]] == NSOrderedSame)
+            DarlingUITrace(@"menu '%@' item '%@' has the key '%@' with mask 0x%lx; event flags 0x%lx matches=%d", [self title],
+                [item title], [item keyEquivalent], (unsigned long) [item keyEquivalentModifierMask],
+                (unsigned long) [event modifierFlags],
+                NSKeyEquivalentMatchesEvent([item keyEquivalent], [item keyEquivalentModifierMask], event) ? 1 : 0);
         if (NSKeyEquivalentMatchesEvent([item keyEquivalent],
                                         [item keyEquivalentModifierMask], event)) {
             // With automatic enabling the validation above brought isEnabled in line with it. Without it only
@@ -902,6 +911,16 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
             BOOL enabled = [item isEnabled];
             if (enabled && NS_EXTRA(NSMenu, self)->_autoenablesItems)
                 enabled = [[validated objectAtIndex: [items indexOfObjectIdenticalTo: item]] boolValue];
+            if (tr) {
+                id resolved = [NSApp targetForAction: [item action] to: [item target] from: nil];
+                DarlingUITrace(@"MATCH menu '%@' item '%@' action=%s target=%@ resolvedTarget=%@ resolvedResponds=%d validateMenuItem=%d validateUserInterfaceItem=%d validatedAnswer=%d isEnabled=%d autoenables=%d enabledFinal=%d",
+                    [self title], [item title], [item action] ? sel_getName([item action]) : "NULL", NSStringFromClass([[item target] class]),
+                    NSStringFromClass([resolved class]), [resolved respondsToSelector: [item action]] ? 1 : 0,
+                    [resolved respondsToSelector: @selector(validateMenuItem:)] ? 1 : 0,
+                    [resolved respondsToSelector: @selector(validateUserInterfaceItem:)] ? 1 : 0,
+                    [[validated objectAtIndex: [items indexOfObjectIdenticalTo: item]] boolValue] ? 1 : 0, [item isEnabled] ? 1 : 0,
+                    NS_EXTRA(NSMenu, self)->_autoenablesItems ? 1 : 0, enabled ? 1 : 0);
+            }
             if (enabled)
                 [NSApp sendAction: [item action]
                                to: [item target]
@@ -920,6 +939,8 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
             return YES;
     }
 
+    if (tr)
+        DarlingUITrace(@"menu '%@' no key equivalent matched", [self title]);
     return NO;
 }
 

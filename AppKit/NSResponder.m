@@ -174,8 +174,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return NO;
 }
 
+extern BOOL DarlingUITraceKeyActive(void);
+extern void DarlingUITrace(NSString *format, ...);
+
 - (BOOL) tryToPerform: (SEL) action with: object {
     if ([self respondsToSelector: action]) {
+        if (DarlingUITraceKeyActive()) DarlingUITrace(@"tryToPerform: %s performed by %@", sel_getName(action), NSStringFromClass([self class]));
         [self performSelector: action withObject: object];
         return YES;
     }
