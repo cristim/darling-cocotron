@@ -17,6 +17,9 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSToolbarItemGroup.h>
+#import <AppKit/NSApplication.h>
+#import <AppKit/NSImage.h>
+#import <AppKit/NSSegmentedCell.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSUUID.h>
@@ -67,17 +70,94 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return group;
 }
 
-// The mode is only stored: the group is not yet drawn as a set of segments, so no selection is made.
 - (NSToolbarItemGroupSelectionMode) selectionMode {
     return NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode;
 }
 
 - (void) setSelectionMode: (NSToolbarItemGroupSelectionMode) mode {
     NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode = mode;
+    [NS_EXTRA(NSToolbarItemGroup, self)->_segments setTrackingMode: [self _trackingMode]];
 }
 
-// The documentation gives no default; macOS 26.7.3 starts at automatic, the first case (probe tig.m). Like the mode, the value is only
-// stored: the group is not yet displayed as a control, so no representation changes anything.
+// How the segments track the mouse: select-one, select-any and momentary, as the selection mode names them
+// (NSToolbarItemGroupSelectionMode documentation).
+- (NSSegmentSwitchTracking) _trackingMode {
+    switch (NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode) {
+    case NSToolbarItemGroupSelectionModeSelectAny:
+        return NSSegmentSwitchTrackingSelectAny;
+    case NSToolbarItemGroupSelectionModeMomentary:
+        return NSSegmentSwitchTrackingMomentary;
+    case NSToolbarItemGroupSelectionModeSelectOne:
+    default:
+        return NSSegmentSwitchTrackingSelectOne;
+    }
+}
+
+// The group is shown as a segmented control with a segment for each subitem, as the NSToolbarItemGroup documentation
+// describes a group of subitems; with no subitems it has no view. The segment shows the subitem's image, or its
+// label when it has no image, and is disabled with the subitem. The control keeps the group's own target and action
+// out of reach: it sends -_segmentClicked: to the group, which sends the group's action.
+- (void) _rebuildSegments {
+    NSUInteger count = [_subitems count];
+    NSSegmentedControl *control = nil;
+
+    if (count > 0) {
+        control = [[[NSSegmentedControl alloc] initWithFrame: NSMakeRect(0, 0, 40 * count, 24)] autorelease];
+        [control setSegmentCount: count];
+        [control setTrackingMode: [self _trackingMode]];
+        for (NSUInteger index = 0; index < count; index++) {
+            NSToolbarItem *subitem = [_subitems objectAtIndex: index];
+
+            if ([subitem image] != nil)
+                [control setImage: [subitem image] forSegment: index];
+            else
+                [control setLabel: [subitem label] forSegment: index];
+            [control setEnabled: [subitem isEnabled] forSegment: index];
+        }
+        [control setTarget: self];
+        [control setAction: @selector(_segmentClicked:)];
+    }
+    NS_EXTRA(NSToolbarItemGroup, self)->_segments = control;
+    [self setView: control];
+    [self _showSelectedIndex];
+}
+
+- (void) _showSelectedIndex {
+    NSSegmentedControl *control = NS_EXTRA(NSToolbarItemGroup, self)->_segments;
+    NSInteger index = [self selectedIndex];
+
+    if (NS_EXTRA(NSToolbarItemGroup, self)->_selectionMode == NSToolbarItemGroupSelectionModeSelectOne)
+        [control setSelectedSegment: index < (NSInteger) [control segmentCount] ? index : -1];
+}
+
+- (void) _segmentClicked: (NSSegmentedControl *) control {
+    NSInteger index = [control selectedSegment];
+
+    if (index >= 0)
+        NS_EXTRA(NSToolbarItemGroup, self)->_selectedIndexPlusOne = index + 1;
+    [NSApp sendAction: NS_EXTRA(NSToolbarItemGroup, self)->_groupAction
+                   to: NS_EXTRA(NSToolbarItemGroup, self)->_groupTarget
+                 from: self];
+}
+
+- (id) target {
+    return NS_EXTRA(NSToolbarItemGroup, self)->_groupTarget;
+}
+
+- (void) setTarget: (id) target {
+    NS_EXTRA(NSToolbarItemGroup, self)->_groupTarget = target;
+}
+
+- (SEL) action {
+    return NS_EXTRA(NSToolbarItemGroup, self)->_groupAction;
+}
+
+- (void) setAction: (SEL) action {
+    NS_EXTRA(NSToolbarItemGroup, self)->_groupAction = action;
+}
+
+// The documentation gives no default; macOS 26.7.3 starts at automatic, the first case (probe tig.m). The value is
+// only stored: the group is always shown as a segmented control.
 - (NSToolbarItemGroupControlRepresentation) controlRepresentation {
     return NS_EXTRA(NSToolbarItemGroup, self)->_controlRepresentation;
 }
@@ -104,6 +184,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                     format: @"*** -[NSToolbarItemGroup setSelectedIndex:]: index %ld beyond bounds [0 .. %ld]",
                             (long) index, (long) [_subitems count] - 1];
     NS_EXTRA(NSToolbarItemGroup, self)->_selectedIndexPlusOne = index + 1;
+    [self _showSelectedIndex];
 }
 
 // NSToolbarItem copies with NSCopyObject, which shares _subitems without retaining it and does not copy
@@ -119,6 +200,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NS_EXTRA(NSToolbarItemGroup, copy)->_selectionMode = NSToolbarItemGroupSelectionModeSelectOne;
     NS_EXTRA(NSToolbarItemGroup, copy)->_controlRepresentation = NSToolbarItemGroupControlRepresentationAutomatic;
     NS_EXTRA(NSToolbarItemGroup, copy)->_selectedIndexPlusOne = 0;
+    NS_EXTRA(NSToolbarItemGroup, copy)->_segments = nil;
+    [copy _rebuildSegments];
     return copy;
 }
 
@@ -135,6 +218,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     subitems = [subitems retain];
     [_subitems release];
     _subitems = subitems;
+    [self _rebuildSegments];
 }
 
 @end

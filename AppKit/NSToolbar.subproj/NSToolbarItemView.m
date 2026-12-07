@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSStringDrawer.h>
 #import <AppKit/NSToolbar.h>
 #import <AppKit/NSToolbarItem.h>
+#import <AppKit/NSToolbarItemGroup.h>
 #import <AppKit/NSWindow.h>
 
 @interface NSToolbarItem (private)
@@ -198,6 +199,10 @@ const CGFloat kEdgeThickness = 2.f;
     BOOL sendAction = NO;
 
     if (![_toolbarItem isEnabled])
+        return;
+
+    // A group's action belongs to its segments: a press outside them (on the label) selects nothing and sends nothing.
+    if ([_toolbarItem isKindOfClass: [NSToolbarItemGroup class]] && [_toolbarItem view] != nil)
         return;
 
     do {
