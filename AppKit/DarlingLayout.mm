@@ -91,17 +91,33 @@ struct Key {
     }
 };
 
+// The frames an application computes from floating-point results differ in their last digits from one pass to the
+// next, and so does the frame a pass gives a view from the one the view had. A difference below a thousandth of a
+// point (a pixel is a point or half a point) is no change: a frame that jittered by it made every pass build the
+// solver again and set a frame that made the next pass needed, for as long as the application went on computing it.
+const double frameTolerance = 1e-3;
+
+bool nearlyEqual(double a, double b) { return fabs(a - b) <= frameTolerance; }
+
+bool nearlyEqual(NSRect a, NSRect b) {
+    return nearlyEqual(a.origin.x, b.origin.x) && nearlyEqual(a.origin.y, b.origin.y) &&
+           nearlyEqual(a.size.width, b.size.width) && nearlyEqual(a.size.height, b.size.height);
+}
+
 // kiwi reduces expressions to one term per variable, ordered by variable, so equal constraints
-// have equal term lists.
-bool sameConstraint(const kiwi::Constraint &a, const kiwi::Constraint &b) {
+// have equal term lists. A constraint made from a view's frame is the same one for a frame that is nearly the same.
+bool sameConstraint(const kiwi::Constraint &a, const kiwi::Constraint &b, bool fromFrame = false) {
     if (a.op() != b.op() || a.strength() != b.strength())
         return false;
     const kiwi::Expression &first = a.expression(), &second = b.expression();
-    if (first.constant() != second.constant() || first.terms().size() != second.terms().size())
+    if (first.terms().size() != second.terms().size() ||
+        (fromFrame ? !nearlyEqual(first.constant(), second.constant()) : first.constant() != second.constant()))
         return false;
     for (size_t i = 0; i < first.terms().size(); ++i) {
         const kiwi::Term &one = first.terms()[i], &other = second.terms()[i];
-        if (!one.variable().equals(other.variable()) || one.coefficient() != other.coefficient())
+        // The coefficients of an autoresizing constraint are shares of the sizes in the frame.
+        if (!one.variable().equals(other.variable()) ||
+            (fromFrame ? fabs(one.coefficient() - other.coefficient()) > 1e-6 : one.coefficient() != other.coefficient()))
             return false;
     }
     return true;
@@ -312,8 +328,9 @@ private:
                     return false;
                 if (solverSized) {
                     NSRect now = [view frame];
-                    if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
-                        now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
+                    if ((!read.keptX && !nearlyEqual(now.origin.x, read.applied.origin.x)) ||
+                        (!read.keptY && !nearlyEqual(now.origin.y, read.applied.origin.y)) ||
+                        !nearlyEqual(now.size.width, read.applied.size.width) || !nearlyEqual(now.size.height, read.applied.size.height))
                         return false;
                 }
             }
@@ -704,7 +721,7 @@ private:
         if (mode == LayoutMode && !NSEqualSizes([root bounds].size, scratchRootSize)) return false;
         for (const Item &item : required) {
             auto found = scratchRequired.find(item.key);
-            if (found == scratchRequired.end() || !sameConstraint(found->second, item.constraint)) return false;
+            if (found == scratchRequired.end() || !sameConstraint(found->second, item.constraint, item.source == nil)) return false;
         }
         return true;
     }
@@ -824,7 +841,8 @@ private:
             viewBeingPlaced = entry.first;
             NSRect before = [entry.first frame];
             @try {
-                [entry.first setFrame:entry.second];
+                if (!nearlyEqual(before, entry.second))
+                    [entry.first setFrame:entry.second];
             } @finally {
                 viewBeingPlaced = previous;
             }
