@@ -123,6 +123,64 @@ static void uiDumpTreeController(NSString *tag, id tc) {
         uiDumpNode(tag, arranged, 0);
 }
 
+
+// ---- cell view painting probes (navigator-cells lane) ----
+static NSString *uiViewState(NSView *v) {
+    return [NSString stringWithFormat: @"%@ %p frame=%@ bounds=%@ hidden=%d hiddenOrAncestor=%d alpha=%.2f layer=%d needsDisplay=%d needsLayout=%d tamic=%d flipped=%d constraints=%lu window=%d",
+        uiCls(v), v, NSStringFromRect([v frame]), NSStringFromRect([v bounds]), [v isHidden] ? 1 : 0,
+        [v isHiddenOrHasHiddenAncestor] ? 1 : 0, [v alphaValue], [v wantsLayer] ? 1 : 0, [v needsDisplay] ? 1 : 0,
+        [v needsLayout] ? 1 : 0, [v translatesAutoresizingMaskIntoConstraints] ? 1 : 0, [v isFlipped] ? 1 : 0,
+        (unsigned long) [[v constraints] count], [v window] != nil ? 1 : 0];
+}
+
+static void uiDumpViewTree(NSString *tag, NSString *prefix, NSView *v, int depth) {
+    NSString *extra = @"";
+    if ([v isKindOfClass: [NSTextField class]])
+        extra = [NSString stringWithFormat: @" text='%@' intrinsic=%@", uiClip([(NSTextField *) v stringValue]),
+            NSStringFromSize([v intrinsicContentSize])];
+    DarlingUITrace(@"[%@] %@ %@%@", tag, prefix, uiViewState(v), extra);
+    if (depth >= 4)
+        return;
+    for (NSView *sub in [v subviews])
+        uiDumpViewTree(tag, [prefix stringByAppendingString: @" >"], sub, depth + 1);
+}
+
+static void uiDumpOutlineGeometry(NSString *tag, NSOutlineView *ov) {
+    NSScrollView *sv = [ov enclosingScrollView];
+    NSClipView *cv = [sv contentView];
+    DarlingUITrace(@"[%@] GEOM %p stronglyReferencesItems=%d autosaveExpandedItems=%d autosaveName=%@ columnAutoresizing=%ld intercell=%@ rowHeight=%.1f indentation=%.1f outlineColumn=%@",
+        tag, ov, [ov stronglyReferencesItems] ? 1 : 0, [ov autosaveExpandedItems] ? 1 : 0, [ov autosaveName],
+        (long) [ov columnAutoresizingStyle], NSStringFromSize([ov intercellSpacing]), [ov rowHeight], [ov indentationPerLevel],
+        [[ov outlineTableColumn] identifier]);
+    DarlingUITrace(@"[%@] GEOM %p visibleRect=%@ scrollView=%@ clipBounds=%@ clipFrame=%@ window=%@ windowContent=%@", tag, ov,
+        NSStringFromRect([ov visibleRect]), sv ? NSStringFromRect([sv frame]) : @"nil", cv ? NSStringFromRect([cv bounds]) : @"nil",
+        cv ? NSStringFromRect([cv frame]) : @"nil", NSStringFromRect([[ov window] frame]), NSStringFromRect([[[ov window] contentView] frame]));
+    for (NSTableColumn *col in [ov tableColumns])
+        DarlingUITrace(@"[%@] GEOM %p column %@ width=%.1f min=%.1f max=%.1f hidden=%d resizingMask=%lu rectOfColumn=%@", tag, ov,
+            [col identifier], [col width], [col minWidth], [col maxWidth], [col isHidden] ? 1 : 0, (unsigned long) [col resizingMask],
+            NSStringFromRect([ov rectOfColumn: [[ov tableColumns] indexOfObject: col]]));
+    NSInteger rows = [ov numberOfRows];
+    for (NSInteger r = 0; r < rows && r < 4; r++) {
+        id item = [ov itemAtRow: r];
+        id ds = [ov dataSource];
+        id parent = [ov parentForItem: item];
+        NSInteger idx = parent == nil ? r : -1;
+        id fresh = nil;
+        if (idx >= 0 && [ds respondsToSelector: @selector(outlineView:child:ofItem:)])
+            fresh = [ds outlineView: ov child: idx ofItem: nil];
+        DarlingUITrace(@"[%@] GEOM %p row %ld rectOfRow=%@ frameOfCell=%@ rowView=%@ itemEqualToFresh=%d hashEqual=%d samePointer=%d", tag, ov, (long) r,
+            NSStringFromRect([ov rectOfRow: r]), NSStringFromRect([ov frameOfCellAtColumn: 0 row: r]),
+            [ov rowViewAtRow: r makeIfNecessary: NO] ? uiViewState([ov rowViewAtRow: r makeIfNecessary: NO]) : @"nil",
+            fresh ? ([item isEqual: fresh] ? 1 : 0) : -1, fresh ? ([item hash] == [fresh hash] ? 1 : 0) : -1, fresh ? (item == fresh ? 1 : 0) : -1);
+        NSView *cell = [ov viewAtColumn: 0 row: r makeIfNecessary: NO];
+        if (cell != nil) {
+            DarlingUITrace(@"[%@] GEOM %p row %ld cell superview=%@ superviewIsRowView=%d", tag, ov, (long) r, uiCls([cell superview]),
+                [cell superview] == [ov rowViewAtRow: r makeIfNecessary: NO] ? 1 : 0);
+            uiDumpViewTree(tag, @"CELLTREE", cell, 0);
+        }
+    }
+}
+
 static void uiDumpOutline(NSString *tag, NSOutlineView *ov, BOOL keyWindow, NSMutableSet *seenControllers) {
     id ds = [ov dataSource];
     DarlingUITrace(@"[%@] OUTLINE %p class=%@ keyWindow=%d frame=%@ hidden=%d dataSource=%@ delegate=%@ rows=%ld columns=%lu",
@@ -159,6 +217,7 @@ static void uiDumpOutline(NSString *tag, NSOutlineView *ov, BOOL keyWindow, NSMu
         [seenControllers addObject: key];
         uiDumpTreeController(tag, tc);
     }
+    uiDumpOutlineGeometry(tag, ov);
     NSInteger rows = [ov numberOfRows];
     for (NSInteger r = 0; r < rows && r < 40; r++) {
         id item = [ov itemAtRow: r];

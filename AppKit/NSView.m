@@ -19,6 +19,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/NSTableCellView.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSViewController-Private.h>
 #import <AppKit/NSClipView.h>
@@ -4065,8 +4066,17 @@ display_subviews:
     [target displayRectIgnoringOpacity: rect];
 }
 
+extern BOOL DarlingUITraceBudget(int *used, int max);
+extern void DarlingUITrace(NSString *format, ...);
 - (void) displayRectIgnoringOpacity: (NSRect) rect {
     NSRect visibleRect = [self visibleRect];
+    {
+        static int used;
+        if ([[self superview] isKindOfClass: [NSTableCellView class]] && DarlingUITraceBudget(&used, 120))
+            DarlingUITrace(@"VIEW %@ %p displayRectIgnoringOpacity rect=%@ visibleRect=%@ frame=%@ canDraw=%d hidden=%d superFrame=%@", NSStringFromClass([self class]), self,
+                NSStringFromRect(rect), NSStringFromRect(visibleRect), NSStringFromRect([self frame]), [self canDraw] ? 1 : 0, [self isHidden] ? 1 : 0,
+                NSStringFromRect([[self superview] frame]));
+    }
 
     rect = NSIntersectionRect(rect, visibleRect);
 

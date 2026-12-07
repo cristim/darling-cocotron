@@ -26,6 +26,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTableCellView.h>
 #import <AppKit/NSImageView.h>
 #import <Foundation/NSKeyedArchiver.h>
+extern BOOL DarlingUITraceBudget(int *used, int max);
+extern void DarlingUITrace(NSString *format, ...);
 
 NSString *const NSTableViewSelectionIsChangingNotification =
         @"NSTableViewSelectionIsChangingNotification";
@@ -1903,6 +1905,17 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 
             NSView *cellView = [self _cellViewAtColumn: drawThisColumn row: row make: YES];
 
+            {
+                static int used;
+                if (DarlingUITraceBudget(&used, 120)) {
+                    NSView *sub = [[cellView subviews] firstObject];
+                    DarlingUITrace(@"TABLE %p drawRow row=%ld col=%ld clipRect=%@ visibleRect=%@ cell=%@ %p frame=%@ hidden=%d superview=%@ sub=%@ subframe=%@ subHidden=%d subNeedsLayout=%d cellNeedsLayout=%d", self, (long) row,
+                        (long) drawThisColumn, NSStringFromRect(clipRect), NSStringFromRect([self visibleRect]), cellView ? NSStringFromClass([cellView class]) : @"nil", cellView,
+                        cellView ? NSStringFromRect([cellView frame]) : @"-", [cellView isHidden] ? 1 : 0,
+                        cellView ? NSStringFromClass([[cellView superview] class]) : @"-", sub ? NSStringFromClass([sub class]) : @"nil",
+                        sub ? NSStringFromRect([sub frame]) : @"-", [sub isHidden] ? 1 : 0, [sub needsLayout] ? 1 : 0, [cellView needsLayout] ? 1 : 0);
+                }
+            }
             if (cellView != nil) {
                 [cellView setHidden: NO];
                 [cellView displayRectIgnoringOpacity: [cellView bounds]];
@@ -2441,6 +2454,12 @@ static void fillBackgroundRect(NSColor *color, NSRect rect) {
 
     if ([self _delegateMakesCellViews]) {
         // Views of rows that are no longer visible leave the table for the reuse queue
+        {
+            static int used;
+            if (DarlingUITraceBudget(&used, 60))
+                DarlingUITrace(@"TABLE %p end of draw recycle: clipRect=%@ visibleRect=%@ rowsInClip=%@ rowsInVisible=%@", self, NSStringFromRect(clipRect), NSStringFromRect([self visibleRect]),
+                    NSStringFromRange([self rowsInRect: clipRect]), NSStringFromRange([self rowsInRect: [self visibleRect]]));
+        }
         [self _recycleCellViewsOutsideRows: [self rowsInRect: [self visibleRect]]];
     } else if ([_delegate respondsToSelector: @selector(tableView:toolTipForCell:rect:tableColumn:row:mouseLocation:)]) {
         [self _updateToolTipAreas];
