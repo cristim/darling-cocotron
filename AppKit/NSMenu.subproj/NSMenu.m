@@ -921,10 +921,21 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
                     [[validated objectAtIndex: [items indexOfObjectIdenticalTo: item]] boolValue] ? 1 : 0, [item isEnabled] ? 1 : 0,
                     NS_EXTRA(NSMenu, self)->_autoenablesItems ? 1 : 0, enabled ? 1 : 0);
             }
-            if (enabled)
-                [NSApp sendAction: [item action]
-                               to: [item target]
-                             from: item];
+            if (tr) {
+                id nilSender = [NSApp targetForAction: [item action] to: [item target] from: nil];
+                id itemSender = [NSApp targetForAction: [item action] to: [item target] from: item];
+                DarlingUITrace(@"MATCH targetForAction sender=nil -> %@, sender=item -> %@, same=%d, event chars='%@' flags=0x%lx",
+                    NSStringFromClass([nilSender class]), NSStringFromClass([itemSender class]), nilSender == itemSender ? 1 : 0,
+                    [event charactersIgnoringModifiers], (unsigned long) [event modifierFlags]);
+            }
+            if (enabled) {
+                BOOL sent = [NSApp sendAction: [item action]
+                                           to: [item target]
+                                         from: item];
+                if (tr)
+                    DarlingUITrace(@"MATCH sendAction returned %d (the result is discarded, the key is consumed)", sent ? 1 : 0);
+            } else if (tr)
+                DarlingUITrace(@"MATCH not enabled: no action sent, the key is consumed");
             // QUIRK: a matching item consumes the key equivalent even when it
             // is disabled or has no target to perform the action; the
             // result is YES in every case. Not documented. Evidence:
