@@ -13,6 +13,7 @@
 #import <AppKit/NSTreeNode.h>
 #import <AppKit/NSTreeController.h>
 #include <dlfcn.h>
+#include <objc/runtime.h>
 
 static BOOL uiTraceOn(void) {
     static int on = -1;
@@ -133,11 +134,34 @@ static NSString *uiViewState(NSView *v) {
         (unsigned long) [[v constraints] count], [v window] != nil ? 1 : 0];
 }
 
+// Which of these selectors a class of the running application implements itself (public runtime API: the method of the
+// class differs from the one of its nearest AppKit superclass).
+static NSString *uiOverrides(NSView *v) {
+    NSMutableString *s = [NSMutableString string];
+    NSArray *names = @[@"layout", @"updateConstraints", @"resizeSubviewsWithOldSize:", @"resizeWithOldSuperviewSize:", @"viewWillDraw", @"setFrame:",
+        @"setFrameSize:", @"setBounds:", @"drawRect:", @"intrinsicContentSize", @"fittingSize", @"isFlipped", @"viewDidMoveToSuperview", @"viewDidMoveToWindow",
+        @"setObjectValue:", @"setTextField:", @"textField", @"setBackgroundStyle:", @"needsLayout", @"setNeedsLayout:", @"addSubview:", @"setFrameOrigin:"];
+    Class appKitSuper = [v class];
+    while (appKitSuper != Nil && ![NSStringFromClass(appKitSuper) hasPrefix: @"NS"] )
+        appKitSuper = [appKitSuper superclass];
+    for (NSString *n in names) {
+        SEL sel = NSSelectorFromString(n);
+        Method own = class_getInstanceMethod([v class], sel), base = appKitSuper ? class_getInstanceMethod(appKitSuper, sel) : NULL;
+        if (own != NULL && own != base && (base == NULL || method_getImplementation(own) != method_getImplementation(base)))
+            [s appendFormat: @" %@", n];
+    }
+    return [NSString stringWithFormat: @"%@ (nearest AppKit superclass %@)", [s length] ? s : @" none", NSStringFromClass(appKitSuper)];
+}
+
 static void uiDumpViewTree(NSString *tag, NSString *prefix, NSView *v, int depth) {
-    NSString *extra = @"";
+    NSString *extra = [NSString stringWithFormat: @" mask=0x%lx autoresizesSubviews=%d overrides:%@", (unsigned long) [v autoresizingMask],
+        [v autoresizesSubviews] ? 1 : 0, uiOverrides(v)];
     if ([v isKindOfClass: [NSTextField class]])
-        extra = [NSString stringWithFormat: @" text='%@' intrinsic=%@", uiClip([(NSTextField *) v stringValue]),
-            NSStringFromSize([v intrinsicContentSize])];
+        extra = [extra stringByAppendingFormat: @" text='%@' intrinsic=%@ hugging=%.0f/%.0f compression=%.0f/%.0f", uiClip([(NSTextField *) v stringValue]),
+            NSStringFromSize([v intrinsicContentSize]), [v contentHuggingPriorityForOrientation: NSLayoutConstraintOrientationHorizontal],
+            [v contentHuggingPriorityForOrientation: NSLayoutConstraintOrientationVertical],
+            [v contentCompressionResistancePriorityForOrientation: NSLayoutConstraintOrientationHorizontal],
+            [v contentCompressionResistancePriorityForOrientation: NSLayoutConstraintOrientationVertical]];
     DarlingUITrace(@"[%@] %@ %@%@", tag, prefix, uiViewState(v), extra);
     if (depth >= 4)
         return;

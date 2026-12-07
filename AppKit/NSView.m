@@ -20,6 +20,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSTableCellView.h>
+extern BOOL DarlingUITraceBudget(int *used, int max);
+extern void DarlingUITrace(NSString *format, ...);
+extern NSString *DarlingUITraceCaller(void *address);
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSViewController-Private.h>
 #import <AppKit/NSClipView.h>
@@ -1977,6 +1980,18 @@ static void frameInputChanged(NSView *self) {
 // Stores a new frame and lays out the subviews, without posting
 // NSViewFrameDidChangeNotification. Returns whether the frame changed.
 static BOOL applyFrame(NSView *self, NSRect frame) {
+    {
+        static int used;
+        if (DarlingUITraceBudget(&used, 150) && [[self superview] isKindOfClass: [NSTableCellView class]] && !NSEqualRects(self->_frame, frame)) {
+            NSMutableString *stack = [NSMutableString string];
+            NSArray *addrs = [NSThread callStackReturnAddresses];
+            for (NSUInteger k = 1; k < [addrs count] && k < 9; k++)
+                [stack appendFormat: @" %@", DarlingUITraceCaller((void *) [[addrs objectAtIndex: k] unsignedLongValue])];
+            DarlingUITrace(@"VIEW %@ %p (in %@) applyFrame %@ -> %@ mask=0x%lx layoutDepth=%d stack:%@", NSStringFromClass([self class]), self,
+                NSStringFromClass([[self superview] class]), NSStringFromRect(self->_frame), NSStringFromRect(frame),
+                (unsigned long) [self autoresizingMask], layoutPhaseDepth, stack);
+        }
+    }
     if (NSEqualRects(self->_frame, frame))
         return NO;
 
@@ -4066,8 +4081,6 @@ display_subviews:
     [target displayRectIgnoringOpacity: rect];
 }
 
-extern BOOL DarlingUITraceBudget(int *used, int max);
-extern void DarlingUITrace(NSString *format, ...);
 - (void) displayRectIgnoringOpacity: (NSRect) rect {
     NSRect visibleRect = [self visibleRect];
     {
@@ -5158,6 +5171,14 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 }
 
 - (void) layout {
+    {
+        static int used;
+        if (DarlingUITraceBudget(&used, 80) && [self isKindOfClass: [NSTableCellView class]]) {
+            NSView *sub = [[self subviews] firstObject];
+            DarlingUITrace(@"VIEW %@ %p base -layout reached: bounds=%@ firstSubview=%@ frame=%@", NSStringFromClass([self class]), self,
+                NSStringFromRect([self bounds]), NSStringFromClass([sub class]), sub ? NSStringFromRect([sub frame]) : @"-");
+        }
+    }
     NS_EXTRA(NSView, self)->_needsLayout = NO;
 }
 
