@@ -700,6 +700,27 @@ static const char preferredLengthKey;
 
 static const char arrangedConstraintsKey;
 
+// STAGE ONLY: DARLING_SPLITVIEW_VARIANT = off (original), a (default), b (edge pins one below required).
+static int splitVariant(void) {
+    const char *v = getenv("DARLING_SPLITVIEW_VARIANT");
+
+    if (v != NULL && v[0] == 'o')
+        return 0;
+    if (v != NULL && v[0] == 'b')
+        return 2;
+    return 1;
+}
+
+- (BOOL) _isSizedByConstraints {
+    if ([self translatesAutoresizingMaskIntoConstraints] || [[self window] contentView] == self)
+        return YES;
+    for (NSView *view = self; view != nil; view = [view superview])
+        for (NSLayoutConstraint *constraint in [view constraints])
+            if ([constraint firstItem] == self || [constraint secondItem] == self)
+                return YES;
+    return NO;
+}
+
 // When every visible arranged subview is laid out by constraints, the split view
 // provides the constraints that arrange them: the subviews follow one another
 // along the split axis separated by the divider thickness, fill the split view
@@ -734,6 +755,8 @@ static const char arrangedConstraintsKey;
         if (![subview translatesAutoresizingMaskIntoConstraints] || [[subview constraints] count] > 0)
             constraintBased = YES;
     }
+    if (splitVariant() == 1 && ![self _isSizedByConstraints])
+        constraintBased = NO;
     if (constraintBased) {
         extern int gDiagFromSplit;
         gDiagFromSplit = 1;
@@ -757,6 +780,7 @@ static const char arrangedConstraintsKey;
         CGFloat thickness = [self dividerThickness];
         NSLayoutPriority lowest = NSLayoutPriorityRequired;
         NSLayoutPriority tiePriority = NSLayoutPriorityWindowSizeStayPut - 100;
+        NSLayoutPriority edgePriority = splitVariant() == 2 ? NSLayoutPriorityRequired - 1 : NSLayoutPriorityRequired;
         NSView *tieAnchor = nil;
         CGFloat tieAnchorLength = 0;
 
@@ -771,18 +795,29 @@ static const char arrangedConstraintsKey;
             subview = [visible objectAtIndex: i];
             CGFloat subviewLength = [self _preferredLengthOfSubview: subview];
             NSLayoutPriority priority = [self _holdingPriorityOfSubview: subview];
+            NSLayoutConstraint *pin;
 
-            [created addObject: [NSLayoutConstraint constraintWithItem: subview attribute: startEdge relatedBy: NSLayoutRelationEqual
-                                                                toItem: i == 0 ? (id) self : [visible objectAtIndex: i - 1]
-                                                             attribute: i == 0 ? startEdge : endEdge
-                                                            multiplier: 1 constant: i == 0 ? 0 : thickness]];
-            [created addObject: [NSLayoutConstraint constraintWithItem: subview attribute: crossStart relatedBy: NSLayoutRelationEqual
-                                                                toItem: self attribute: crossStart multiplier: 1 constant: 0]];
-            [created addObject: [NSLayoutConstraint constraintWithItem: subview attribute: crossEnd relatedBy: NSLayoutRelationEqual
-                                                                toItem: self attribute: crossEnd multiplier: 1 constant: 0]];
-            if (i == count - 1)
-                [created addObject: [NSLayoutConstraint constraintWithItem: subview attribute: endEdge relatedBy: NSLayoutRelationEqual
-                                                                    toItem: self attribute: endEdge multiplier: 1 constant: 0]];
+            pin = [NSLayoutConstraint constraintWithItem: subview attribute: startEdge relatedBy: NSLayoutRelationEqual
+                                                  toItem: i == 0 ? (id) self : [visible objectAtIndex: i - 1]
+                                               attribute: i == 0 ? startEdge : endEdge
+                                              multiplier: 1 constant: i == 0 ? 0 : thickness];
+            if (i == 0)
+                [pin setPriority: edgePriority];
+            [created addObject: pin];
+            pin = [NSLayoutConstraint constraintWithItem: subview attribute: crossStart relatedBy: NSLayoutRelationEqual
+                                                  toItem: self attribute: crossStart multiplier: 1 constant: 0];
+            [pin setPriority: edgePriority];
+            [created addObject: pin];
+            pin = [NSLayoutConstraint constraintWithItem: subview attribute: crossEnd relatedBy: NSLayoutRelationEqual
+                                                  toItem: self attribute: crossEnd multiplier: 1 constant: 0];
+            [pin setPriority: edgePriority];
+            [created addObject: pin];
+            if (i == count - 1) {
+                pin = [NSLayoutConstraint constraintWithItem: subview attribute: endEdge relatedBy: NSLayoutRelationEqual
+                                                      toItem: self attribute: endEdge multiplier: 1 constant: 0];
+                [pin setPriority: edgePriority];
+                [created addObject: pin];
+            }
 
             if (priority > lowest) {
                 NSLayoutConstraint *hold = [NSLayoutConstraint constraintWithItem: subview attribute: length relatedBy: NSLayoutRelationEqual
