@@ -43,9 +43,7 @@ void DarlingLayoutInputsChanged(void) {
 }
 
 uint64_t DarlingLayoutFrameChanged(void) {
-    uint64_t generation = __atomic_add_fetch(&layoutGeneration, 1, __ATOMIC_RELAXED);
-    advance(&structuralGeneration, generation);
-    return generation;
+    return __atomic_add_fetch(&layoutGeneration, 1, __ATOMIC_RELAXED);
 }
 
 uint64_t DarlingLayoutIntrinsicSizeInvalidated(void) {
@@ -70,6 +68,11 @@ struct ViewReads {
     CGFloat firstBaselineOffset = 0, lastBaselineOffset = 0;
     // The hugging and compression resistance priorities, by orientation, that came with the intrinsic size.
     NSLayoutPriority hugging[2] = {0, 0}, compression[2] = {0, 0};
+    // The frame the layout pass gave a view it sizes, and the components of it that were not solved but kept from the
+    // frame the view had (no constraint decides them): a later change of those is no input of the next pass.
+    bool placed = false;
+    NSRect applied = NSZeroRect;
+    bool keptX = false, keptY = false, keptWidth = false, keptHeight = false;
 };
 
 struct Geometry {
@@ -294,6 +297,16 @@ private:
             auto found = geometry.find(view);
             if (found == geometry.end() || !readsUnchanged(view, found->second.reads))
                 return false;
+            // A frame an application sets on a view the pass sized stays, as far as the constraints do not decide it, until a
+            // pass is made for another reason; one that moves a component the constraints decide is solved back by the next pass.
+            const ViewReads &read = found->second.reads;
+            if (mode == LayoutMode && read.placed) {
+                NSRect now = [view frame];
+                if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
+                    (!read.keptWidth && now.size.width != read.applied.size.width) ||
+                    (!read.keptHeight && now.size.height != read.applied.size.height))
+                    return false;
+            }
         }
         for (NSView *child in [view subviews])
             if (!unchangedSince(child, since))
@@ -531,11 +544,30 @@ private:
             size_t group = find(entry->second);
             return !determined.count(group) && chosen.insert(group).second;
         };
+        // A width or height that nothing but the view's own floor (>= 0) mentions is kept the same way, at the size of the view's
+        // frame: no other view's result depends on it, and without it the pass zeroes the size an application gave such a view
+        // from its own layout code, which then sets it again at every display cycle. By inference from the origin observation
+        // (not run on macOS; probe P30, xcode-mac-requests item 20); tier 3.
+        std::vector<kiwi::Variable> mentioned;
+        auto mention = [&](const kiwi::Constraint &constraint) {
+            for (const kiwi::Term &term : constraint.expression().terms())
+                if (term.coefficient() != 0) mentioned.push_back(term.variable());
+        };
+        for (const Item &item : required) mention(item.constraint);
+        for (const auto &tier : optional)
+            for (const Soft &item : tier.second) mention(item.constraint);
+        std::sort(mentioned.begin(), mentioned.end());
+        auto mentions = [&](const kiwi::Variable &v) {
+            auto range = std::equal_range(mentioned.begin(), mentioned.end(), v);
+            return range.second - range.first;
+        };
         for (NSView *view : traversal) {
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
             bool keepX = keeps(g.x, fixedX, chosenX), keepY = keeps(g.y, fixedY, chosenY);
-            if (!keepX && !keepY) continue;
+            // The floor of build() is the one mention of a size nothing else constrains.
+            bool keepWidth = mentions(g.width) == 1, keepHeight = mentions(g.height) == 1;
+            if (!keepX && !keepY && !keepWidth && !keepHeight) continue;
             NSView *parent = [view superview];
             Geometry &p = geometry.at(parent);
             // The inverse of applyResults: the frame less the parent's bounds origin, which a clip view does not add.
@@ -551,6 +583,11 @@ private:
                 else
                     add(p.y + p.height - g.y - g.height == origin.y);
             }
+            if (keepWidth)
+                add(g.width == std::max<double>(0, [view frame].size.width));
+            if (keepHeight)
+                add(g.height == std::max<double>(0, [view frame].size.height));
+            g.reads.keptX = keepX; g.reads.keptY = keepY; g.reads.keptWidth = keepWidth; g.reads.keptHeight = keepHeight;
         }
         generatedOwner = nil;
     }
@@ -747,6 +784,9 @@ private:
         NSMutableArray *keep = [NSMutableArray arrayWithCapacity:frames.size()];
         for (auto &entry : frames) [keep addObject:entry.first];
         for (auto &entry : frames) {
+            ViewReads &reads = geometry.at(entry.first).reads;
+            reads.placed = true;
+            reads.applied = entry.second;
             // The frames set here are the result of this pass, not new input to the next one.
             NSView *previous = viewBeingPlaced;
             viewBeingPlaced = entry.first;
