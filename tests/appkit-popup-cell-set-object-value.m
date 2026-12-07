@@ -5,12 +5,13 @@
  * index for a number, or for a string by the integer value of the string (a title is not looked up), and
  * selects nothing for nil and for an index beyond the items or below 0. The numeric accessors say whether
  * an item is selected (1 or 0, stringValue "1" or "0"), and -setIntValue: and -setStringValue: leave the
- * selection alone. A cell-based table gives its pop-up data cell the data source's value this way, so a
+ * selection alone when nothing is selected (P39 did not call them with a selection). floatValue, and the state
+ * of the cell not following the selection, are our design and not in the probes. A cell-based table gives its pop-up data cell the data source's value this way, so a
  * nil value selects nothing instead of item 0.
  *
  * Observed on macOS 26.1 through the public API (tier 2): Mac probe P35, section A rows "1 item,
- * setObjectValue:@0 / @1 / @5 / @-1 / nil / @\"item0\"" and "0 items, setObjectValue:@0", and "1 item,
- * setObjectValue:@2 then 3 items added"; Mac probe P39, sections A (cell), A' (button) and A'' (the
+ * setObjectValue:@0 / @1 / @5 / @-1 / nil / @\"item0\"", "1 item, selectItemAtIndex:1" and "0 items,
+ * setObjectValue:@0", and "1 item, setObjectValue:@2 then 3 items added"; Mac probe P39, sections A (cell), A' (button) and A'' (the
  * button's cell): one test row per probe line, in the probe's order, on one object each.
  *
  * No display needed. No ARC. Prints PASS/FAIL lines.
@@ -95,7 +96,7 @@ static void p39Row(const char *kind, const char *what, id c, NSInteger index, NS
     int selected = index >= 0;
     BOOL ok = [c indexOfSelectedItem] == index && [[c title] isEqualToString: title] &&
               [[c objectValue] integerValue] == index && [c intValue] == selected && [c integerValue] == selected &&
-              [c doubleValue] == selected && [[c stringValue] isEqualToString: selected ? @"1" : @"0"];
+              [c doubleValue] == selected && [c floatValue] == selected && [[c stringValue] isEqualToString: selected ? @"1" : @"0"];
 
     snprintf(line, sizeof line, "P39 %s %s: index %ld, title \"%s\", intValue %d", kind, what,
              (long) [c indexOfSelectedItem], [[c title] UTF8String], [c intValue]);
@@ -116,7 +117,7 @@ static void p39Rows(const char *kind, id c) {
     p39Row(kind, "setObjectValue:@\"item1\"", c, 0, @"item0");
     [c setObjectValue: @"nothing"];
     p39Row(kind, "setObjectValue:@\"nothing\" (no such title)", c, 0, @"item0");
-    [c setObjectValue: @2];
+    [c selectItemAtIndex: 2];
     [c setObjectValue: nil];
     p39Row(kind, "setObjectValue:nil after selecting 2", c, -1, @"");
     [c setIntValue: 1];
@@ -150,7 +151,10 @@ int main(void) {
         checkPopup("1 item, setObjectValue:@\"item0\"", c, 0);
         c = cellWithItems(1);
         [c setObjectValue: @"nothing"];
-        checkPopup("1 item, setObjectValue:@\"nothing\" (the string's integer value, 0)", c, 0);
+        checkPopup("1 item, setObjectValue:@\"nothing\" (a string's integer value, 0; observed with 3 items in P39)", c, 0);
+        c = cellWithItems(1);
+        [c selectItemAtIndex: 1];
+        checkPopup("1 item, selectItemAtIndex:1", c, -1);
         c = cellWithItems(0);
         [c setObjectValue: @0];
         checkPopup("0 items, setObjectValue:@0", c, -1);
@@ -169,6 +173,8 @@ int main(void) {
 
         // the state of the cell is not the selection: a button's click handling toggles it after a selection
         c = cellWithItems(3);
+        expect([c state] == NSControlStateValueOff && [c indexOfSelectedItem] == 0,
+               "a cell with a selected item has state off (the state is not derived from the selection)");
         [c selectItemAtIndex: 2];
         [c setState: ![c state]];
         expect([c indexOfSelectedItem] == 2 && [c state] == 1, "setState: after selecting item 2 keeps item 2 selected");
@@ -188,7 +194,9 @@ int main(void) {
         [c setTitle: @"Pull"];
         expect([[c title] isEqualToString: @"Pull"], "a pull-down cell keeps the title set by setTitle:");
 
-        p39Rows("cell", cellWithItems(3));
+        NSPopUpButtonCell *p39Cell = [[[NSPopUpButtonCell alloc] initTextCell: @"" pullsDown: NO] autorelease];
+        [p39Cell addItemsWithTitles: [NSArray arrayWithObjects: @"item0", @"item1", @"item2", nil]];
+        p39Rows("cell", p39Cell);
         NSPopUpButton *p39Button = [[[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 100, 24) pullsDown: NO] autorelease];
         [p39Button addItemsWithTitles: [NSArray arrayWithObjects: @"item0", @"item1", @"item2", nil]];
         p39Rows("button", p39Button);
