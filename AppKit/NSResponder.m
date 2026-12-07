@@ -28,6 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSKeyedArchiver.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "DarlingUITrace.h"  // stage-only trace
 
 @interface NSResponder (NSTextInputClientInsertion)
 - (void) insertText: (id) string replacementRange: (NSRange) range;
@@ -359,6 +360,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) mouseDown: (NSEvent *) event {
+    if (DarlingUITraceActive())
+        DarlingUITrace(@"NSResponder default mouseDown: on %@ forwards to %@", NSStringFromClass([self class]), NSStringFromClass([_nextResponder class]));
     [_nextResponder performSelector: _cmd withObject: event];
 }
 

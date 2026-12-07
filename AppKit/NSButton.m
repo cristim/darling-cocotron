@@ -31,6 +31,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTrackingArea.h>
 #import <AppKit/NSWindow.h>
 #import <objc/runtime.h>
+#import "DarlingUITrace.h"  // stage-only trace
 
 @interface NSButtonCell (NSButtonBorderTracking)
 - (void) _setMouseInside: (BOOL) inside;
@@ -651,6 +652,8 @@ static char bezelColorKey;
 }
 
 - (void) performClick: sender {
+    if (DarlingUITraceActive())
+        DarlingUITrace(@"NSButton performClick: on %@", NSStringFromClass([self class]));
     [[self retain] autorelease];
     [self highlight: YES];
 

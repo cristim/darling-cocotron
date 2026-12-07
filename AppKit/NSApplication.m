@@ -64,6 +64,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <pthread.h>
 #include <notify.h>
 #include <mach-o/dyld_priv.h>
+#import "DarlingUITrace.h"
+#include "DarlingUITrace.inc"  // stage-only trace
 
 @interface NSApplication (AppearancePrivate)
 - (void) _systemAppearanceDidChange;
@@ -1931,6 +1933,7 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
 
     pool = [NSAutoreleasePool new];
     [self finishLaunching];
+    DarlingUITraceStart();
     [pool release];
 
     int scrollBurst = 0;
@@ -2338,11 +2341,26 @@ static BOOL responderChainContains(id start, id obj) {
         return YES;
     }
 
+    id explicitTarget = target;
     target = [self targetForAction: action to: target from: sender];
+    BOOL trace = DarlingUITraceActive();
+    if (trace)
+        DarlingUITrace(@"sendAction: %@ explicitTarget=%@ resolvedTarget=%@ sender=%@ | %@", uiActionName(action), uiCls(explicitTarget),
+            uiCls(target), uiCls(sender), DarlingUITraceChain(action));
     if (target != nil) {
-        [target performSelector: action withObject: sender];
+        @try {
+            [target performSelector: action withObject: sender];
+        } @catch (NSException *e) {
+            if (trace)
+                DarlingUITrace(@"sendAction: %@ raised %@: %@", uiActionName(action), [e name], [e reason]);
+            @throw;
+        }
+        if (trace)
+            DarlingUITrace(@"sendAction: %@ performed on %@ -> YES", uiActionName(action), uiCls(target));
         return YES;
     }
+    if (trace)
+        DarlingUITrace(@"sendAction: %@ found no target -> NO", uiActionName(action));
 
     return NO;
 }

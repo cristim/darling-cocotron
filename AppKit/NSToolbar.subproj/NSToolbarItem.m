@@ -33,6 +33,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSToolbarItemView.h>
 #import <AppKit/NSToolbarView.h>
 #import <Foundation/NSSet.h>
+#import "../DarlingUITrace.h"  // stage-only trace
 
 const NSToolbarItemIdentifier NSToolbarCustomizeToolbarItemIdentifier =
         @"NSToolbarCustomizeToolbarItem";
@@ -596,6 +597,7 @@ static NSView *copyToolbarItemView(NSView *view) {
     } else {
         enabled = YES;
     }
+    DarlingUITraceToolbarValidation(self, target, enabled);
     if (enabled != [self isEnabled]) {
         [self setEnabled: enabled];
     }

@@ -74,6 +74,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <objc/runtime.h>
 #import "NSGestureRecognizer-Private.h"
 #import "private-include/AppKit/NSEventTime.h"
+#import "DarlingUITrace.h"  // stage-only trace
 
 const NSNotificationName NSWindowDidBecomeKeyNotification =
         @"NSWindowDidBecomeKeyNotification";
@@ -3886,6 +3887,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 
         // Event goes to view, not first responder.
         [self _setMouseDownView: view forButton: 0];
+        DarlingUITraceMouseDown(view, event);
         [view mouseDown: event];
         break;
     }

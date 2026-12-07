@@ -38,6 +38,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSKeyValueBinding/NSObject+BindingSupport.h"
 #import "NSKeyValueBinding/NSTargetBinder.h"
 #import <objc/runtime.h>
+#import "DarlingUITrace.h"  // stage-only trace
 
 NSString *const NSControlTextDidBeginEditingNotification =
         @"NSControlTextDidBeginEditingNotification";
@@ -641,7 +642,11 @@ static NSMutableDictionary *cellClassDictionary = nil;
 
 - (BOOL) sendAction: (SEL) action to: target {
     BOOL sentBound = _NSSendTargetBindingAction(self);
-    return [NSApp sendAction: action to: target from: self] || sentBound;
+    BOOL sent = [NSApp sendAction: action to: target from: self];
+    if (DarlingUITraceActive())
+        DarlingUITrace(@"NSControl %@ sendAction: %@ to: %@ -> %d (bound sent %d)", NSStringFromClass([self class]),
+            action ? NSStringFromSelector(action) : @"NULL", NSStringFromClass([target class]), sent, sentBound);
+    return sent || sentBound;
 }
 
 - (NSInteger) sendActionOn: (NSInteger) mask {
@@ -885,6 +890,9 @@ static NSMutableDictionary *cellClassDictionary = nil;
     BOOL sendAction = NO;
     BOOL untilMouseUp = [[_cell class] prefersTrackingUntilMouseUp];
 
+    if (DarlingUITraceActive())
+        DarlingUITrace(@"NSControl mouseDown: on %@ enabled=%d cell=%@ untilMouseUp=%d", NSStringFromClass([self class]), [self isEnabled],
+            NSStringFromClass([_cell class]), untilMouseUp);
     if (![self isEnabled])
         return;
 
@@ -924,6 +932,8 @@ static NSMutableDictionary *cellClassDictionary = nil;
 
     [self unlockFocus];
 
+    if (DarlingUITraceActive())
+        DarlingUITrace(@"NSControl mouseDown: on %@ tracking ended, sendAction=%d", NSStringFromClass([self class]), sendAction);
     if (sendAction) {
         [self sendAction: [self action] to: [self target]];
         if ([self respondsToSelector: @selector(_sendActionsForControlEvents:)])
