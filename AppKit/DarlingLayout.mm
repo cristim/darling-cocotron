@@ -2,6 +2,7 @@
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSLayoutConstraint.h>
 #import <AppKit/NSLayoutGuide.h>
+#import <AppKit/NSWindow.h>
 #import "NSViewLayoutInternal.h"
 #import <Foundation/NSException.h>
 #import <objc/runtime.h>
@@ -22,14 +23,27 @@ static uint64_t layoutGeneration = 1;
 // The generation of the latest change that was not only an invalidated intrinsic size: a pass that began
 // before it has to be made again.
 static uint64_t structuralGeneration = 1;
+// The same for the window fits, of the changes that are in every window's view tree (DarlingLayoutInputsChanged). The
+// changes in one window are kept with its content view (windowFitStructural). A change of the frame of a view the
+// solver sizes is in neither.
+static uint64_t fitStructuralGeneration = 1;
 static NSView *viewBeingPlaced;
+
+static void advance(uint64_t *marker, uint64_t generation) {
+    uint64_t seen = __atomic_load_n(marker, __ATOMIC_RELAXED);
+    while (seen < generation &&
+           !__atomic_compare_exchange_n(marker, &seen, generation, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        ;
+}
 
 void DarlingLayoutInputsChanged(void) {
     uint64_t generation = __atomic_add_fetch(&layoutGeneration, 1, __ATOMIC_RELAXED);
-    uint64_t seen = __atomic_load_n(&structuralGeneration, __ATOMIC_RELAXED);
-    while (seen < generation &&
-           !__atomic_compare_exchange_n(&structuralGeneration, &seen, generation, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-        ;
+    advance(&structuralGeneration, generation);
+    advance(&fitStructuralGeneration, generation);
+}
+
+uint64_t DarlingLayoutFrameChanged(void) {
+    return __atomic_add_fetch(&layoutGeneration, 1, __ATOMIC_RELAXED);
 }
 
 uint64_t DarlingLayoutIntrinsicSizeInvalidated(void) {
@@ -54,6 +68,11 @@ struct ViewReads {
     CGFloat firstBaselineOffset = 0, lastBaselineOffset = 0;
     // The hugging and compression resistance priorities, by orientation, that came with the intrinsic size.
     NSLayoutPriority hugging[2] = {0, 0}, compression[2] = {0, 0};
+    // The frame the layout pass left a view it sizes, and whether its origin was not solved but kept from the frame the view
+    // had (no constraint mentions it): a later move of a kept origin is no input of the next pass.
+    bool placed = false;
+    NSRect applied = NSZeroRect;
+    bool keptX = false, keptY = false;
 };
 
 struct Geometry {
@@ -278,6 +297,21 @@ private:
             auto found = geometry.find(view);
             if (found == geometry.end() || !readsUnchanged(view, found->second.reads))
                 return false;
+            // A frame an application sets on a view the pass sized stays until a pass is made for another reason, as far as it
+            // only moves an origin that no constraint mentions: nothing depends on that origin. A new size, or an origin the
+            // constraints decide, is solved or laid out by the next pass (the view's own -layout and the placing of its subviews
+            // follow its size, and in an unflipped superview the height also sets where its top edge is).
+            const ViewReads &read = found->second.reads;
+            // A view the solver sizes that the pass did not place (it ran without constraints) is laid out again.
+            bool solverSized = mode == LayoutMode && ![view translatesAutoresizingMaskIntoConstraints] && geometry.count([view superview]);
+            if (solverSized && !read.placed)
+                return false;
+            if (solverSized) {
+                NSRect now = [view frame];
+                if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
+                    now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
+                    return false;
+            }
         }
         for (NSView *child in [view subviews])
             if (!unchangedSince(child, since))
@@ -515,11 +549,30 @@ private:
             size_t group = find(entry->second);
             return !determined.count(group) && chosen.insert(group).second;
         };
+        // A width or height that nothing but the view's own floor (>= 0) mentions is kept the same way, at the size of the view's
+        // frame: no other view's result depends on it, and without it the pass zeroes the size an application gave such a view
+        // from its own layout code, which then sets it again at every display cycle. By inference from the origin observation
+        // (not run on macOS; probe P30, xcode-mac-requests item 20); tier 3.
+        std::vector<kiwi::Variable> mentioned;
+        auto mention = [&](const kiwi::Constraint &constraint) {
+            for (const kiwi::Term &term : constraint.expression().terms())
+                if (term.coefficient() != 0) mentioned.push_back(term.variable());
+        };
+        for (const Item &item : required) mention(item.constraint);
+        for (const auto &tier : optional)
+            for (const Soft &item : tier.second) mention(item.constraint);
+        std::sort(mentioned.begin(), mentioned.end());
+        auto mentions = [&](const kiwi::Variable &v) {
+            auto range = std::equal_range(mentioned.begin(), mentioned.end(), v);
+            return range.second - range.first;
+        };
         for (NSView *view : traversal) {
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
             bool keepX = keeps(g.x, fixedX, chosenX), keepY = keeps(g.y, fixedY, chosenY);
-            if (!keepX && !keepY) continue;
+            // The floor of build() is the one mention of a size nothing else constrains.
+            bool keepWidth = mentions(g.width) == 1, keepHeight = mentions(g.height) == 1;
+            if (!keepX && !keepY && !keepWidth && !keepHeight) continue;
             NSView *parent = [view superview];
             Geometry &p = geometry.at(parent);
             // The inverse of applyResults: the frame less the parent's bounds origin, which a clip view does not add.
@@ -535,6 +588,11 @@ private:
                 else
                     add(p.y + p.height - g.y - g.height == origin.y);
             }
+            if (keepWidth)
+                add(g.width == std::max<double>(0, [view frame].size.width));
+            if (keepHeight)
+                add(g.height == std::max<double>(0, [view frame].size.height));
+            g.reads.keptX = keepX; g.reads.keptY = keepY;
         }
         generatedOwner = nil;
     }
@@ -749,6 +807,10 @@ private:
             // Test: tests/appkit-layout-superview-layout-after-solve.m
             if (!NSEqualRects(before, [entry.first frame]))
                 [[entry.first superview] _solverMovedSubview];
+            // What the host's -layout made of the frame is the settled one.
+            ViewReads &reads = geometry.at(entry.first).reads;
+            reads.placed = true;
+            reads.applied = [entry.first frame];
         }
         for (NSLayoutGuide *guide : guides) {
             NSView *owner = [guide owningView];
@@ -768,6 +830,8 @@ private:
     Engine *layout;
     Engine *fit;
     uint64_t generations[2];
+    // The generation of the latest change in this content view's window that the window fit reads.
+    uint64_t windowFitStructural;
 }
 @end
 
@@ -802,6 +866,15 @@ static Engine *engineFor(NSView *view, Engine::Mode mode, bool *temporary) {
     return engine->busy ? new Engine(mode) : engine;
 }
 
+void DarlingLayoutInputsChangedInWindow(NSWindow *window) {
+    uint64_t generation = __atomic_add_fetch(&layoutGeneration, 1, __ATOMIC_RELAXED);
+    advance(&structuralGeneration, generation);
+    // A view in no window is in no window's fit. A window whose content view has no engines has not been fitted yet.
+    _NSViewLayoutEngines *engines = window ? layoutEngines([window contentView], false) : nil;
+    if (engines != nil)
+        advance(&engines->windowFitStructural, generation);
+}
+
 uint64_t DarlingLayoutLastGeneration(NSView *root, DarlingLayoutKind kind) {
     _NSViewLayoutEngines *engines = layoutEngines(root, false);
     return engines ? engines->generations[kind] : 0;
@@ -825,7 +898,11 @@ BOOL DarlingLayoutPassNeeded(NSView *root, DarlingLayoutKind kind) {
     if (last == current)
         return NO;
     Engine *engine = engines ? (kind == DarlingLayoutKindLayout ? engines->layout : engines->fit) : nullptr;
-    if (engine == nullptr || __atomic_load_n(&structuralGeneration, __ATOMIC_RELAXED) > last ||
+    uint64_t structural = __atomic_load_n(kind == DarlingLayoutKindLayout ? &structuralGeneration : &fitStructuralGeneration,
+                                          __ATOMIC_RELAXED);
+    if (kind == DarlingLayoutKindWindowFit && engines != nil)
+        structural = std::max(structural, __atomic_load_n(&engines->windowFitStructural, __ATOMIC_RELAXED));
+    if (engine == nullptr || structural > last ||
         !engine->intrinsicSizesUnchanged(root, last))
         return YES;
     engines->generations[kind] = current;
