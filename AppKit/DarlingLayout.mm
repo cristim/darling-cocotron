@@ -308,6 +308,7 @@ private:
         root = view;
         constraints = [[NSMutableArray alloc] init];
         collect(root);
+        select();
     }
 
     void end() {
@@ -353,22 +354,26 @@ private:
     bool unchangedSince(NSView *view, uint64_t since) {
         if ([view _intrinsicInvalidatedAt] > since) {
             auto found = geometry.find(view);
-            if (found == geometry.end() || !readsUnchanged(view, found->second.reads))
-                return false;
-            // A frame an application sets on a view the pass sized stays until a pass is made for another reason, as far as it
-            // only moves an origin that no constraint mentions: nothing depends on that origin. A new size, or an origin the
-            // constraints decide, is solved or laid out by the next pass (the view's own -layout and the placing of its subviews
-            // follow its size, and in an unflipped superview the height also sets where its top edge is).
-            const ViewReads &read = found->second.reads;
-            // A view the solver sizes that the pass did not place (it ran without constraints) is laid out again.
-            bool solverSized = mode == LayoutMode && ![view translatesAutoresizingMaskIntoConstraints] && geometry.count([view superview]);
-            if (solverSized && !read.placed)
-                return false;
-            if (solverSized) {
-                NSRect now = [view frame];
-                if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
-                    now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
+            // A view the solver does not model (select()) has nothing the pass read from it.
+            bool unmodelled = found == geometry.end() && [view translatesAutoresizingMaskIntoConstraints];
+            if (!unmodelled) {
+                if (found == geometry.end() || !readsUnchanged(view, found->second.reads))
                     return false;
+                // A frame an application sets on a view the pass sized stays until a pass is made for another reason, as far as it
+                // only moves an origin that no constraint mentions: nothing depends on that origin. A new size, or an origin the
+                // constraints decide, is solved or laid out by the next pass (the view's own -layout and the placing of its subviews
+                // follow its size, and in an unflipped superview the height also sets where its top edge is).
+                const ViewReads &read = found->second.reads;
+                // A view the solver sizes that the pass did not place (it ran without constraints) is laid out again.
+                bool solverSized = mode == LayoutMode && ![view translatesAutoresizingMaskIntoConstraints] && geometry.count([view superview]);
+                if (solverSized && !read.placed)
+                    return false;
+                if (solverSized) {
+                    NSRect now = [view frame];
+                    if ((!read.keptX && now.origin.x != read.applied.origin.x) || (!read.keptY && now.origin.y != read.applied.origin.y) ||
+                        now.size.width != read.applied.size.width || now.size.height != read.applied.size.height)
+                        return false;
+                }
             }
         }
         for (NSView *child in [view subviews])
@@ -383,17 +388,42 @@ private:
         solved = false;
     }
 
+    // Gathers the views, layout guides and constraints of the subtree; select() then keeps what the solver models.
     void collect(NSView *view) {
-        geometry.emplace(view, Geometry());
-        seen.insert(view);
         traversal.push_back(view);
         [constraints addObjectsFromArray:[view constraints]];
-        for (NSLayoutGuide *guide in [view layoutGuides]) {
-            geometry.emplace(guide, Geometry());
-            seen.insert(guide);
-            guides.push_back(guide);
-        }
+        for (NSLayoutGuide *guide in [view layoutGuides]) guides.push_back(guide);
         for (NSView *child in [view subviews]) collect(child);
+    }
+
+    // A view that translates its autoresizing mask into constraints and that no constraint names (nor a layout guide of
+    // it), with no view below it that is laid out with constraints or named, is not modelled: its frame is no input of
+    // any other view's frame, and a pass never sets the frame of a view of that kind. Its autoresizing and frame constraints are
+    // required constraints that follow the view's frame, so each one that was modelled made the solver be built again
+    // whenever an application moved the view, and nearly every view of an application window is of that kind.
+    // The views above a modelled view are modelled too, as their variables are the anchors of its constraints.
+    // Test: tests/appkit-layout-unconstrained-frames-skipped.m
+    void select() {
+        std::set<id> inTree(traversal.begin(), traversal.end());
+        std::set<id> needed;
+        auto need = [&](NSView *view) {
+            while (view != nil && inTree.count(view) && needed.insert(view).second)
+                view = [view superview];
+        };
+        need(root);
+        for (NSView *view : traversal)
+            if (![view translatesAutoresizingMaskIntoConstraints]) need(view);
+        for (NSLayoutConstraint *constraint in constraints) {
+            if (![constraint isActive]) continue;
+            for (id item : {[constraint firstItem], [constraint secondItem]})
+                if (item != nil) need([item isKindOfClass:[NSLayoutGuide class]] ? [(NSLayoutGuide *)item owningView] : (NSView *)item);
+        }
+        traversal.erase(std::remove_if(traversal.begin(), traversal.end(), [&](NSView *view) { return !needed.count(view); }),
+                        traversal.end());
+        guides.erase(std::remove_if(guides.begin(), guides.end(), [&](NSLayoutGuide *guide) { return !needed.count([guide owningView]); }),
+                     guides.end());
+        for (NSView *view : traversal) { geometry.emplace(view, Geometry()); seen.insert(view); }
+        for (NSLayoutGuide *guide : guides) { geometry.emplace(guide, Geometry()); seen.insert(guide); }
     }
 
     // Maps a rectangle in the root's coordinates to the solver's.
