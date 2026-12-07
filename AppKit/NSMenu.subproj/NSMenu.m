@@ -782,6 +782,20 @@ BOOL itemIsEnabled(NSMenuItem *item) {
         [[item submenu] update];
 }
 
+// Private AppKit instance method that an application sends to every menu of its main menu tree before it reads
+// the commands in them, with a bit mask of content types as the only argument. Apple documents nothing about it.
+// Provenance: the selector name and the argument (an integer mask, the same value for each menu) were observed at run
+// time in a guest app, which raised "unrecognized selector" for it (rung 5 name, rung 3 inference); the meaning follows
+// the name: whether the menu is up to date, leaving the given content types out of the question.
+// A Cocotron menu has nothing it brings up to date later (it has no sideband updaters, see
+// +_setAlwaysCallDelegateBeforeSidebandUpdaters:; items are validated by -update and the delegate is asked when the
+// menu is shown), so it always answers YES, whatever the mask. It must not update the menu or ask a delegate from here:
+// -menuNeedsUpdate: and validation belong to -update and the tracking (QUIRK at -update).
+// Test: tests/appkit-menu-is-updated-excluding-content-types.m
+- (BOOL) _isUpdatedExcludingContentTypes: (NSUInteger) types {
+    return YES;
+}
+
 // The delegate's -menuNeedsUpdate:, which may add, remove or change items.
 static void askDelegateToUpdate(NSMenu *menu) {
     id delegate = NS_EXTRA(NSMenu, menu)->_delegate;
