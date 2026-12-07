@@ -55,6 +55,7 @@ typedef NS_ENUM(NSInteger, NSTintProminence) {
         BOOL _allowsExpansionToolTips;
         BOOL _setsMaxLayoutWidthAtFirstLayout;
         BOOL _allowsLogicalLayoutDirection;
+        BOOL _springLoaded;
         NSControlBorderShape _borderShape;
         NSInteger _segmentDistribution;
         NSTintProminence _tintProminence;

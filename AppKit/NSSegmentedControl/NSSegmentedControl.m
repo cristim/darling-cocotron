@@ -60,6 +60,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 }
 
+// QUIRK: spring loading is stored and read back, nothing acts on it: dragging items over a segment does not
+// highlight or activate it. The documentation (NSSegmentedControl.isSpringLoaded, macOS 10.10.3) says the default is
+// NO and describes the highlighting, which this tree does not draw. Test: tests/appkit-segmented-control-spring-loaded.m
+- (BOOL) isSpringLoaded
+{
+    @synchronized(self) {
+        return NS_EXTRA(NSControl, self)->_springLoaded;
+    }
+}
+
+- (void) setSpringLoaded: (BOOL) springLoaded
+{
+    @synchronized(self) {
+        NS_EXTRA(NSControl, self)->_springLoaded = springLoaded;
+    }
+}
+
 // Operated at once: the click that activates the window is delivered to it
 // (see -[NSWindow sendEvent:]).
 - (BOOL) acceptsFirstMouse: (NSEvent *) event {
