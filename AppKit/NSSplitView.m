@@ -703,6 +703,8 @@ static const char preferredLengthKey;
 
 static const char arrangedConstraintsKey;
 
+static const char forcedTranslatesKey;
+
 // A split view takes part in Auto Layout as a sized item when it translates its autoresizing mask (the constraints
 // that come from its frame), is the content view of its window, or appears in a constraint of its own or of any
 // ancestor. The constraints the split view created for its subviews are removed before this is asked.
@@ -717,6 +719,13 @@ static const char arrangedConstraintsKey;
             if ([constraint firstItem] == self || [constraint secondItem] == self)
                 return YES;
     return NO;
+}
+
+// Adding or removing a constraint that names the split view can change the answer above after the split view
+// updated its constraints (a container adds its constraints in its own -updateConstraints, which runs after its
+// subviews').
+- (void) _constraintNamingDidChange {
+    [self setNeedsUpdateConstraints: YES];
 }
 
 // When every visible arranged subview is laid out by constraints, the split view
@@ -740,28 +749,43 @@ static const char arrangedConstraintsKey;
     NSView *subview;
     BOOL allConstrained = YES;
 
-    // The split view switches its arranged subviews to constraint-based layout when
-    // the split view or any of them takes part in Auto Layout: a subview that
-    // already opted out, or one that carries constraints of its own. Otherwise
-    // they stay frame-based.
+    // The split view switches its arranged subviews to constraint-based layout when it takes part in Auto Layout
+    // as a sized item (see -_isSizedByConstraints) and, besides that, when one of them already opted out or carries
+    // constraints of its own. A split view that opted out of the autoresizing mask and that no constraint names is
+    // sized by the frame its owner gives it: it arranges its subviews by frame inside that frame, because pinning
+    // them to its edges would make the subviews' own minimum sizes the split view's size, which holds an editor
+    // area built that way at 200 x 200.
+    // QUIRK: that such a split view does not pin its subviews is inferred from the reference fork's frame-based
+    // NSSplitView and from an application whose editor area is built this way; it was not observed on macOS
+    // (probe P28 is queued), tier 3. A subview the application itself switched to TAMIC=NO keeps the
+    // constraint-based arrangement. Test: tests/appkit-split-view-no-translate-keeps-size.m
     BOOL constraintBased = ![self translatesAutoresizingMaskIntoConstraints];
+    BOOL subviewOptedOut = NO;
 
     for (subview in [self _arrangedList]) {
         if ([self isSubviewCollapsed: subview])
             continue;
         [visible addObject: subview];
+        if (![subview translatesAutoresizingMaskIntoConstraints] && objc_getAssociatedObject(subview, &forcedTranslatesKey) == nil)
+            subviewOptedOut = YES;
         if (![subview translatesAutoresizingMaskIntoConstraints] || [[subview constraints] count] > 0)
             constraintBased = YES;
     }
-    // A split view that no constraint sizes (it opted out of the autoresizing mask and nothing refers to it) keeps the
-    // frame its owner gives it, and arranges its subviews inside that frame: pinning them to its edges would make the
-    // subviews' own minimum sizes the split view's size.
-    if (![self _isSizedByConstraints])
+    if (!subviewOptedOut && ![self _isSizedByConstraints])
         constraintBased = NO;
     if (constraintBased) {
-        for (subview in visible)
+        for (subview in visible) {
+            if ([subview translatesAutoresizingMaskIntoConstraints])
+                objc_setAssociatedObject(subview, &forcedTranslatesKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             [subview setTranslatesAutoresizingMaskIntoConstraints: NO];
+        }
     } else {
+        // Subviews this split view switched earlier go back to the frame they are laid out by.
+        for (subview in [self _arrangedList])
+            if (objc_getAssociatedObject(subview, &forcedTranslatesKey) != nil) {
+                objc_setAssociatedObject(subview, &forcedTranslatesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [subview setTranslatesAutoresizingMaskIntoConstraints: YES];
+            }
         allConstrained = NO;
     }
 
