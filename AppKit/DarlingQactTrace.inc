@@ -9,8 +9,9 @@
 // (underscores are spaces) the way a click on it does, logging any exception it raises with the image offsets of its return
 // addresses; "qawin TAG" lists every window (class, title, frame, visibility, level, alpha, key/main state, controller class)
 // through public AppKit API; "qaupd yes|no" sets the answer of the stage-only -[NSMenu _isUpdatedExcludingContentTypes:] below.
-// That selector name was observed at run time as an unrecognized selector sent by the guest app; the method logs its argument
-// (class and description) and caller image offset, and answers the qaupd value (default YES), nothing else.
+// That selector name was observed at run time as an unrecognized selector sent by the guest app; the method logs the receiver menu,
+// its title and delegate class, the argument as an integer and the caller image offset, and answers the qaupd value (default YES)
+// with no side effect (it never calls -update or -menuNeedsUpdate:), nothing else.
 #include <math.h>
 #include <pthread.h>
 extern void instrumentObjcMessageSends(BOOL flag);
@@ -18,11 +19,13 @@ static BOOL qactWindow;
 static BOOL qactUpdatedAnswer = YES;
 
 @implementation NSMenu (DarlingQactTrace)
-- (BOOL) _isUpdatedExcludingContentTypes: (id) types {
+// The argument is logged as a plain integer, never messaged: its type is not known. The [self title] / [self delegate] sends
+// below show up in the libobjc message log (qamsglog) as markers, so the messages the app sends to the menu next are readable.
+- (BOOL) _isUpdatedExcludingContentTypes: (NSUInteger) types {
     static int used;
     if (DarlingUITraceBudget(&used, 40))
-        DarlingUITrace(@"QACT isUpdatedExcludingContentTypes menu='%@' arg=%@ %@ answer=%d caller %@", [self title],
-            NSStringFromClass([types class]), uiClip(types), qactUpdatedAnswer ? 1 : 0,
+        DarlingUITrace(@"QACT isUpdatedExcludingContentTypes menu=%p title='%@' delegate=%@ arg=%lu (0x%lx) answer=%d caller %@",
+            self, [self title], uiCls([self delegate]), (unsigned long) types, (unsigned long) types, qactUpdatedAnswer ? 1 : 0,
             DarlingUITraceCaller(__builtin_return_address(0)));
     return qactUpdatedAnswer;
 }
