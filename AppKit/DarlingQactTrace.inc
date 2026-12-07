@@ -8,21 +8,27 @@
 // of the guest); "qamenu Show_Quick_Actions TAG" performs the first main menu item whose title starts with the given text
 // (underscores are spaces) the way a click on it does.
 #include <math.h>
+#include <pthread.h>
 extern void instrumentObjcMessageSends(BOOL flag);
 static BOOL qactWindow;
 
 void DarlingQactNil(const char *what, id arg) {
     if (!uiTraceOn())
         return;
-    static NSMutableSet *seen;
-    NSString *key = [NSString stringWithFormat: @"%s|%@", what, arg];
-    @synchronized([NSApplication class]) {
-        if (seen == nil)
-            seen = [NSMutableSet new];
-        if ([seen containsObject: key])
+    // Each distinct case once. The lock covers plain C only (a hash table), no Objective-C message is sent under it.
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static unsigned long seen[512];
+    static int count;
+    unsigned long h = [[NSString stringWithFormat: @"%s|%@", what, arg] hash] | 1;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < count; i++)
+        if (seen[i] == h) {
+            pthread_mutex_unlock(&lock);
             return;
-        [seen addObject: key];
-    }
+        }
+    if (count < 512)
+        seen[count++] = h;
+    pthread_mutex_unlock(&lock);
     DarlingUITrace(@"QACT NIL %s %@", what, arg);
 }
 
