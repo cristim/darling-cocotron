@@ -4830,6 +4830,19 @@ static CGFloat backingScaleFactor(NSView *view) {
     return NS_EXTRA(NSView, self)->_constraints ? [[NS_EXTRA(NSView, self)->_constraints copy] autorelease] : [NSArray array];
 }
 
+- (void) _constraintNamingDidChange {
+}
+
+// Tells the views a constraint names, other than the one that stores it, that they are named or no longer named.
+- (void) _noteItemsOfConstraint: (NSLayoutConstraint *) constraint {
+    id first = [constraint firstItem], second = [constraint secondItem];
+
+    if (first != self && [first isKindOfClass: [NSView class]])
+        [first _constraintNamingDidChange];
+    if (second != self && second != first && [second isKindOfClass: [NSView class]])
+        [second _constraintNamingDidChange];
+}
+
 - (void) addConstraint: (NSLayoutConstraint *) constraint {
     if ([NS_EXTRA(NSView, self)->_constraints containsObject: constraint])
         return;
@@ -4838,6 +4851,7 @@ static CGFloat backingScaleFactor(NSView *view) {
     [NS_EXTRA(NSView, self)->_constraints addObject: constraint];
     [constraint _attachToOwner: self];
     [self setNeedsUpdateConstraints: YES];
+    [self _noteItemsOfConstraint: constraint];
 }
 
 - (void) addConstraints: (NSArray *) constraints {
@@ -4853,6 +4867,7 @@ static CGFloat backingScaleFactor(NSView *view) {
     [NS_EXTRA(NSView, self)->_constraints removeObject: constraint];
     [constraint _detachFromOwner: self];
     [self setNeedsUpdateConstraints: YES];
+    [self _noteItemsOfConstraint: constraint];
 }
 
 // Sent by an installed constraint whose constant or priority changed.
