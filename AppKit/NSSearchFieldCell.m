@@ -115,7 +115,8 @@ static NSButtonCell *defaultButtonCell(NSString *imageName) {
 }
 
 - (NSArray *) recentSearches {
-    DarlingQactNil(_recentSearches == nil ? "NSSearchFieldCell recentSearches" : "NSSearchFieldCell recentSearches (non-nil)", nil); // stage-only trace
+    if (_recentSearches == nil)
+        DarlingQactNil("NSSearchFieldCell recentSearches", nil); // stage-only trace
     return _recentSearches;
 }
 

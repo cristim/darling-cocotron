@@ -26,6 +26,16 @@ void DarlingQactNil(const char *what, id arg) {
     DarlingUITrace(@"QACT NIL %s %@", what, arg);
 }
 
+void DarlingQactNil2(const char *what, id name, id bundle) {
+    if (uiTraceOn())
+        DarlingQactNil(what, [NSString stringWithFormat: @"%@ bundle=%@", name, [bundle bundleIdentifier]]);
+}
+
+void DarlingQactNilFont(const char *what, double size, double weight) {
+    if (uiTraceOn())
+        DarlingQactNil(what, [NSString stringWithFormat: @"size=%g weight=%g", size, weight]);
+}
+
 void DarlingQactRect(const char *what, id obj, NSRect r, void *caller) {
     if (!uiTraceOn())
         return;

@@ -227,7 +227,6 @@ static void postViewMovedInWindow(NSView *view) {
 }
 @end
 
-extern void DarlingQactNil(const char *what, id arg);
 extern void DarlingQactRect(const char *what, id obj, NSRect r, void *caller);
 
 @implementation NSView

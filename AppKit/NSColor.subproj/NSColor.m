@@ -81,7 +81,7 @@ static NSColor *constantWhite(CGFloat white, CGFloat alpha) {
 
 void NSColorInitializeDynamicSystemColors(void);
 
-extern void DarlingQactNil(const char *what, id arg);
+extern void DarlingQactNil2(const char *what, id name, id bundle);
 
 @implementation NSColor
 
@@ -1301,7 +1301,7 @@ static NSColor *systemCatalogColor(NSColorName name, NSColor *fallback) {
 + (NSColor *) colorNamed: (NSColorName) name bundle: (NSBundle *) bundle {
     NSColor *named = [self _colorNamedInAssetCatalog: name bundle: bundle];
     if (named == nil)
-        DarlingQactNil("NSColor colorNamed:bundle:", [NSString stringWithFormat: @"%@ bundle=%@", name, [bundle bundleIdentifier]]); // stage-only trace
+        DarlingQactNil2("NSColor colorNamed:bundle:", name, bundle); // stage-only trace
     return named;
 }
 
