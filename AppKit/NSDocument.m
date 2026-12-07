@@ -188,28 +188,9 @@ static int untitled_document_number = 0;
     [NS_EXTRA(NSDocument, self)->_activeEditors release];
     [NS_EXTRA(NSDocument, self)->_displayName release];
     [NS_EXTRA(NSDocument, self)->_duplicateBaseName release];
-    [NS_EXTRA(NSDocument, self)->_presenterQueue release];
 
     NS_EXTRA_FREE(NSDocument, self);
     [super dealloc];
-}
-
-// NSDocument conforms to NSFilePresenter (documented). The protocol requires these two; the other methods are
-// optional. QUIRK: the presented item is the document's file URL (nil for a document that has none). Not documented.
-// The queue is serial: the protocol says only that the presenter must provide one for its notifications.
-// Test: appkit-document-file-presenter
-- (NSURL *) presentedItemURL {
-    return [self fileURL];
-}
-
-- (NSOperationQueue *) presentedItemOperationQueue {
-    @synchronized(self) {
-        if (NS_EXTRA(NSDocument, self)->_presenterQueue == nil) {
-            NS_EXTRA(NSDocument, self)->_presenterQueue = [[NSOperationQueue alloc] init];
-            [NS_EXTRA(NSDocument, self)->_presenterQueue setMaxConcurrentOperationCount: 1];
-        }
-        return NS_EXTRA(NSDocument, self)->_presenterQueue;
-    }
 }
 
 - (NSURL *) autosavedContentsFileURL {
