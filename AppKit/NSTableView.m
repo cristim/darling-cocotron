@@ -3721,9 +3721,17 @@ static NSNumber *CellViewKey(NSInteger row, NSInteger column, BOOL group) {
 
     id value = [self dataSourceObjectValueForTableColumn: column row: row];
 
-    if ([cell isKindOfClass: [NSPopUpButtonCell class]])
-        [(NSPopUpButtonCell *) cell selectItemAtIndex: [value intValue]];
-    else
+    if ([cell isKindOfClass: [NSPopUpButtonCell class]]) {
+        NSPopUpButtonCell *popUp = (NSPopUpButtonCell *) cell;
+        NSInteger index = [value intValue];
+
+        // The value is set before the delegate's -tableView:willDisplayCell:forTableColumn:row: (documented order),
+        // where a delegate may fill the pop-up's menu, so the cell can have fewer items than the value counts.
+        // -selectItemAtIndex: raises NSRangeException for such an index, and the table does that while drawing.
+        // INFERENCE (tier 3): an index beyond the items leaves nothing selected; what a pop-up cell on macOS does
+        // for it was not observed.
+        [popUp selectItemAtIndex: index < [popUp numberOfItems] ? index : -1];
+    } else
         [cell setObjectValue: value];
 }
 
