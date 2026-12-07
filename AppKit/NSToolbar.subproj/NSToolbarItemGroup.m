@@ -133,6 +133,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         }
         [control setTarget: self];
         [control setAction: @selector(_segmentClicked:)];
+        // The item forwards its enabled state, tag and image to the control (and answers the control's), so a new
+        // control starts with what was set on the group: replacing the control must not change what the group answers.
+        [control setEnabled: NS_EXTRA(NSToolbarItem, self)->_isEnabled];
+        [control setTag: NS_EXTRA(NSToolbarItem, self)->_tag];
+        if (NS_EXTRA(NSToolbarItem, self)->_image != nil)
+            [control setImage: NS_EXTRA(NSToolbarItem, self)->_image];
     }
     NS_EXTRA(NSToolbarItemGroup, self)->_segments = control;
     [self setView: control];
