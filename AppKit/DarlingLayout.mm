@@ -566,12 +566,36 @@ private:
             auto range = std::equal_range(mentioned.begin(), mentioned.end(), v);
             return range.second - range.first;
         };
+        // layfu stage port of the P30/P30b height rule (see the master commit): in an unflipped superview a constraint decides
+        // the height when its coefficient on the height differs from the one on y.
+        std::map<kiwi::Variable, std::pair<NSView *, bool>> unflipped;
+        for (NSView *view : traversal)
+            if (view != root && ![view translatesAutoresizingMaskIntoConstraints] && ![[view superview] isFlipped]) {
+                unflipped[geometry.at(view).y] = {view, false};
+                unflipped[geometry.at(view).height] = {view, true};
+            }
+        std::map<NSView *, long> unflippedHeight;
+        auto decide = [&](const kiwi::Constraint &constraint) {
+            std::map<NSView *, std::pair<double, double>> coefficients;
+            for (const kiwi::Term &term : constraint.expression().terms()) {
+                auto found = unflipped.find(term.variable());
+                if (found == unflipped.end()) continue;
+                double &c = found->second.second ? coefficients[found->second.first].second : coefficients[found->second.first].first;
+                c += term.coefficient();
+            }
+            for (const auto &entry : coefficients)
+                if (std::fabs(entry.second.first - entry.second.second) > 1e-9) unflippedHeight[entry.first]++;
+        };
+        for (const Item &item : required) decide(item.constraint);
+        for (const auto &tier : optional)
+            for (const Soft &item : tier.second) decide(item.constraint);
         for (NSView *view : traversal) {
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
             bool keepX = keeps(g.x, fixedX, chosenX), keepY = keeps(g.y, fixedY, chosenY);
             // The floor of build() is the one mention of a size nothing else constrains.
-            bool keepWidth = mentions(g.width) == 1, keepHeight = mentions(g.height) == 1;
+            bool keepWidth = mentions(g.width) == 1;
+            bool keepHeight = [[view superview] isFlipped] ? mentions(g.height) == 1 : unflippedHeight[view] == 1;
             if (!keepX && !keepY && !keepWidth && !keepHeight) continue;
             NSView *parent = [view superview];
             Geometry &p = geometry.at(parent);
