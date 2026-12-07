@@ -1,4 +1,4 @@
-// STAGE-ONLY TRACE (never upstream). With DARLING_MCLICK_TRACE=1 every NSRangeException that is thrown logs one
+// STAGE-ONLY TRACE (never upstream). With DARLING_MCLICK_TRACE=1 every NSRangeException and NSInvalidArgumentException that is thrown logs one
 // "MCLICKTRACE" block to stderr at the throw site: the exception name and reason, the type of the event being
 // dispatched, the number of windows the application knows, and the return addresses of the throwing thread as
 // image basename + exported symbol name the dynamic linker reports (when it has one); the offset is logged only for
@@ -23,7 +23,8 @@ static id mclickPreprocess(id exception) {
     if (mclickBusy || mclickLogged >= 60 || exception == nil ||
         !class_respondsToSelector(object_getClass(exception), @selector(isKindOfClass:)) ||
         ![exception isKindOfClass: [NSException class]] ||
-        ![[(NSException *) exception name] isEqualToString: NSRangeException])
+        !([[(NSException *) exception name] isEqualToString: NSRangeException] ||
+          [[(NSException *) exception name] isEqualToString: NSInvalidArgumentException]))
         return result;
 
     mclickBusy = YES;
