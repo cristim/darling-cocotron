@@ -2511,8 +2511,10 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
                           description: (NSString *) description
                         configuration: (NSImageSymbolConfiguration *) configuration
 {
-    if ([name length] == 0 || !NSImageSymbolHasGlyph(name))
+    if ([name length] == 0 || !NSImageSymbolHasGlyph(name)) {
+        DarlingQactNil("NSImage system symbol (no drawing of ours)", name); // stage-only trace
         return nil;
+    }
 
     if (configuration == nil)
         configuration = [NSImageSymbolConfiguration
