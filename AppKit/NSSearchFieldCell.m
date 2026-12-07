@@ -114,10 +114,11 @@ static NSButtonCell *defaultButtonCell(NSString *imageName) {
     return copy;
 }
 
+// QUIRK: recentSearches answers an empty array, never nil (stage pick of fix/appkit-search-field-recent-searches).
 - (NSArray *) recentSearches {
     if (_recentSearches == nil)
         DarlingQactNil("NSSearchFieldCell recentSearches", nil); // stage-only trace
-    return _recentSearches;
+    return _recentSearches != nil ? _recentSearches : [NSArray array];
 }
 
 - (NSString *) recentsAutosaveName {
