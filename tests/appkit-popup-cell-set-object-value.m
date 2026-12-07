@@ -39,7 +39,7 @@ static void check(const char *what, NSPopUpButtonCell *c, NSInteger index) {
     expect([c indexOfSelectedItem] == index && [[c objectValue] integerValue] == index, line);
 }
 
-@interface Source : NSObject <NSTableViewDataSource> {
+@interface Source : NSObject <NSTableViewDataSource, NSOutlineViewDataSource> {
 @public
     id value;
 }
@@ -52,18 +52,36 @@ static void check(const char *what, NSPopUpButtonCell *c, NSInteger index) {
 - (id) tableView: (NSTableView *) table objectValueForTableColumn: (NSTableColumn *) column row: (NSInteger) row {
     return value;
 }
+- (NSInteger) outlineView: (NSOutlineView *) outline numberOfChildrenOfItem: (id) item {
+    return item == nil ? 1 : 0;
+}
+- (id) outlineView: (NSOutlineView *) outline child: (NSInteger) index ofItem: (id) item {
+    return @"root";
+}
+- (BOOL) outlineView: (NSOutlineView *) outline isItemExpandable: (id) item {
+    return NO;
+}
+- (id) outlineView: (NSOutlineView *) outline objectValueForTableColumn: (NSTableColumn *) column byItem: (id) item {
+    return value;
+}
 @end
 
-static NSInteger tableIndexForValue(id value) {
+static NSInteger tableIndexForValue(id value, BOOL outline) {
     Source *source = [[[Source alloc] init] autorelease];
     NSPopUpButtonCell *c = cellWithItems(3);
-    NSTableView *table = [[[NSTableView alloc] initWithFrame: NSMakeRect(0, 0, 200, 40)] autorelease];
+    NSTableView *table = [[[outline ? [NSOutlineView class] : [NSTableView class] alloc]
+            initWithFrame: NSMakeRect(0, 0, 200, 40)] autorelease];
     NSTableColumn *column = [[[NSTableColumn alloc] initWithIdentifier: @"c"] autorelease];
 
     source->value = value;
     [column setDataCell: c];
     [table addTableColumn: column];
-    [table setDataSource: source];
+    if (outline) {
+        [(NSOutlineView *) table setOutlineTableColumn: column];
+        [(NSOutlineView *) table setDataSource: source];
+    } else {
+        [table setDataSource: source];
+    }
     [table reloadData];
     return [(NSPopUpButtonCell *) [table preparedCellAtColumn: 0 row: 0] indexOfSelectedItem];
 }
@@ -93,7 +111,7 @@ int main(void) {
         check("1 item, setObjectValue:@\"item0\"", c, 0);
         c = cellWithItems(1);
         [c setObjectValue: @"nothing"];
-        check("1 item, setObjectValue:@\"nothing\" (no such title)", c, -1);
+        check("1 item, setObjectValue:@\"nothing\" (no such title; not observed on macOS)", c, -1);
         c = cellWithItems(0);
         [c setObjectValue: @0];
         check("0 items, setObjectValue:@0", c, -1);
@@ -116,10 +134,19 @@ int main(void) {
         [c setTitle: @"Pull"];
         expect([[c title] isEqualToString: @"Pull"], "a pull-down cell keeps the title set by setTitle:");
 
-        expect(tableIndexForValue(@2) == 2, "table, value 2 selects item 2");
-        expect(tableIndexForValue(@9) == -1, "table, value 9 selects nothing");
-        expect(tableIndexForValue(nil) == -1, "table, nil value selects nothing");
-        expect(tableIndexForValue(@"item1") == 1, "table, string value selects the item with that title");
+        for (int outline = 0; outline < 2; outline++) {
+            const char *kind = outline ? "outline view" : "table";
+            char line[96];
+
+            snprintf(line, sizeof line, "%s, value 2 selects item 2", kind);
+            expect(tableIndexForValue(@2, outline) == 2, line);
+            snprintf(line, sizeof line, "%s, value 9 selects nothing", kind);
+            expect(tableIndexForValue(@9, outline) == -1, line);
+            snprintf(line, sizeof line, "%s, nil value selects nothing", kind);
+            expect(tableIndexForValue(nil, outline) == -1, line);
+            snprintf(line, sizeof line, "%s, string value selects the item with that title", kind);
+            expect(tableIndexForValue(@"item1", outline) == 1, line);
+        }
     }
     printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures != 0;
