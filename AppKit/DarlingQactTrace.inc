@@ -6,11 +6,27 @@
 // Commands (the uitrace.cmd timer): "qamsglog on|off TAG" switches the libobjc message log (instrumentObjcMessageSends, a
 // documented runtime facility that writes receiver class, implementing class and selector of each message to /tmp/msgSends-<pid>
 // of the guest); "qamenu Show_Quick_Actions TAG" performs the first main menu item whose title starts with the given text
-// (underscores are spaces) the way a click on it does.
+// (underscores are spaces) the way a click on it does, logging any exception it raises with the image offsets of its return
+// addresses; "qawin TAG" lists every window (class, title, frame, visibility, level, alpha, key/main state, controller class)
+// through public AppKit API; "qaupd yes|no" sets the answer of the stage-only -[NSMenu _isUpdatedExcludingContentTypes:] below.
+// That selector name was observed at run time as an unrecognized selector sent by the guest app; the method logs its argument
+// (class and description) and caller image offset, and answers the qaupd value (default YES), nothing else.
 #include <math.h>
 #include <pthread.h>
 extern void instrumentObjcMessageSends(BOOL flag);
 static BOOL qactWindow;
+static BOOL qactUpdatedAnswer = YES;
+
+@implementation NSMenu (DarlingQactTrace)
+- (BOOL) _isUpdatedExcludingContentTypes: (id) types {
+    static int used;
+    if (DarlingUITraceBudget(&used, 40))
+        DarlingUITrace(@"QACT isUpdatedExcludingContentTypes menu='%@' arg=%@ %@ answer=%d caller %@", [self title],
+            NSStringFromClass([types class]), uiClip(types), qactUpdatedAnswer ? 1 : 0,
+            DarlingUITraceCaller(__builtin_return_address(0)));
+    return qactUpdatedAnswer;
+}
+@end
 
 void DarlingQactNil(const char *what, id arg) {
     if (!uiTraceOn())
@@ -85,8 +101,32 @@ static BOOL qactCommand(NSArray *parts) {
         NSMenu *menu = [item menu];
         DarlingUITrace(@"QACT menu perform '%@' in '%@' enabled=%d action=%s keyWindow=%@", [item title], [menu title],
             [item isEnabled] ? 1 : 0, sel_getName([item action]), NSStringFromClass([[NSApp keyWindow] class]));
-        [menu performActionForItemAtIndex: [menu indexOfItem: item]];
-        DarlingUITrace(@"QACT menu perform returned");
+        @try {
+            [menu performActionForItemAtIndex: [menu indexOfItem: item]];
+            DarlingUITrace(@"QACT menu perform returned");
+        } @catch (NSException *e) {
+            NSMutableString *frames = [NSMutableString string];
+            for (NSNumber *a in [e callStackReturnAddresses])
+                [frames appendFormat: @" %@", DarlingUITraceCaller((void *) [a unsignedLongValue])];
+            DarlingUITrace(@"QACT menu perform raised %@: %@ frames:%@", [e name], [e reason], frames);
+        }
+        return YES;
+    }
+    if ([name isEqualToString: @"qaupd"]) {
+        qactUpdatedAnswer = [[parts objectAtIndex: 1] isEqualToString: @"yes"];
+        DarlingUITrace(@"QACT isUpdated answer now %d", qactUpdatedAnswer ? 1 : 0);
+        return YES;
+    }
+    if ([name isEqualToString: @"qawin"]) {
+        NSArray *windows = [NSApp windows];
+        DarlingUITrace(@"QACT WIN %@ count=%lu key=%@ main=%@", [parts count] > 1 ? [parts objectAtIndex: 1] : @"",
+            (unsigned long) [windows count], uiCls([NSApp keyWindow]), uiCls([NSApp mainWindow]));
+        for (NSWindow *w in windows)
+            DarlingUITrace(@"QACT WIN %p %@ title='%@' frame=%@ visible=%d level=%ld alpha=%g key=%d main=%d canKey=%d "
+                @"released=%d delegate=%@ controller=%@ content=%@", w, uiCls(w), uiClip([w title]), NSStringFromRect([w frame]),
+                [w isVisible] ? 1 : 0, (long) [w level], [w alphaValue], [w isKeyWindow] ? 1 : 0, [w isMainWindow] ? 1 : 0,
+                [w canBecomeKeyWindow] ? 1 : 0, [w isReleasedWhenClosed] ? 1 : 0, uiCls([w delegate]),
+                uiCls([w windowController]), uiCls([w contentView]));
         return YES;
     }
     return NO;
