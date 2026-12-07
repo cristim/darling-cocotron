@@ -2350,6 +2350,26 @@ static int setWindowDepth;
                         : ((index + 1 == [_subviews count]) ? NSNotFound
                                                             : index + 1);
 
+    // EDTABS EXPERIMENT (stage only, never upstream): a positioned re-add of a view that is already a subview of
+    // this view only reorders (macOS 26.7.3 runs none of the four view hooks for it).
+    if ([view superview] == self && view != relativeTo) {
+        NSUInteger oldIndex = [_subviews indexOfObjectIdenticalTo: view];
+        if (oldIndex != NSNotFound) {
+            [view retain];
+            [_subviews removeObjectAtIndex: oldIndex];
+            if (index != NSNotFound && oldIndex < index)
+                index--;
+            if (index == NSNotFound)
+                [_subviews addObject: view];
+            else
+                [_subviews insertObject: view atIndex: index];
+            [view release];
+            [self _synchronizeSublayerOrder];
+            [self setNeedsDisplayInRect: [view frame]];
+            return;
+        }
+    }
+
     [self _insertSubview: view atIndex: index];
 }
 
