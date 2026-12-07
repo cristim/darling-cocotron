@@ -4828,12 +4828,15 @@ static CGFloat backingScaleFactor(NSView *view) {
     return NS_EXTRA(NSView, self)->_constraints ? [[NS_EXTRA(NSView, self)->_constraints copy] autorelease] : [NSArray array];
 }
 
-// Tells the views a constraint names, other than the one that stores it, that they are named or no longer named.
 - (void) _constraintNamingDidChange {
 }
 
+// Tells the views a constraint names, other than the one that stores it, that they are named or no longer named.
 - (void) _noteItemsOfConstraint: (NSLayoutConstraint *) constraint {
     id first = [constraint firstItem], second = [constraint secondItem];
+
+    if (getenv("DARLING_SPLITVIEW_VARIANT") != NULL && getenv("DARLING_SPLITVIEW_VARIANT")[0] == 'n')
+        return; // STAGE ONLY: hook deleted
 
     if (first != self && [first isKindOfClass: [NSView class]])
         [first _constraintNamingDidChange];
