@@ -58,13 +58,13 @@ int main(void)
         // the fields join the window while it does not recalculate on its own, so no loop is built yet
         NSTextField *top = addField(automatic, 150), *middle = addField(automatic, 100), *bottom = addField(automatic, 50);
         [automatic setAutorecalculatesKeyViewLoop: YES];
-        expect([top nextKeyView] != middle, "before the request the fields are not linked in geometric order");
+        expect([top nextValidKeyView] != middle, "before the request the fields are not linked in geometric order");
         send(automatic, NO);
-        expect([top nextKeyView] != middle, "the flag NO changes nothing");
+        expect([top nextValidKeyView] != middle, "the flag NO changes nothing");
         send(automatic, YES);
-        expect([top nextKeyView] == middle, "the flag YES on an automatic window links the top field to the middle one");
-        expect([middle nextKeyView] == bottom, "and the middle one to the bottom one");
-        expect([bottom nextKeyView] == top, "and the loop closes");
+        expect([top nextValidKeyView] == middle, "the flag YES on an automatic window links the top field to the middle one");
+        expect([middle nextValidKeyView] == bottom, "and the middle one to the bottom one");
+        expect([bottom nextValidKeyView] == top, "and the loop closes");
 
         NSWindow *manual = makeWindow();
         expect(![manual autorecalculatesKeyViewLoop], "autorecalculatesKeyViewLoop is off by default");
