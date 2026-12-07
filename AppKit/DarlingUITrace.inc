@@ -83,8 +83,19 @@ static NSString *uiBindings(NSControl *c) {
     NSMutableString *s = [NSMutableString string];
     for (NSString *key in @[@"enabled", @"enabled2", @"hidden", @"value", @"title", @"target", @"argument"]) {
         NSDictionary *info = [c infoForBinding: key];
-        if ([info count])
-            [s appendFormat: @" binding[%@]=%@.%@", key, uiCls([info objectForKey: NSObservedObjectKey]), [info objectForKey: NSObservedKeyPathKey]];
+        if ([info count]) {
+            id observed = [info objectForKey: NSObservedObjectKey];
+            NSString *path = [info objectForKey: NSObservedKeyPathKey];
+            NSString *value = @"?";
+            @try {
+                id v = [observed valueForKeyPath: path];
+                NSString *d = v == nil ? @"nil" : [v description];
+                value = [NSString stringWithFormat: @"%@:%@", uiCls(v), [d length] > 60 ? [[d substringToIndex: 60] stringByAppendingString: @"..."] : d];
+            } @catch (NSException *e) {
+                value = [NSString stringWithFormat: @"raised %@", [e name]];
+            }
+            [s appendFormat: @" binding[%@]=%@.%@ (value %@)", key, uiCls(observed), path, value];
+        }
     }
     return s;
 }
@@ -277,7 +288,7 @@ void DarlingUITraceStart(void) {
     DarlingUITrace(@"trace on, dir=%s", getenv("DARLING_UI_TRACE_DIR") ?: "(none)");
     NSTimer *timer = [NSTimer timerWithTimeInterval: 1.0 repeats: YES block: ^(NSTimer *t) { uiPoll(); }];
     [[NSRunLoop mainRunLoop] addTimer: timer forMode: NSRunLoopCommonModes];
-    __block int budget = 400;
+    __block int budget = 1200;
     [[NSNotificationCenter defaultCenter] addObserverForName: nil object: nil queue: nil usingBlock: ^(NSNotification *n) {
         if (!uiArmed || budget <= 0 || !uiNotificationInteresting([n name]))
             return;
