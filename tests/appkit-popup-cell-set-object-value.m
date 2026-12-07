@@ -128,6 +128,21 @@ int main(void) {
         [c setObjectValue: nil];
         expect([c titleOfSelectedItem] == nil, "setObjectValue:nil leaves no selected item title");
 
+        // the state of the cell is not the selection: a button's click handling toggles it after a selection
+        c = cellWithItems(3);
+        [c selectItemAtIndex: 2];
+        [c setState: ![c state]];
+        expect([c indexOfSelectedItem] == 2 && [c state] == 1, "setState: after selecting item 2 keeps item 2 selected");
+        c = [[[NSPopUpButtonCell alloc] initTextCell: @"Foo" pullsDown: NO] autorelease];
+        expect([[c title] isEqualToString: @"Foo"] && [c indexOfSelectedItem] == 0 && [c numberOfItems] == 1,
+               "a cell made with initTextCell:pullsDown: keeps its title and selects its item");
+        NSPopUpButton *button = [[[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 100, 24) pullsDown: NO] autorelease];
+        [button addItemsWithTitles: [NSArray arrayWithObjects: @"a", @"b", @"c", nil]];
+        [button selectItemAtIndex: 2];
+        [[button cell] setState: ![[button cell] state]];
+        expect([button indexOfSelectedItem] == 2 && [[button titleOfSelectedItem] isEqualToString: @"c"],
+               "a pop-up button keeps its selection after its cell's state is toggled");
+
         c = [[[NSPopUpButtonCell alloc] initTextCell: @"" pullsDown: YES] autorelease];
         [c addItemWithTitle: @"item0"];
         [c addItemWithTitle: @"item1"];

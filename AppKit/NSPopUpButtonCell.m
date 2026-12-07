@@ -405,6 +405,10 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
 - (void) setObjectValue: (id<NSCopying>) value {
     NSInteger index = -1;
 
+    // NSButtonCell's initializers set the object value (the state) before the pop-up cell has its menu.
+    if (_menu == nil)
+        return;
+
     if ([(id) value isKindOfClass: [NSNumber class]]) {
         index = [(NSNumber *) value integerValue];
         if (index >= [self numberOfItems])
@@ -418,6 +422,20 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
 
 - (id) objectValue {
     return [NSNumber numberWithInteger: [self indexOfSelectedItem]];
+}
+
+// The state of the cell is NSCell's own, not the object value: a button cell derives its state from the object
+// value, which for a pop-up cell is the selected index (NSPopUpButton toggles the state after a selection).
+- (NSControlStateValue) state {
+    return ((NSControlStateValue (*) (id, SEL)) [NSCell instanceMethodForSelector: _cmd]) (self, _cmd);
+}
+
+- (void) setState: (NSControlStateValue) value {
+    ((void (*) (id, SEL, NSControlStateValue)) [NSCell instanceMethodForSelector: _cmd]) (self, _cmd, value);
+}
+
+- (void) setNextState {
+    [self setState: [self nextState]];
 }
 
 // QUIRK: a title that only matches a separator item (an empty title) selects nothing: the index
