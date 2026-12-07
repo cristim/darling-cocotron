@@ -346,27 +346,38 @@ static NSView *copyToolbarItemView(NSView *view) {
     return NS_EXTRA(NSToolbarItem, self)->_view;
 }
 
+// The view the toolbar shows, sizes and lays out for the item: the item's view. A subclass that draws its own view
+// without exposing it as -view (NSToolbarItemGroup) answers that one and calls -_contentViewDidChange when it changes.
+- (NSView *) _contentView {
+    return NS_EXTRA(NSToolbarItem, self)->_view;
+}
+
+- (void) _contentViewDidChange {
+    [NS_EXTRA(NSToolbarItem, self)->_enclosingView setSubview: [self _contentView]];
+    [self _didChange];
+}
+
 // The size of an item whose view brings its own: the view's intrinsic content size, or in a dimension without
-// one its frame (black-box observation on macOS 26.7.3, tests/appkit-toolbar-item-view-sizes.m). A frame that
-// is empty, or of a view that does not translate its autoresizing mask, gives way to the fitting size, so that
-// the item does not hold the view against its own constraints (the system measures the view by its constraints
-// per the minSize documentation; not observed on macOS, tests/appkit-toolbar-item-view-constraint-size.m).
+// one the size its constraints fit it to, or else its frame. Black-box observation on macOS 26.7.3: a view sized
+// by width and height constraints gets that size whether or not it translates its autoresizing mask (also with an
+// empty frame); a view that translates its mask, has a 200 x 30 frame and a subview that fits it to 50 x 10 gets
+// 50 x 10; a view without constraints gets its frame (tests/appkit-toolbar-item-view-constraint-size.m,
+// tests/appkit-toolbar-item-view-sizes.m).
 - (BOOL) _sizeFollowsView {
-    return NS_EXTRA(NSToolbarItem, self)->_view != nil && !NS_EXTRA(NSToolbarItem, self)->_hasExplicitSizes;
+    return [self _contentView] != nil && !NS_EXTRA(NSToolbarItem, self)->_hasExplicitSizes;
 }
 
 - (NSSize) _viewSize {
-    NSView *view = NS_EXTRA(NSToolbarItem, self)->_view;
+    NSView *view = [self _contentView];
     NSSize size = [view intrinsicContentSize];
     NSSize frameSize = [view frame].size;
-    BOOL translates = [view translatesAutoresizingMaskIntoConstraints];
-    BOOL fitWidth = size.width == NSViewNoIntrinsicMetric && !(translates && frameSize.width > 0);
-    BOOL fitHeight = size.height == NSViewNoIntrinsicMetric && !(translates && frameSize.height > 0);
+    BOOL fitWidth = size.width == NSViewNoIntrinsicMetric;
+    BOOL fitHeight = size.height == NSViewNoIntrinsicMetric;
     NSSize fitting = fitWidth || fitHeight ? [view fittingSize] : NSZeroSize;
-    if (size.width == NSViewNoIntrinsicMetric)
-        size.width = fitWidth && fitting.width > 0 ? fitting.width : frameSize.width;
-    if (size.height == NSViewNoIntrinsicMetric)
-        size.height = fitHeight && fitting.height > 0 ? fitting.height : frameSize.height;
+    if (fitWidth)
+        size.width = fitting.width > 0 ? fitting.width : frameSize.width;
+    if (fitHeight)
+        size.height = fitting.height > 0 ? fitting.height : frameSize.height;
     return size;
 }
 
@@ -428,8 +439,7 @@ static NSView *copyToolbarItemView(NSView *view) {
     view = [view retain];
     [NS_EXTRA(NSToolbarItem, self)->_view release];
     NS_EXTRA(NSToolbarItem, self)->_view = view;
-    [NS_EXTRA(NSToolbarItem, self)->_enclosingView setSubview: NS_EXTRA(NSToolbarItem, self)->_view];
-    [self _didChange];
+    [self _contentViewDidChange];
 }
 
 - (void) setMinSize: (NSSize) size {
@@ -581,7 +591,7 @@ static NSView *copyToolbarItemView(NSView *view) {
                                     to: [self target]
                                   from: nil];
 
-    if ([self action] == nil && [self view] != nil) {
+    if ([self action] == nil && [self _contentView] != nil) {
         // Views can be arbitrarily complex - so let's not try to figure out
         // what they want. Apple docs say use a subclass to do more
         // sophisticated validation in this case.
@@ -692,7 +702,7 @@ static NSView *copyToolbarItemView(NSView *view) {
 }
 
 - (CGFloat) _expandWidth: (CGFloat) width {
-    if ([self view] != nil) {
+    if ([self _contentView] != nil) {
         return MIN(width, [self maxSize].width);
     }
 
@@ -749,7 +759,7 @@ static NSView *copyToolbarItemView(NSView *view) {
     }
 
     if ([NS_EXTRA(NSToolbarItem, self)->_toolbar displayMode] != NSToolbarDisplayModeLabelOnly) {
-        if ([self view] == nil) {
+        if ([self _contentView] == nil) {
             NSImage *image = [self image];
             NSRect imageRect;
 

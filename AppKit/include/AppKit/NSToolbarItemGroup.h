@@ -47,9 +47,7 @@ NS_ASSUME_NONNULL_BEGIN
         NSToolbarItemGroupControlRepresentation _controlRepresentation;
         NSInteger _selectedIndexPlusOne; // zeroed side storage reads as no selection (-1)
         BOOL _hasSegmentedControl;       // made by a factory, as the groups that keep a selection are
-        NSSegmentedControl *_segments;   // the control the group made and shows as its view, else nil
-        id _groupTarget;                 // the group's own target and action: those of the item go to the control
-        SEL _groupAction;
+        NSSegmentedControl *_segments;   // the control the toolbar shows for the group (retained), never its -view
     NS_SIDE_IVARS_END(NSToolbarItemGroup)
 }
 
@@ -70,11 +68,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The index of the most recently selected subitem, -1 for none (the default, also for a copy). Only a group made
 // by a factory keeps a selection, and a negative index leaves it as it was; an index past the subitems of such a
-// group raises NSRangeException. A group made with -initWithItemIdentifier: ignores the setter. A group made by a factory, with
-// subitems, is shown as a segmented control, with a segment for each subitem showing its image, or its label for a
-// subitem without one; a click on a segment sets the index and sends the group's action to its target.
+// group raises NSRangeException. A group made with -initWithItemIdentifier: ignores the setter.
 @property(nonatomic) NSInteger selectedIndex API_AVAILABLE(macos(10.15));
 
+// A group made by a factory, with subitems, is shown by the toolbar as a segmented control, with a segment for each
+// subitem showing its image, or its label for a subitem without one; a click on a segment sets the selected index
+// and sends the group's action to its target. The control is the toolbar's own: the group's -view stays nil, and its
+// image, tag and enabled state are the item's own (a factory group's tag is always -1; disabling it dims the
+// control, not the subitems).
 - (NSArray *) subitems;
 - (void) setSubitems: (NSArray *) subitems;
 
