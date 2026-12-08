@@ -49,6 +49,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSToolTipWindow.h>
 #import <AppKit/NSSystemInfoPanel.h>
 #import <AppKit/NSWindow-Private.h>
+#import <AppKit/NSWindowController.h>
 #import <AppKit/NSWorkspace.h>
 #import <CoreGraphics/CGSNativeConnection.h>
 #import <CoreGraphics/CGSServerSPI.h>
@@ -63,6 +64,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <objc/message.h>
 #import <pthread.h>
 #include <notify.h>
+#include <sys/event.h>
+#import "NSNotifyRunLoop.h"
 #include <mach-o/dyld_priv.h>
 
 @interface NSApplication (AppearancePrivate)
@@ -320,6 +323,15 @@ static NSInteger cachedLayoutDirection = -1;
 // Another process (NSRunningApplication -hide, -unhide, -terminate) asks this application for the
 // command with a libnotify notification named after this process, see _CGSSendProcessCommand().
 // The requests are handled on the main queue, which the application's run loop serves.
+#if !__BLOCKS__
+static NSApplication *processCommandsApplication;
+static SEL processCommandActions[3];
+
+static void processCommandPosted(void *context) {
+    [processCommandsApplication performSelector: *(SEL *) context withObject: nil];
+}
+#endif
+
 static void observeProcessCommands(NSApplication *application) {
     const struct {
         const char *prefix;
@@ -337,9 +349,15 @@ static void observeProcessCommands(NSApplication *application) {
 
         snprintf(name, sizeof(name), "%s%d", commands[i].prefix, (int) getpid());
         // The token stays registered for the life of the process.
+#if __BLOCKS__
         notify_register_dispatch(name, &token, dispatch_get_main_queue(), ^(int ignored) {
             [application performSelector: action withObject: nil];
         });
+#else
+        processCommandsApplication = application;
+        processCommandActions[i] = action;
+        _NSObserveNotifyNameOnMainRunLoop(name, processCommandPosted, &processCommandActions[i], &token);
+#endif
     }
 }
 
@@ -349,14 +367,26 @@ static void observeProcessCommands(NSApplication *application) {
 // Without it the focus would stay on no application of ours, and the menu bar would be gone.
 static pid_t yieldedTo;
 static BOOL yieldedHasFocus;
+#if __BLOCKS__
 static dispatch_source_t yieldedSource;
+#else
+static CFFileDescriptorRef yieldedWatch;
+#endif
 
 static void stopWatchingYielded(void) {
+#if __BLOCKS__
     if (yieldedSource != NULL) {
         dispatch_source_cancel(yieldedSource);
         dispatch_release(yieldedSource);
         yieldedSource = NULL;
     }
+#else
+    if (yieldedWatch != NULL) {
+        CFFileDescriptorInvalidate(yieldedWatch);
+        CFRelease(yieldedWatch);
+        yieldedWatch = NULL;
+    }
+#endif
     yieldedTo = 0;
     yieldedHasFocus = NO;
 }
@@ -368,6 +398,47 @@ static void yieldedProcessExited(void) {
     if (give)
         [NSApp activateIgnoringOtherApps: YES];
 }
+
+#if !__BLOCKS__
+static void yieldedQueueReady(CFFileDescriptorRef watch, CFOptionFlags flags, void *info) {
+    struct kevent event;
+    struct timespec now = {0, 0};
+
+    if (kevent(CFFileDescriptorGetNativeDescriptor(watch), NULL, 0, &event, 1, &now) > 0)
+        yieldedProcessExited();
+    else
+        CFFileDescriptorEnableCallBacks(watch, kCFFileDescriptorReadCallBack);
+}
+
+// Without libdispatch the exit of the process is a kqueue event, read on the main run loop
+static CFFileDescriptorRef watchProcessExit(pid_t pid) {
+    struct kevent event;
+    int queue = kqueue();
+
+    if (queue < 0)
+        return NULL;
+    EV_SET(&event, pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+    if (kevent(queue, &event, 1, NULL, 0, NULL) < 0) {
+        close(queue);
+        return NULL;
+    }
+    CFFileDescriptorRef watch = CFFileDescriptorCreate(NULL, queue, true, yieldedQueueReady, NULL);
+    if (watch == NULL) {
+        close(queue);
+        return NULL;
+    }
+    CFRunLoopSourceRef source = CFFileDescriptorCreateRunLoopSource(NULL, watch, 0);
+    if (source == NULL) {
+        CFFileDescriptorInvalidate(watch);
+        CFRelease(watch);
+        return NULL;
+    }
+    CFFileDescriptorEnableCallBacks(watch, kCFFileDescriptorReadCallBack);
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+    CFRelease(source);
+    return watch;
+}
+#endif
 
 // The front process or the menu bar owner changed.
 static void followMenuBarOwnership(void) {
@@ -383,6 +454,7 @@ static void followMenuBarOwnership(void) {
         if (yieldedTo != front) {
             stopWatchingYielded();
             yieldedTo = front;
+#if __BLOCKS__
             yieldedSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t) front,
                                                    DISPATCH_PROC_EXIT, dispatch_get_main_queue());
             if (yieldedSource == NULL) {
@@ -393,6 +465,13 @@ static void followMenuBarOwnership(void) {
                 yieldedProcessExited();
             });
             dispatch_resume(yieldedSource);
+#else
+            yieldedWatch = watchProcessExit(front);
+            if (yieldedWatch == NULL) {
+                yieldedTo = 0;
+                return;
+            }
+#endif
         }
         yieldedHasFocus = YES;
     } else if (frontKnown) {
@@ -404,14 +483,24 @@ static void followMenuBarOwnership(void) {
     }
 }
 
+#if !__BLOCKS__
+static void menuBarOwnershipChanged(void *context) {
+    followMenuBarOwnership();
+}
+#endif
+
 static void observeMenuBarOwnership(void) {
     int token;
 
     // The token stays registered for the life of the process.
+#if __BLOCKS__
     notify_register_dispatch(kCGSFrontProcessNotificationName, &token, dispatch_get_main_queue(),
                              ^(int ignored) {
                                  followMenuBarOwnership();
                              });
+#else
+    _NSObserveNotifyNameOnMainRunLoop(kCGSFrontProcessNotificationName, menuBarOwnershipChanged, NULL, &token);
+#endif
 }
 
 - (instancetype) init {
@@ -615,7 +704,7 @@ static NSMutableArray *pendingOpenURLs = nil;
                                               showPrintPanels:)]) {
         [_delegate application: self
                     printFiles: paths
-                  withSettings: @{}
+                  withSettings: [NSDictionary dictionary]
                showPrintPanels: YES];
     } else if ([_delegate respondsToSelector: @selector(application:printFile:)]) {
         for (NSString *path in paths)
@@ -784,7 +873,7 @@ static NSMutableArray *pendingOpenURLs = nil;
 
 // Whether the main bundle declares an application without a Dock presence (LSUIElement or LSBackgroundOnly).
 static BOOL bundleIsFaceless(NSDictionary *info) {
-    for (NSString *key in @[ @"LSUIElement", @"LSBackgroundOnly" ]) {
+    for (NSString *key in [NSArray arrayWithObjects: @"LSUIElement", @"LSBackgroundOnly", nil]) {
         id value = [info objectForKey: key];
         if ([value respondsToSelector: @selector(boolValue)] && [value boolValue])
             return YES;
@@ -1208,8 +1297,8 @@ static void _propagateAppearanceChangeToView(NSView *view) {
 }
 
 // The program's windows, front to back, without panels (documented). guess: the application's own helper windows
-// (NSAppKitPrivateWindow: the menu bar window, drag image windows) are left out as well, as they are not windows of
-// the program; -windows lists them. Test: appkit-ordered-windows-excludes-private-windows.
+// (NSAppKitPrivateWindow: the menu bar window, the image cache windows) are left out as well, as they are not windows
+// of the program; -windows never lists them. Test: appkit-ordered-windows-excludes-private-windows.
 - (NSArray *) orderedWindows {
     NSMutableArray *result = [NSMutableArray array];
     NSArray *numbers = [NS_EXTRA(NSApplication, self)->_display orderedWindowNumbers];
@@ -2132,9 +2221,10 @@ static id targetOrSupplemental(id obj, SEL action, id sender) {
     return nil;
 }
 
-// QUIRK: the window controller, the window's delegate, the controller's document, the application delegate, the
-// current document and the document controller are asked whether they implement the action; their supplemental
-// targets are not consulted. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// QUIRK: the window's delegate, the controller's document, the application delegate, the document controller and a
+// window controller that is not in the window's responder chain are asked whether they implement the action; their
+// supplemental targets are not consulted. A window controller in the chain is a responder like the others there.
+// Not documented. Evidence: black-box observation on macOS 26.7.3 and 10.14.4, x86_64 (tier 2).
 // Test: tests/appkit-target-for-action.m
 static id directTarget(id obj, SEL action) {
     return (obj != nil && action != NULL && [obj respondsToSelector: action]) ? obj : nil;
@@ -2189,10 +2279,9 @@ static BOOL responderChainContains(id start, id obj) {
         if (needle != nil && target == needle && sawOut != NULL)
             *sawOut = YES;
 
-        // The window controller follows its window in the chain, but its supplemental targets are not consulted
-        // (see the QUIRK at directTarget).
-        id match = [target isKindOfClass: [NSWindowController class]] ? directTarget(target, action)
-                                                                      : targetOrSupplemental(target, action, sender);
+        // The window controller follows its window in the chain and is asked like any responder there, its
+        // supplemental target included (see the QUIRK at directTarget).
+        id match = targetOrSupplemental(target, action, sender);
         if (match != nil) {
             result = match;
             break;
@@ -2244,8 +2333,9 @@ static BOOL responderChainContains(id start, id obj) {
     // visits the window's delegate and then the controller's document. Not documented. Evidence: black-box
     // observation on macOS 26.7.3 and 10.14.4 (tier 2): with the default next responder the order is window, window
     // controller, delegate, document; a window whose next responder was replaced reaches the delegate before the
-    // controller. By default -[NSWindow setWindowController:] makes the controller the window's next responder, so
-    // the controller is found by the chain walk above; one that is not in the chain is asked after the delegate.
+    // controller. By default the window controller makes itself the window's next responder (-[NSWindowController
+    // setWindow:]), so the controller is found by the chain walk above; one that is not in the chain is asked after
+    // the delegate.
     // Test: tests/appkit-target-for-action.m
     id delegate = [window delegate];
     NSWindowController *wc = [window windowController];
@@ -2314,18 +2404,10 @@ static BOOL responderChainContains(id start, id obj) {
     if (match != nil)
         return match;
 
-    NSDocumentController *documentController =
-            [NSDocumentController sharedDocumentController];
-    id currentDoc = [documentController currentDocument];
-    if (currentDoc != nil &&
-        currentDoc != [[keyWindow windowController] document] &&
-        currentDoc != [[mainWindow windowController] document]) {
-        match = directTarget(currentDoc, action);
-        if (match != nil)
-            return match;
-    }
-
-    match = directTarget(documentController, action);
+    // The documents are reached through their windows' controllers above; the document controller's current
+    // document is not asked on its own (black-box observation on macOS 26.7.3 and 10.14.4, x86_64, with a current
+    // document that has no window; test: tests/appkit-target-for-action.m).
+    match = directTarget([NSDocumentController sharedDocumentController], action);
     if (match != nil)
         return match;
 
@@ -2522,7 +2604,7 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
         // keybinding, afaik NSApp doesn't respond to any other
         // doCommandBySelectors...
         if ([event type] == NSKeyDown && window == [session modalWindow])
-            [self interpretKeyEvents: @[ event ]];
+            [self interpretKeyEvents: [NSArray arrayWithObject: event]];
 
         if (isModalWindowOrItsSheet(window, [session modalWindow]) || [window worksWhenModal])
             [self sendEvent: event];
@@ -2596,17 +2678,17 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
 
 - (NSModalResponse) runModalForWindow: (NSWindow *) window {
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
-    values[@"NSWindow"] = window;
+    [values setObject: window forKeyedSubscript: @"NSWindow"];
 
     [self performSelectorOnMainThread: @selector(_mainThreadRunModalForWindow:)
                            withObject: values
                         waitUntilDone: YES
-                                modes: @[
+                                modes: [NSArray arrayWithObjects:
                                     NSDefaultRunLoopMode,
-                                    NSModalPanelRunLoopMode
+                                    NSModalPanelRunLoopMode, nil
                                 ]];
 
-    NSNumber *result = values[@"result"];
+    NSNumber *result = [values objectForKey: @"result"];
 
     return [result integerValue];
 }
@@ -2686,7 +2768,7 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
         NSInteger count = [_windows count];
 
         while (--count >= 0) {
-            NSWindow *check = _windows[count];
+            NSWindow *check = [_windows objectAtIndex: count];
             NSSheetContext *context = [check _sheetContext];
             IMP function;
 
@@ -3120,7 +3202,8 @@ static NSTimeInterval lastActivationTime;
     // NSWorkspace's frontmostApplication follows it).
     // The application that resigned while the focus stayed in its windows gets no new report from the window system
     // (the focus did not arrive again), so it reports the focus here, when the window system's keyboard focus is
-    // in one of its windows. A no-op for one that is the front process.
+    // in one of its windows (a backend that does not report its keyboard focus is unchanged). A no-op for one that
+    // is the front process.
     if ([self activationPolicy] != NSApplicationActivationPolicyProhibited) {
         if (_CGSNativeConnectionKeyboardFocus() != NULL)
             _CGSNativeFocusReport(YES);
@@ -3366,7 +3449,7 @@ int NSApplicationMain(int argc, const char *argv[]) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     NSBundle *bundle = [NSBundle mainBundle];
     Class class = [bundle principalClass];
-    NSString *nibFile = [bundle infoDictionary][@"NSMainNibFile"];
+    NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
 
     if (class == Nil)
         class = [NSApplication class];
@@ -3420,6 +3503,7 @@ BOOL NSApplicationLoad(void) {
 
 @implementation NSApplication (NSWindowEnumeration)
 
+#if __BLOCKS__
 - (void) enumerateWindowsWithOptions: (NSWindowListOptions) options
                           usingBlock: (void (^)(NSWindow *window, BOOL *stop)) block
 {
@@ -3435,6 +3519,7 @@ BOOL NSApplicationLoad(void) {
             break;
     }
 }
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -3454,6 +3539,7 @@ BOOL NSApplicationLoad(void) {
         [delegate application: self didDecodeRestorableState: coder];
 }
 
+#if __BLOCKS__
 - (BOOL) restoreWindowWithIdentifier: (NSString *) identifier
                                state: (NSCoder *) state
                    completionHandler: (void (^)(NSWindow *window, NSError *error)) completionHandler
@@ -3467,6 +3553,7 @@ BOOL NSApplicationLoad(void) {
                                                              completionHandler: completionHandler];
     return YES;
 }
+#endif /* __BLOCKS__ */
 
 // The restoration phase at launch ends when no restoration class is outstanding; extending it
 // holds NSApplicationDidFinishRestoringWindowsNotification back until -completeStateRestoration.

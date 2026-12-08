@@ -1,10 +1,10 @@
-// -[NSApplication orderedWindows] is the application's windows, front to back, and leaves out panels. The
-// application's own helper windows (the menu bar window, drag image windows) are not windows of the program: they
-// are left out too, while -windows keeps listing every window. Needs a window server (DARLING_APPKIT_BACKEND=
-// wayland in a compositor, or x11).
+// -[NSApplication orderedWindows] is the application's windows, front to back, and leaves out panels
+// (documented). The application's own helper windows (the menu bar window, the image cache windows) are
+// windows of the private style, which -windows never lists; -orderedWindows must not list them either.
+// Needs a window server (DARLING_APPKIT_BACKEND=wayland in a compositor, or x11).
 // guess: the documentation does not say that private helper windows are left out of -orderedWindows; they are kept
 // out because a program that looks its own window up in the list (to find the frontmost window of a document) must not
-// find a helper window, and the helper windows are not scriptable windows.
+// find a helper window.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -47,13 +47,15 @@ int main(void) {
         [ordinary orderFront:nil];
 
         expect([ordinary isVisible] && [helper isVisible], "the ordinary window and the helper window are ordered in");
+        expect([NSApp windowWithWindowNumber:[helper windowNumber]] == helper,
+               "the helper window is known to the window registry, so only the filter can keep it out of the list");
         NSArray *ordered = [NSApp orderedWindows];
         expect([ordered containsObject:ordinary], "-orderedWindows lists the ordinary window");
         expect(![ordered containsObject:panel], "-orderedWindows leaves out the panel");
         expect(![ordered containsObject:helper], "-orderedWindows leaves out the helper window");
         NSArray *all = [NSApp windows];
-        expect([all containsObject:ordinary] && [all containsObject:helper] && [all containsObject:panel],
-               "-windows still lists the ordinary window, the helper window and the panel");
+        expect([all containsObject:ordinary] && [all containsObject:panel] && ![all containsObject:helper],
+               "-windows lists the ordinary window and the panel, and never the helper window");
 
         [ordinary orderOut:nil];
         [helper orderOut:nil];
