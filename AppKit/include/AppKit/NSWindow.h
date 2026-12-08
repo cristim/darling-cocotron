@@ -423,6 +423,8 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
         NSWindowTabGroup *_tabGroup;
         // Views that told the window where their scrolled content is (SPI).
         NSMutableSet *_separatorTrackingAdapters;
+        BOOL _prefersFullWidthTitlebarWhenAccessoriesVisible;
+        unsigned char _showsContentSeparatorMask;
     NS_EXTRA_IVARS_END(NSWindow)
 }
 
@@ -618,6 +620,13 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
 @property BOOL titlebarAppearsTransparent;
 @property NSTitlebarSeparatorStyle titlebarSeparatorStyle;
 @property NSWindowToolbarStyle toolbarStyle;
+#ifdef DARLING
+// macOS 26 SPI; default pending host probe
+@property BOOL prefersFullWidthTitlebarWhenAccessoriesVisible;
+- (BOOL) showsContentSeparatorForEdge: (NSRectEdge) edge;
+- (void) setShowsContentSeparator: (BOOL) shows
+                            forEdge: (NSRectEdge) edge;
+#endif
 
 - (NSPoint) convertBaseToScreen: (NSPoint) point;
 - (NSPoint) convertScreenToBase: (NSPoint) point;

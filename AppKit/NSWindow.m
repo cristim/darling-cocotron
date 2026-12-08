@@ -2713,6 +2713,40 @@ static NSArray *onScreenWindowDescriptions(void) {
     NS_EXTRA(NSWindow, self)->_toolbarStyle = value;
 }
 
+- (BOOL) prefersFullWidthTitlebarWhenAccessoriesVisible {
+    @synchronized(self) {
+        return NS_EXTRA(NSWindow, self)->_prefersFullWidthTitlebarWhenAccessoriesVisible;
+    }
+}
+
+- (void) setPrefersFullWidthTitlebarWhenAccessoriesVisible: (BOOL) value {
+    @synchronized(self) {
+        NS_EXTRA(NSWindow, self)->_prefersFullWidthTitlebarWhenAccessoriesVisible = (value != 0);
+    }
+}
+
+- (BOOL) showsContentSeparatorForEdge: (NSRectEdge) edge {
+    if ((NSUInteger) edge > NSRectEdgeMaxY)
+        return NO;
+    @synchronized(self) {
+        return (NS_EXTRA(NSWindow, self)->_showsContentSeparatorMask & (1u << edge)) != 0;
+    }
+}
+
+- (void) setShowsContentSeparator: (BOOL) shows
+                            forEdge: (NSRectEdge) edge
+{
+    if ((NSUInteger) edge > NSRectEdgeMaxY)
+        return;
+    unsigned char bit = (unsigned char) (1u << edge);
+    @synchronized(self) {
+        if (shows)
+            NS_EXTRA(NSWindow, self)->_showsContentSeparatorMask |= bit;
+        else
+            NS_EXTRA(NSWindow, self)->_showsContentSeparatorMask &= (unsigned char) ~bit;
+    }
+}
+
 - (NSPoint) convertBaseToScreen: (NSPoint) point {
     NSRect frame = [self frame];
 
