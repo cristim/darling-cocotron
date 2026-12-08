@@ -24,4 +24,12 @@ FAIL_LOUD(CTFontManagerValidateFonts)
 
 // Private functions that Xcode imports. Nothing permitted documents their arguments or results.
 FAIL_LOUD(CTFontCopyImageForGlyph)
-FAIL_LOUD(CTRunDrawDecorations)
+// STAGE-ONLY (docopen lane, never upstream): the signature of CTRunDrawDecorations is unknown, so this logs the first
+// calls with the raw argument registers x0-x3 and draws nothing, to let the program run on while the owner decides.
+CORETEXT_EXPORT void CTRunDrawDecorations(unsigned long x0, unsigned long x1, unsigned long x2, unsigned long x3)
+{
+    static int calls;
+    if (++calls <= 20)
+        fprintf(stderr, "CoreText: CTRunDrawDecorations(x0=0x%lx x1=0x%lx x2=0x%lx x3=0x%lx) draws nothing (stage-only, call %d)\n",
+                x0, x1, x2, x3, calls);
+}
