@@ -3179,7 +3179,7 @@ static char inputContextKey;
         return;
     }
     if (getenv("EDTABS_SYNCLOG") != NULL && _superview != nil && strstr(class_getName(object_getClass(_superview)), "CapsuleRoot") != NULL)
-        { extern CALayer *EdtabsTraceHostLayer; EdtabsTraceHostLayer = [_superview layer]; fprintf(stderr, "EDTABS-SYNC addLayerToSuperlayer v%p l%p superlayerOfIt=%p hostLayer=%p\n", (void *) self, (void *) _layer, (void *) [_layer superlayer], (void *) [_superview layer]); }
+        { extern CALayer *EdtabsTraceHostLayer; extern NSView *EdtabsTraceHostView; EdtabsTraceHostLayer = [_superview layer]; EdtabsTraceHostView = _superview; fprintf(stderr, "EDTABS-SYNC addLayerToSuperlayer v%p l%p superlayerOfIt=%p hostLayer=%p\n", (void *) self, (void *) _layer, (void *) [_layer superlayer], (void *) [_superview layer]); }
     CALayer *superlayer = [_superview layer];
     if (superlayer != nil) {
         if ([_layer superlayer] != superlayer || NS_EXTRA(NSView, self)->_layerContext != nil) {
@@ -3243,8 +3243,8 @@ static char inputContextKey;
         return; // STAGE-ONLY experiment: the sublayers of the strip host are left as the program put them
     BOOL edtabsTrace = getenv("EDTABS_SYNCLOG") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL;
     if (edtabsTrace) {
-        extern CALayer *EdtabsTraceHostLayer;
-        EdtabsTraceHostLayer = _layer;
+        extern CALayer *EdtabsTraceHostLayer; extern NSView *EdtabsTraceHostView;
+        EdtabsTraceHostLayer = _layer; EdtabsTraceHostView = self;
         fprintf(stderr, "EDTABS-SYNC enter subviews=%lu sublayers=%lu:", (unsigned long) [_subviews count], (unsigned long) [[_layer sublayers] count]);
         for (NSView *sv in _subviews)
             fprintf(stderr, " v%p(l%p,%s)", (void *) sv, (void *) [sv layer], ([sv layer] != nil && [[sv layer] superlayer] == _layer) ? "in" : "out");
