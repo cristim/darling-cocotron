@@ -16,8 +16,12 @@
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#import <objc/runtime.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log CARenderer animation start/removal when EDTABS_SYNCLOG is set.
 
 @interface CALayer (PrivateMultiplyColor)
 - (CGColorRef) contentsMultiplyColor;
@@ -116,13 +120,36 @@ NS_EXTRA_SYNTHESIZE_RETAIN(CARenderer, layer, _rootLayer, CALayer *, layer, setL
 
 static void startAnimationsInLayer(CALayer *layer, CFTimeInterval currentTime) {
     NSArray *keys = [layer animationKeys];
+    BOOL trace = getenv("EDTABS_SYNCLOG") != NULL;
 
     for (NSString *key in keys) {
         CAAnimation *check = [layer animationForKey: key];
 
-        if ([check beginTime] == 0.0)
+        if ([check beginTime] == 0.0) {
+            static unsigned int edtabsAnimStartCap;
+            if (trace && __atomic_fetch_add(&edtabsAnimStartCap, 1, __ATOMIC_RELAXED) < 2000) {
+                id del = [check delegate];
+                const char *keyStr = [key isKindOfClass: [NSString class]] ? [key UTF8String] : "(non-string)";
+                fprintf(stderr, "EDTABS-CA rendererAnimStart layer=%p(%s) anim=%p(%s) key=%s t=%g dur=%g delegate=%p(%s)\n",
+                        (void *) layer, class_getName(object_getClass(layer)),
+                        (void *) check, check != nil ? class_getName(object_getClass(check)) : "nil",
+                        keyStr, (double) currentTime, (double) [check duration],
+                        (void *) del, del != nil ? class_getName(object_getClass(del)) : "nil");
+            }
             [check setBeginTime: currentTime];
+        }
         if (currentTime > [check beginTime] + [check duration]) {
+            static unsigned int edtabsAnimRemCap;
+            if (trace && __atomic_fetch_add(&edtabsAnimRemCap, 1, __ATOMIC_RELAXED) < 2000) {
+                id del = [check delegate];
+                const char *keyStr = [key isKindOfClass: [NSString class]] ? [key UTF8String] : "(non-string)";
+                fprintf(stderr, "EDTABS-CA rendererAnimRemove layer=%p(%s) anim=%p(%s) key=%s t=%g begin=%g dur=%g removedOnComp=%d delegate=%p(%s)\n",
+                        (void *) layer, class_getName(object_getClass(layer)),
+                        (void *) check, check != nil ? class_getName(object_getClass(check)) : "nil",
+                        keyStr, (double) currentTime, (double) [check beginTime], (double) [check duration],
+                        (int) [check isRemovedOnCompletion],
+                        (void *) del, del != nil ? class_getName(object_getClass(del)) : "nil");
+            }
             [layer removeAnimationForKey: key];
         }
     }

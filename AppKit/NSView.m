@@ -82,6 +82,42 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSGestureRecognizer-Private.h"
 #import "DarlingLayout.h"
 #import "NSGraphics-Private.h"
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log strip-host child removal/visibility/alpha and caller image basenames.
+extern CALayer *EdtabsTraceHostLayer;
+extern NSView *EdtabsTraceHostView;
+
+static BOOL edtabsIsStripHost(NSView *v) {
+    return v != nil && (v == EdtabsTraceHostView || strstr(class_getName(object_getClass(v)), "CapsuleRoot") != NULL);
+}
+
+static BOOL edtabsInStripSubtree(NSView *v) {
+    for (NSView *cur = v; cur != nil; cur = [cur superview]) {
+        if (edtabsIsStripHost(cur))
+            return YES;
+    }
+    return NO;
+}
+
+static void edtabsFormatViewFrames(char *buf, size_t cap) {
+    void *frames[10];
+    int n = backtrace(frames, 10);
+    size_t pos = (size_t) snprintf(buf, cap, " | frames:");
+    for (int i = 1; i < n && pos < cap; i++) {
+        Dl_info info;
+        const char *name = dladdr(frames[i], &info) && info.dli_fname != NULL ? info.dli_fname : "?";
+        const char *base = strrchr(name, '/');
+        int w = snprintf(buf + pos, cap - pos, " %s", base != NULL ? base + 1 : name);
+        if (w <= 0)
+            break;
+        pos += (size_t) w;
+    }
+}
 
 @class IBMetricsTable;
 
@@ -786,6 +822,10 @@ typedef struct __VFlags {
 }
 
 - (void) dealloc {
+    if (self == EdtabsTraceHostView)
+        EdtabsTraceHostView = nil;
+    if (_layer != nil && _layer == EdtabsTraceHostLayer)
+        EdtabsTraceHostLayer = nil;
     [NSLayoutConstraint deactivateConstraints:[self constraints]];
 
     // Do this first?
@@ -1315,6 +1355,16 @@ static inline void buildTransformsIfNeeded(NSView *self) {
 
 // Applied through the backing layer; views drawn without one ignore it.
 - (void) setAlphaValue: (CGFloat) alpha {
+    if (getenv("EDTABS_SYNCLOG") != NULL && edtabsInStripSubtree(self)) {
+        static unsigned int edtabsAlphaCap;
+        if (__atomic_fetch_add(&edtabsAlphaCap, 1, __ATOMIC_RELAXED) < 2000) {
+            char frames[256];
+            edtabsFormatViewFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-VIEW setAlphaValue v%p(%s) alpha=%g was=%g%s\n",
+                    (void *) self, class_getName(object_getClass(self)),
+                    (double) alpha, (double) NS_EXTRA(NSView, self)->_alphaValue, frames);
+        }
+    }
     NS_EXTRA(NSView, self)->_alphaValue = alpha;
     [_layer setOpacity: alpha];
 }
@@ -1530,6 +1580,16 @@ static void sendHiddenStateChange(NSView *view, BOOL hidden) {
 
 - (void) setHidden: (BOOL) flag {
     flag = flag ? YES : NO;
+    if (getenv("EDTABS_SYNCLOG") != NULL && edtabsInStripSubtree(self)) {
+        static unsigned int edtabsHiddenCap;
+        if (__atomic_fetch_add(&edtabsHiddenCap, 1, __ATOMIC_RELAXED) < 2000) {
+            char frames[256];
+            edtabsFormatViewFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-VIEW setHidden v%p(%s) flag=%d was=%d%s\n",
+                    (void *) self, class_getName(object_getClass(self)),
+                    (int) flag, (int) NS_EXTRA(NSView, self)->_isHidden, frames);
+        }
+    }
 
     if (NS_EXTRA(NSView, self)->_isHidden != flag) {
         BOOL wasHidden = [self isHiddenOrHasHiddenAncestor];
@@ -2262,8 +2322,12 @@ static int setWindowDepth;
     // variant, and the older behaviour is followed. Reorders done by
     // -sortSubviewsUsingFunction:context: and -setSubviews: run none.
     // Test: tests/appkit-view-subview-hooks.m
-    if (getenv("EDTABS_SYNCLOG") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL)
+    if (getenv("EDTABS_SYNCLOG") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL) {
+        EdtabsTraceHostView = self;
+        if (_layer != nil)
+            EdtabsTraceHostLayer = _layer;
         fprintf(stderr, "EDTABS-SYNC insert-begin v%p index=%ld wasSubview=%d\n", (void *) view, (long) index, (int) ([view superview] == self));
+    }
     [view viewWillMoveToSuperview: self];
 
     NSView *oldSuperview = [view superview];
@@ -2378,6 +2442,15 @@ static int setWindowDepth;
 
 - (void) setSubviews: (NSArray *) array {
     // This method marks as needing display per doc.s
+    if (getenv("EDTABS_SYNCLOG") != NULL && edtabsInStripSubtree(self)) {
+        static unsigned int edtabsSetSubCap;
+        if (__atomic_fetch_add(&edtabsSetSubCap, 1, __ATOMIC_RELAXED) < 500) {
+            char frames[256];
+            edtabsFormatViewFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-VIEW setSubviews host=v%p old=%lu new=%lu%s\n",
+                    (void *) self, (unsigned long) [_subviews count], (unsigned long) [array count], frames);
+        }
+    }
 
     NSArray *wanted = [[array copy] autorelease];
 
@@ -2763,6 +2836,19 @@ static char inputContextKey;
 // -viewWillMoveToSuperview: nil and -viewDidMoveToSuperview. Adding the view
 // to another superview announces its own move and passes NO.
 - (void) _removeFromSuperviewSendingMoveHooks: (BOOL) moveHooks {
+    if (getenv("EDTABS_SYNCLOG") != NULL &&
+        (edtabsInStripSubtree(self) ||
+         (_superview == nil && EdtabsTraceHostView != nil && strstr(class_getName(object_getClass(self)), "SwiftUI.") != NULL))) {
+        static unsigned int edtabsRemCap;
+        if (__atomic_fetch_add(&edtabsRemCap, 1, __ATOMIC_RELAXED) < 2000) {
+            char frames[256];
+            edtabsFormatViewFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-VIEW removeFromSuperview v%p(%s) l%p super=v%p(%s) moveHooks=%d%s\n",
+                    (void *) self, class_getName(object_getClass(self)), (void *) _layer,
+                    (void *) _superview, _superview != nil ? class_getName(object_getClass(_superview)) : "nil",
+                    (int) moveHooks, frames);
+        }
+    }
     [[self retain] autorelease];
     NSView *removeFrom = [_superview retain];
     moveHooks = moveHooks && removeFrom != nil;

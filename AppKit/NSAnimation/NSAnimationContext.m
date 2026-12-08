@@ -20,6 +20,27 @@
 
 #import <AppKit/NSAnimationContext.h>
 #import <Foundation/NSThread.h>
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log NSAnimationContext groups and completion handlers when EDTABS_SYNCLOG is set.
+static void edtabsFormatAnimCtxFrames(char *buf, size_t cap) {
+    void *frames[10];
+    int n = backtrace(frames, 10);
+    size_t pos = (size_t) snprintf(buf, cap, " | frames:");
+    for (int i = 1; i < n && pos < cap; i++) {
+        Dl_info info;
+        const char *name = dladdr(frames[i], &info) && info.dli_fname != NULL ? info.dli_fname : "?";
+        const char *base = strrchr(name, '/');
+        int w = snprintf(buf + pos, cap - pos, " %s", base != NULL ? base + 1 : name);
+        if (w <= 0)
+            break;
+        pos += (size_t) w;
+    }
+}
 
 // The documented default duration of an animation group.
 static const NSTimeInterval NSAnimationContextDefaultDuration = 0.25;
@@ -62,6 +83,13 @@ static NSMutableArray *NSAnimationContextStack(void) {
 + (void) runAnimationGroup: (void (^)(NSAnimationContext *context)) changes
          completionHandler: (void (^)(void)) completionHandler
 {
+    static unsigned int edtabsRunGrpCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsRunGrpCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatAnimCtxFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-ANIMCTX runAnimationGroup hasChanges=%d hasCompletion=%d%s\n",
+                changes != nil, completionHandler != nil, frames);
+    }
     [self beginGrouping];
     NSAnimationContext *context = [self currentContext];
     [context setDuration: NSAnimationContextDefaultDuration];
@@ -78,6 +106,13 @@ static NSMutableArray *NSAnimationContextStack(void) {
     [context setDuration: [outer duration]];
     [context setTimingFunction: [outer timingFunction]];
     [NSAnimationContextStack() addObject: context];
+    static unsigned int edtabsBeginGrpCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsBeginGrpCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatAnimCtxFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-ANIMCTX beginGrouping ctx=%p depth=%lu dur=%g%s\n",
+                (void *) context, (unsigned long) [NSAnimationContextStack() count], (double) [context duration], frames);
+    }
     [context release];
 }
 
@@ -89,9 +124,17 @@ static NSMutableArray *NSAnimationContextStack(void) {
     [stack removeLastObject];
     // The group's changes have been applied by now; nothing runs after them, so it is over.
     void (^handler)(void) = [[context completionHandler] retain];
-    [context setCompletionHandler: nil];
+    [NS_EXTRA(NSAnimationContext, context)->_completionHandler release];
+    NS_EXTRA(NSAnimationContext, context)->_completionHandler = nil;
+    static unsigned int edtabsEndGrpCap;
+    BOOL trace = getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsEndGrpCap, 1, __ATOMIC_RELAXED) < 2000;
+    if (trace)
+        fprintf(stderr, "EDTABS-ANIMCTX endGrouping ctx=%p dur=%g allowImplicit=%d hasCompletion=%d\n",
+                (void *) context, (double) [context duration], (int) [context allowsImplicitAnimation], handler != nil);
     if (handler) {
         handler();
+        if (trace)
+            fprintf(stderr, "EDTABS-ANIMCTX completionFired ctx=%p\n", (void *) context);
         [handler release];
     }
     [context release];
@@ -111,6 +154,12 @@ static NSMutableArray *NSAnimationContextStack(void) {
 }
 
 - (void) setCompletionHandler: (void (^)(void)) handler {
+    static unsigned int edtabsSetCompCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsSetCompCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatAnimCtxFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-ANIMCTX setCompletionHandler ctx=%p nonNil=%d%s\n", (void *) self, handler != nil, frames);
+    }
     void (^copied)(void) = [handler copy];
     [NS_EXTRA(NSAnimationContext, self)->_completionHandler release];
     NS_EXTRA(NSAnimationContext, self)->_completionHandler = copied;

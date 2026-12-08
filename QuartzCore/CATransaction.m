@@ -7,6 +7,27 @@
 #import <QuartzCore/CATransaction.h>
 #import <QuartzCore/CATransactionPrivate.h>
 #import <Block.h>
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log CATransaction completion blocks and completion items when EDTABS_SYNCLOG is set.
+static void edtabsFormatCATxnFrames(char *buf, size_t cap) {
+    void *frames[10];
+    int n = backtrace(frames, 10);
+    size_t pos = (size_t) snprintf(buf, cap, " | frames:");
+    for (int i = 1; i < n && pos < cap; i++) {
+        Dl_info info;
+        const char *name = dladdr(frames[i], &info) && info.dli_fname != NULL ? info.dli_fname : "?";
+        const char *base = strrchr(name, '/');
+        int w = snprintf(buf + pos, cap - pos, " %s", base != NULL ? base + 1 : name);
+        if (w <= 0)
+            break;
+        pos += (size_t) w;
+    }
+}
 
 NSString *const kCATransactionAnimationDuration =
         @"kCATransactionAnimationDuration";
@@ -127,13 +148,15 @@ static CATransactionCompletionHold *holdForBlock(NSArray *holds, void (^block)(v
 
 + (CATransactionCompletionItem *) completionItem {
     NSArray *holds = [CATransaction _holdsForNewCompletionItem];
-
-    if (holds == nil)
-        return nil;
-
-    CATransactionCompletionItem *item = [[self alloc] _initWithHolds: holds];
-
-    return [item autorelease];
+    CATransactionCompletionItem *item = holds != nil ? [[[self alloc] _initWithHolds: holds] autorelease] : nil;
+    static unsigned int edtabsCompItemCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsCompItemCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA txnCompletionItem item=%p holds=%lu state=%u%s\n",
+                (void *) item, (unsigned long) [holds count], [CATransaction currentState], frames);
+    }
+    return item;
 }
 
 - _initWithHolds: (NSArray *) holds {
@@ -153,6 +176,13 @@ static CATransactionCompletionHold *holdForBlock(NSArray *holds, void (^block)(v
     @synchronized(self) {
         holds = _holds;
         _holds = nil;
+    }
+    static unsigned int edtabsCompInvCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && holds != nil && __atomic_fetch_add(&edtabsCompInvCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA txnCompletionItemInvalidate item=%p holds=%lu%s\n",
+                (void *) self, (unsigned long) [holds count], frames);
     }
     [holds makeObjectsPerformSelector: @selector(removeItem)];
     [holds release];
@@ -311,8 +341,13 @@ static void performCompletionBlocks(NSArray *batch) {
     CFRunLoopRef mainLoop = CFRunLoopGetMain();
     [batch retain];
     CFRunLoopPerformBlock(mainLoop, kCFRunLoopCommonModes, ^{
-        for (void (^block)(void) in batch)
+        BOOL trace = getenv("EDTABS_SYNCLOG") != NULL;
+        for (void (^block)(void) in batch) {
+            static unsigned int edtabsTxnFireCap;
+            if (trace && __atomic_fetch_add(&edtabsTxnFireCap, 1, __ATOMIC_RELAXED) < 2000)
+                fprintf(stderr, "EDTABS-CA txnCompletionFire block=%p\n", (void *) block);
             block();
+        }
         [batch release];
     });
     CFRunLoopWakeUp(mainLoop);
@@ -340,6 +375,10 @@ static void scheduleCompletionBlocks(void) {
         if (hold == nil || ![hold commit])
             [ready addObject: block];
     }
+    static unsigned int edtabsTxnSchedCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsTxnSchedCap, 1, __ATOMIC_RELAXED) < 2000)
+        fprintf(stderr, "EDTABS-CA txnScheduleCompletion total=%lu ready=%lu holds=%lu\n",
+                (unsigned long) [batch count], (unsigned long) [ready count], (unsigned long) [holds count]);
     [batch release];
     [holds release];
     if ([ready count] > 0)
@@ -417,6 +456,13 @@ static void scheduleCompletionBlocks(void) {
 
 + (void) setCompletionBlock: (void (^)(void)) value {
     void (^copy)(void) = value ? Block_copy(value) : nil;
+    static unsigned int edtabsTxnSetCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsTxnSetCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA txnSetCompletion block=%p state=%u depth=%lu%s\n",
+                (void *) copy, [self currentState], (unsigned long) [transactionStack() count], frames);
+    }
 
     [self setValue: copy forKey: kCATransactionCompletionBlock];
     if (copy)

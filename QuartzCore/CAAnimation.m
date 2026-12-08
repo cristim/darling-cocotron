@@ -21,6 +21,28 @@
 #import <QuartzCore/CAAnimation.h>
 #import <QuartzCore/CALayer.h>
 #import <QuartzCore/CATransaction.h>
+#import <objc/runtime.h>
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log CAAnimation delegate attachment when EDTABS_SYNCLOG is set.
+static void edtabsFormatCAAnimFrames(char *buf, size_t cap) {
+    void *frames[10];
+    int n = backtrace(frames, 10);
+    size_t pos = (size_t) snprintf(buf, cap, " | frames:");
+    for (int i = 1; i < n && pos < cap; i++) {
+        Dl_info info;
+        const char *name = dladdr(frames[i], &info) && info.dli_fname != NULL ? info.dli_fname : "?";
+        const char *base = strrchr(name, '/');
+        int w = snprintf(buf + pos, cap - pos, " %s", base != NULL ? base + 1 : name);
+        if (w <= 0)
+            break;
+        pos += (size_t) w;
+    }
+}
 
 NSString *const kCATransitionFade = @"fade";
 NSString *const kCATransitionMoveIn = @"moveIn";
@@ -106,6 +128,18 @@ NSString *const kCAAnimationRotateAutoReverse = @"autoReverse";
 }
 
 - (void) setDelegate: object {
+    static unsigned int edtabsSetDelCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsSetDelCap, 1, __ATOMIC_RELAXED) < 2000) {
+        Class dcls = object != nil ? object_getClass(object) : Nil;
+        char frames[256];
+        edtabsFormatCAAnimFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA animSetDelegate anim=%p(%s) delegate=%p(%s) respStart=%d respStop=%d%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (void *) object, dcls != Nil ? class_getName(dcls) : "nil",
+                dcls != Nil && class_respondsToSelector(dcls, @selector(animationDidStart:)),
+                dcls != Nil && class_respondsToSelector(dcls, @selector(animationDidStop:finished:)),
+                frames);
+    }
     object = [object retain];
     [NS_EXTRA(CAAnimation, self)->_delegate release];
     NS_EXTRA(CAAnimation, self)->_delegate = object;

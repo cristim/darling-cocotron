@@ -13,6 +13,27 @@
 #import <QuartzCore/CATransactionPrivate.h>
 #import "CALayerInternal.h"
 #import "CAPresentationModifier.h"
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log CALayer animations, actions, and visibility/removal when EDTABS_SYNCLOG is set.
+static void edtabsFormatCALayerFrames(char *buf, size_t cap) {
+    void *frames[10];
+    int n = backtrace(frames, 10);
+    size_t pos = (size_t) snprintf(buf, cap, " | frames:");
+    for (int i = 1; i < n && pos < cap; i++) {
+        Dl_info info;
+        const char *name = dladdr(frames[i], &info) && info.dli_fname != NULL ? info.dli_fname : "?";
+        const char *base = strrchr(name, '/');
+        int w = snprintf(buf + pos, cap - pos, " %s", base != NULL ? base + 1 : name);
+        if (w <= 0)
+            break;
+        pos += (size_t) w;
+    }
+}
 
 @protocol _CALayerFlippedDelegate <NSObject>
 - (BOOL) isFlipped;
@@ -141,8 +162,17 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
 
     // Sublayers that are not kept stop pointing at this layer and its context
     // before the array that may own them goes away.
+    BOOL traceSubDrop = getenv("EDTABS_SYNCLOG") != NULL;
     for (CALayer *layer in NS_EXTRA(CALayer, self)->_sublayers) {
         if ([sublayers indexOfObjectIdenticalTo: layer] == NSNotFound) {
+            static unsigned int edtabsSubDropCap;
+            if (traceSubDrop && __atomic_fetch_add(&edtabsSubDropCap, 1, __ATOMIC_RELAXED) < 2000) {
+                char frames[256];
+                edtabsFormatCALayerFrames(frames, sizeof frames);
+                fprintf(stderr, "EDTABS-CA setSublayersDrop layer=%p(%s) oldSuper=%p(%s)%s\n",
+                        (void *) layer, class_getName(object_getClass(layer)),
+                        (void *) self, class_getName(object_getClass(self)), frames);
+            }
             NS_EXTRA(CALayer, layer)->_superlayer = nil;
             [layer _setContext: nil];
         }
@@ -434,6 +464,16 @@ static BOOL CALayerTransformIsAffine(CATransform3D t) {
 }
 
 - (void) setOpacity: (float) value {
+    static unsigned int edtabsOpacityCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && NS_EXTRA(CALayer, self)->_opacity != value &&
+        __atomic_fetch_add(&edtabsOpacityCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCALayerFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA setOpacity layer=%p(%s) super=%p opacity=%g was=%g%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (void *) NS_EXTRA(CALayer, self)->_superlayer,
+                (double) value, (double) NS_EXTRA(CALayer, self)->_opacity, frames);
+    }
     // QUIRK: as in -setPosition:, nothing happens for the value it has.
     if (NS_EXTRA(CALayer, self)->_opacity == value)
         return;
@@ -1308,6 +1348,16 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
 }
 
 - (void) setHidden: (BOOL) value {
+    static unsigned int edtabsLayerHiddenCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && NS_EXTRA(CALayer, self)->_hidden != value &&
+        __atomic_fetch_add(&edtabsLayerHiddenCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCALayerFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA setHidden layer=%p(%s) super=%p hidden=%d was=%d%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (void *) NS_EXTRA(CALayer, self)->_superlayer,
+                (int) value, (int) NS_EXTRA(CALayer, self)->_hidden, frames);
+    }
     if (NS_EXTRA(CALayer, self)->_hidden == value)
         return;
     NS_EXTRA(CALayer, self)->_hidden = value;
@@ -1885,6 +1935,16 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 }
 
 - (void) removeFromSuperlayer {
+    static unsigned int edtabsRemSubCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && NS_EXTRA(CALayer, self)->_superlayer != nil &&
+        __atomic_fetch_add(&edtabsRemSubCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCALayerFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA removeFromSuperlayer layer=%p(%s) super=%p(%s)%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (void *) NS_EXTRA(CALayer, self)->_superlayer,
+                class_getName(object_getClass(NS_EXTRA(CALayer, self)->_superlayer)), frames);
+    }
     [NS_EXTRA(CALayer, self)->_superlayer _removeSublayer: self];
     NS_EXTRA(CALayer, self)->_superlayer = nil;
     [self _setContext: nil];
@@ -1902,6 +1962,27 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 }
 
 - (void) addAnimation: (CAAnimation *) animation forKey: (NSString *) key {
+    static unsigned int edtabsAddAnimCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsAddAnimCap, 1, __ATOMIC_RELAXED) < 2000) {
+        id del = [animation delegate];
+        NSString *fm = [animation fillMode];
+        NSString *kp = [animation isKindOfClass: [CAPropertyAnimation class]] ? [(CAPropertyAnimation *) animation keyPath] : nil;
+        long grpCount = [animation isKindOfClass: [CAAnimationGroup class]] ? (long) [[(CAAnimationGroup *) animation animations] count] : -1L;
+        const char *keyStr = [key isKindOfClass: [NSString class]] ? [key UTF8String] : (key != nil ? "<non-string>" : "(nil)");
+        const char *fmStr = [fm isKindOfClass: [NSString class]] ? [fm UTF8String] : "(nil)";
+        const char *kpStr = [kp isKindOfClass: [NSString class]] ? [kp UTF8String] : "(none)";
+        char frames[256];
+        edtabsFormatCALayerFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA addAnimation layer=%p(%s) super=%p anim=%p(%s) key=%s keyPath=%s grp=%ld dur=%g begin=%g speed=%g removedOnComp=%d fill=%s delegate=%p(%s) hasCtx=%d%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (void *) NS_EXTRA(CALayer, self)->_superlayer,
+                (void *) animation, animation != nil ? class_getName(object_getClass(animation)) : "nil",
+                keyStr, kpStr, grpCount,
+                (double) [animation duration], (double) [animation beginTime], (double) [animation speed],
+                (int) [animation isRemovedOnCompletion], fmStr,
+                (void *) del, del != nil ? class_getName(object_getClass(del)) : "nil",
+                NS_EXTRA(CALayer, self)->_context != nil, frames);
+    }
     // The animation is recorded for any layer, also one that is not part of a
     // hosted layer tree; the context, if there is one, starts driving it.
     [NS_EXTRA(CALayer, self)->_animations setObject: animation forKey: key];
@@ -1913,10 +1994,31 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 }
 
 - (void) removeAllAnimations {
+    static unsigned int edtabsRemAllAnimCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && [NS_EXTRA(CALayer, self)->_animations count] > 0 &&
+        __atomic_fetch_add(&edtabsRemAllAnimCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCALayerFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA removeAllAnimations layer=%p(%s) count=%lu%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (unsigned long) [NS_EXTRA(CALayer, self)->_animations count], frames);
+    }
     [NS_EXTRA(CALayer, self)->_animations removeAllObjects];
 }
 
 - (void) removeAnimationForKey: (NSString *) key {
+    if (getenv("EDTABS_SYNCLOG") != NULL) {
+        CAAnimation *cur = key != nil ? [NS_EXTRA(CALayer, self)->_animations objectForKey: key] : nil;
+        static unsigned int edtabsRemKeyAnimCap;
+        if (cur != nil && __atomic_fetch_add(&edtabsRemKeyAnimCap, 1, __ATOMIC_RELAXED) < 2000) {
+            const char *keyStr = [key isKindOfClass: [NSString class]] ? [key UTF8String] : "<non-string>";
+            char frames[256];
+            edtabsFormatCALayerFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-CA removeAnimationForKey layer=%p(%s) key=%s cur=%p(%s)%s\n",
+                    (void *) self, class_getName(object_getClass(self)), keyStr,
+                    (void *) cur, class_getName(object_getClass(cur)), frames);
+        }
+    }
     [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: key];
 }
 
