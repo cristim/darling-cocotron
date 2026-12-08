@@ -3,8 +3,8 @@
 // -[NSFont familyName] used to invent (fontFamilyWithName: invents any family it is asked for). Once -familyName stopped
 // inventing, the family was nil: convertFont:toHaveTrait: logged "failed" and returned the font unchanged, so +boldSystemFontOfSize:
 // and every bold or italic conversion of the system font did nothing. The family is now the one the display draws the name with;
-// the lookup adds no family. The family-count check below holds only because nothing else runs first: -fontDescriptor, NSFontPanel,
-// convertFont:toNotHaveTrait: and toFamily: still invent a family named after the font, and a lookup after them returns that one.
+// the lookup adds no family. The family-count check below holds only because nothing else runs first: -fontDescriptor, NSFontPanel
+// and convertFont:toFamily: still invent a family named after the font, and a lookup after them returns that one.
 #import <AppKit/AppKit.h>
 #include <stdlib.h>
 
