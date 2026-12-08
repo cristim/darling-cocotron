@@ -1207,6 +1207,9 @@ static void _propagateAppearanceChangeToView(NSView *view) {
     return result;
 }
 
+// The program's windows, front to back, without panels (documented). guess: the application's own helper windows
+// (NSAppKitPrivateWindow: the menu bar window, drag image windows) are left out as well, as they are not windows of
+// the program; -windows lists them. Test: appkit-ordered-windows-excludes-private-windows.
 - (NSArray *) orderedWindows {
     NSMutableArray *result = [NSMutableArray array];
     NSArray *numbers = [NS_EXTRA(NSApplication, self)->_display orderedWindowNumbers];
@@ -1214,7 +1217,7 @@ static void _propagateAppearanceChangeToView(NSView *view) {
     for (NSNumber *number in numbers) {
         NSWindow *window = [self windowWithWindowNumber: [number integerValue]];
 
-        if (window != nil && ![window isKindOfClass: [NSPanel class]])
+        if (window != nil && ![window isKindOfClass: [NSPanel class]] && !([window styleMask] & NSAppKitPrivateWindow))
             [result addObject: window];
     }
 
