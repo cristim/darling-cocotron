@@ -107,6 +107,7 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeAllScreens =
 - (void) _removeAreaWithTag: (NSInteger) tag;
 - (void) _addLayerToSuperlayer;
 - (void) _synchronizeSublayerOrder;
+- (void) _placeLayerOfSubview: (NSView *) subview;
 - (BOOL) _hasLayerBackedSubviewAfter: (NSView *) subview;
 - (void) _updateLayerVisibility;
 - (void) _removeLayerFromSuperlayer;
@@ -2326,7 +2327,10 @@ static int setWindowDepth;
 
     // A layer added to the superlayer goes to the end, and the layer of a view
     // that was only moved within its superview does not move at all.
-    [self _synchronizeSublayerOrder];
+    if (getenv("EDTABS_PLACEONLY") != NULL) // STAGE-ONLY experiment (lane edtabs, never upstream)
+        [self _placeLayerOfSubview: view];
+    else
+        [self _synchronizeSublayerOrder];
     if (getenv("EDTABS_SYNCLOG") != NULL && strstr(class_getName(object_getClass(self)), "CapsuleRoot") != NULL)
         fprintf(stderr, "EDTABS-SYNC insert-end v%p\n", (void *) view);
 }
@@ -3202,6 +3206,29 @@ static char inputContextKey;
             return YES;
     }
     return NO;
+}
+
+// STAGE-ONLY experiment: only the layer of the subview that was added or moved is put next to the layer of its neighbour among
+// the subviews, the other sublayers are left where they are.
+- (void) _placeLayerOfSubview: (NSView *) subview {
+    CALayer *layer = [subview layer];
+    if (_layer == nil || layer == nil || [layer superlayer] != _layer)
+        return;
+    NSUInteger index = [_subviews indexOfObjectIdenticalTo: subview];
+    for (NSUInteger i = index + 1; i < [_subviews count]; i++) {
+        CALayer *next = [[_subviews objectAtIndex: i] layer];
+        if (next != nil && [next superlayer] == _layer) {
+            [_layer insertSublayer: layer below: next];
+            return;
+        }
+    }
+    for (NSUInteger i = index; i > 0; i--) {
+        CALayer *previous = [[_subviews objectAtIndex: i - 1] layer];
+        if (previous != nil && [previous superlayer] == _layer) {
+            [_layer insertSublayer: layer above: previous];
+            return;
+        }
+    }
 }
 
 // The sublayers that belong to the subviews are kept in the order of the
