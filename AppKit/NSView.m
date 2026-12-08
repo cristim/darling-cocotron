@@ -4977,26 +4977,48 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
     NS_EXTRA(NSView, self)->_additionalSafeAreaInsets = insets;
 }
 
-// The part of this view that the superview's safe area leaves out, as insets from the visual edges of the view.
+// Measures overlap with each positive unsafe edge of superview via positive-size strip conversion so exhausted insets never invert and zero edges never clip overflowing subviews.
 - (NSEdgeInsets) _safeAreaInsetsFromSuperview {
     NSView *superview = [self superview];
     if (superview == nil)
         return NSEdgeInsetsMake(0, 0, 0, 0);
 
+    NSRect sb = [superview bounds];
     NSRect bounds = [self bounds];
-    NSRect safe = [self convertRect: [superview safeAreaRect] fromView: superview];
-    CGFloat left = MIN(MAX(NSMinX(safe) - NSMinX(bounds), 0), NSWidth(bounds));
-    CGFloat right = MIN(MAX(NSMaxX(bounds) - NSMaxX(safe), 0), NSWidth(bounds));
-    CGFloat low = MIN(MAX(NSMinY(safe) - NSMinY(bounds), 0), NSHeight(bounds));
-    CGFloat high = MIN(MAX(NSMaxY(bounds) - NSMaxY(safe), 0), NSHeight(bounds));
-    // The top of a flipped view is at its low y end.
-    if ([self isFlipped])
-        return NSEdgeInsetsMake(low, left, high, right);
-    return NSEdgeInsetsMake(high, left, low, right);
+    if (NSWidth(sb) <= 0 || NSHeight(sb) <= 0 || NSWidth(bounds) <= 0 || NSHeight(bounds) <= 0)
+        return NSEdgeInsetsMake(0, 0, 0, 0);
+
+    NSEdgeInsets si = [superview safeAreaInsets];
+    CGFloat leftW = MIN(MAX(si.left, 0), NSWidth(sb));
+    CGFloat rightW = MIN(MAX(si.right, 0), NSWidth(sb));
+    CGFloat topH = MIN(MAX(si.top, 0), NSHeight(sb));
+    CGFloat botH = MIN(MAX(si.bottom, 0), NSHeight(sb));
+
+    CGFloat left = 0, right = 0, top = 0, bottom = 0;
+    if (leftW > 0) {
+        NSRect strip = [self convertRect: NSMakeRect(NSMinX(sb), NSMinY(sb), leftW, NSHeight(sb)) fromView: superview];
+        left = MIN(MAX(NSMaxX(strip) - NSMinX(bounds), 0), NSWidth(bounds));
+    }
+    if (rightW > 0) {
+        NSRect strip = [self convertRect: NSMakeRect(NSMaxX(sb) - rightW, NSMinY(sb), rightW, NSHeight(sb)) fromView: superview];
+        right = MIN(MAX(NSMaxX(bounds) - NSMinX(strip), 0), NSWidth(bounds));
+    }
+    if (topH > 0) {
+        CGFloat sy = [superview isFlipped] ? NSMinY(sb) : NSMaxY(sb) - topH;
+        NSRect strip = [self convertRect: NSMakeRect(NSMinX(sb), sy, NSWidth(sb), topH) fromView: superview];
+        CGFloat d = [self isFlipped] ? NSMaxY(strip) - NSMinY(bounds) : NSMaxY(bounds) - NSMinY(strip);
+        top = MIN(MAX(d, 0), NSHeight(bounds));
+    }
+    if (botH > 0) {
+        CGFloat sy = [superview isFlipped] ? NSMaxY(sb) - botH : NSMinY(sb);
+        NSRect strip = [self convertRect: NSMakeRect(NSMinX(sb), sy, NSWidth(sb), botH) fromView: superview];
+        CGFloat d = [self isFlipped] ? NSMaxY(bounds) - NSMinY(strip) : NSMaxY(strip) - NSMinY(bounds);
+        bottom = MIN(MAX(d, 0), NSHeight(bounds));
+    }
+    return NSEdgeInsetsMake(top, left, bottom, right);
 }
 
-// The documentation: the insets "reflect the superview's safe area plus any additional insets you specify". A window
-// gives its content view no safe area yet (a full size content view under the title bar should get one).
+// Per https://developer.apple.com/documentation/appkit/nsview/safeareainsets , combines superview unsafe overlap with additionalSafeAreaInsets.
 - (NSEdgeInsets) safeAreaInsets {
     NSEdgeInsets inherited = [self _safeAreaInsetsFromSuperview];
     NSEdgeInsets additional = [self additionalSafeAreaInsets];
@@ -5005,19 +5027,17 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 }
 
 - (NSRect) safeAreaRect {
-    NSRect rect = [self bounds];
+    NSRect bounds = [self bounds];
+    if (NSWidth(bounds) <= 0 || NSHeight(bounds) <= 0)
+        return NSMakeRect(NSMinX(bounds), NSMinY(bounds), 0, 0);
     NSEdgeInsets insets = [self safeAreaInsets];
-    rect.origin.x += insets.left;
-    rect.size.width -= insets.left + insets.right;
-    // The insets are given from the visual top/bottom: with a flipped view
-    // the top is at the low y end.
-    if ([self isFlipped]) {
-        rect.origin.y += insets.top;
-    } else {
-        rect.origin.y += insets.bottom;
-    }
-    rect.size.height -= insets.top + insets.bottom;
-    return rect;
+    CGFloat minX = MIN(MAX(NSMinX(bounds) + insets.left, NSMinX(bounds)), NSMaxX(bounds));
+    CGFloat maxX = MIN(MAX(NSMaxX(bounds) - insets.right, minX), NSMaxX(bounds));
+    CGFloat lowYInset = [self isFlipped] ? insets.top : insets.bottom;
+    CGFloat highYInset = [self isFlipped] ? insets.bottom : insets.top;
+    CGFloat minY = MIN(MAX(NSMinY(bounds) + lowYInset, NSMinY(bounds)), NSMaxY(bounds));
+    CGFloat maxY = MIN(MAX(NSMaxY(bounds) - highYInset, minY), NSMaxY(bounds));
+    return NSMakeRect(minX, minY, maxX - minX, maxY - minY);
 }
 
 @end

@@ -1,10 +1,5 @@
-// -[NSView safeAreaInsets]: the documentation says the insets "reflect the superview's safe area plus any additional
-// insets you specify". A subview that overlaps the part of its superview that the superview's additional insets take out
-// of the safe area gets insets for that overlap; a subview inside the safe area gets none; the additional insets of the
-// subview itself are added; the safe area passes down more than one level; the top of a flipped view is at its low y end.
-// The expected values are derived from the documented summary, not observed on macOS; whether the window is on screen
-// is not modelled.
-// Prints PASS or FAIL lines, then ALL PASSED or FAILED n.
+// Tests -[NSView safeAreaInsets] and -[NSView safeAreaRect] against https://developer.apple.com/documentation/appkit/nsview/safeareainsets
+// (paraphrased contract: a subview inherits overlap with its superview's unsafe edge strips plus its own additionalSafeAreaInsets).
 #import <AppKit/AppKit.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -39,50 +34,120 @@ int main(void)
     @autoreleasepool {
         [NSApplication sharedApplication];
 
-        // the views are installed in a window, as the documentation describes the safe area
         NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 100)
                                                        styleMask: NSWindowStyleMaskBorderless
                                                          backing: NSBackingStoreBuffered
                                                            defer: NO];
-        NSView *container = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
+        [window setReleasedWhenClosed: NO];
+        NSView *container = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         [[window contentView] addSubview: container];
-        NSView *parent = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
+        NSView *parent = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         [container addSubview: parent];
         [parent setAdditionalSafeAreaInsets: NSEdgeInsetsMake(10, 20, 5, 15)];
-        expect(insetsAre([parent safeAreaInsets], 10, 20, 5, 15), "a view in the window whose superview has no safe area insets has only its additional insets");
+        expect(insetsAre([parent safeAreaInsets], 10, 20, 5, 15),
+               "a view whose superview has zero safeAreaInsets reports only its additionalSafeAreaInsets");
 
-        NSView *filling = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
+        NSView *filling = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         [parent addSubview: filling];
-        expect(insetsAre([filling safeAreaInsets], 10, 20, 5, 15), "a subview that fills its superview gets the superview's insets");
+        expect(insetsAre([filling safeAreaInsets], 10, 20, 5, 15),
+               "a subview filling its superview inherits all four edge insets");
 
-        NSView *inside = [[NSView alloc] initWithFrame: NSMakeRect(30, 40, 40, 40)];
+        NSView *inside = [[[NSView alloc] initWithFrame: NSMakeRect(30, 40, 40, 40)] autorelease];
         [parent addSubview: inside];
-        expect(insetsAre([inside safeAreaInsets], 0, 0, 0, 0), "a subview inside the safe area has no insets");
+        expect(insetsAre([inside safeAreaInsets], 0, 0, 0, 0),
+               "a subview wholly inside the superview safe region gets zero inherited insets");
 
-        NSView *corner = [[NSView alloc] initWithFrame: NSMakeRect(10, 0, 50, 50)];
+        NSView *corner = [[[NSView alloc] initWithFrame: NSMakeRect(10, 0, 50, 50)] autorelease];
         [parent addSubview: corner];
-        expect(insetsAre([corner safeAreaInsets], 0, 10, 5, 0), "a subview over the left and bottom edge gets the overlap of those edges");
+        expect(insetsAre([corner safeAreaInsets], 0, 10, 5, 0),
+               "a subview partially overlapping the left and bottom strips inherits those overlap depths");
 
         [inside setAdditionalSafeAreaInsets: NSEdgeInsetsMake(1, 2, 3, 4)];
-        expect(insetsAre([inside safeAreaInsets], 1, 2, 3, 4), "the subview's own additional insets are added to the inherited ones");
+        expect(insetsAre([inside safeAreaInsets], 1, 2, 3, 4),
+               "a subview's additionalSafeAreaInsets apply when inherited insets are zero");
         [corner setAdditionalSafeAreaInsets: NSEdgeInsetsMake(1, 2, 3, 4)];
-        expect(insetsAre([corner safeAreaInsets], 1, 12, 8, 4), "the inherited and the additional insets add up");
+        expect(insetsAre([corner safeAreaInsets], 1, 12, 8, 4),
+               "inherited and additionalSafeAreaInsets sum per visual edge");
 
-        NSView *grandchild = [[NSView alloc] initWithFrame: NSMakeRect(0, 50, 50, 50)];
+        NSView *grandchild = [[[NSView alloc] initWithFrame: NSMakeRect(0, 50, 50, 50)] autorelease];
         [filling addSubview: grandchild];
-        expect(insetsAre([grandchild safeAreaInsets], 10, 20, 0, 0), "the safe area passes down two levels (top and left only: the child spans y 50 to 100 and x 0 to 50)");
-        NSRect safe = [grandchild safeAreaRect];
-        expect(NSEqualRects(safe, NSMakeRect(20, 0, 30, 40)), "the safe area rect of the grandchild is its bounds inside the insets");
+        expect(insetsAre([grandchild safeAreaInsets], 10, 20, 0, 0),
+               "safe-area insets propagate across two levels");
+        expect(NSEqualRects([grandchild safeAreaRect], NSMakeRect(20, 0, 30, 40)),
+               "safeAreaRect insets the view bounds by safeAreaInsets");
 
-        NSView *flippedParent = [[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
+        NSView *flippedParent = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         [container addSubview: flippedParent];
         [flippedParent setAdditionalSafeAreaInsets: NSEdgeInsetsMake(10, 20, 5, 15)];
-        NSView *plainChild = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
+        NSView *plainChild = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         [flippedParent addSubview: plainChild];
-        expect(insetsAre([plainChild safeAreaInsets], 10, 20, 5, 15), "a non-flipped subview of a flipped superview gets the same visual insets");
-        NSView *flippedChild = [[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
+        expect(insetsAre([plainChild safeAreaInsets], 10, 20, 5, 15),
+               "non-flipped child filling a flipped superview preserves visual top/bottom insets");
+        NSView *flippedChild = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
         [parent addSubview: flippedChild];
-        expect(insetsAre([flippedChild safeAreaInsets], 10, 20, 5, 15), "a flipped subview of a non-flipped superview gets the same visual insets");
+        expect(insetsAre([flippedChild safeAreaInsets], 10, 20, 5, 15),
+               "flipped child filling a non-flipped superview preserves visual top/bottom insets");
+        expect(NSEqualRects([flippedChild safeAreaRect], NSMakeRect(20, 10, 65, 85)),
+               "flipped view safeAreaRect offsets origin.y by top inset");
+
+        NSView *partialFlippedChild = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(10, 85, 50, 15)] autorelease];
+        [parent addSubview: partialFlippedChild];
+        expect(insetsAre([partialFlippedChild safeAreaInsets], 10, 10, 0, 0),
+               "partial-overlap flipped child at visual top-left of non-flipped superview gets top=10 left=10");
+        NSView *partialPlainChild = [[[NSView alloc] initWithFrame: NSMakeRect(10, 0, 50, 15)] autorelease];
+        [flippedParent addSubview: partialPlainChild];
+        expect(insetsAre([partialPlainChild safeAreaInsets], 10, 10, 0, 0),
+               "partial-overlap non-flipped child at visual top-left of flipped superview gets top=10 left=10");
+
+        NSView *clipLike = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
+        [container addSubview: clipLike];
+        [clipLike setBoundsOrigin: NSMakePoint(0, 50)];
+        NSView *tallDoc = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 300)] autorelease];
+        [clipLike addSubview: tallDoc];
+        expect(insetsAre([tallDoc safeAreaInsets], 0, 0, 0, 0),
+               "overflowing document subview inside a zero-inset superview gets zero safeAreaInsets");
+        [clipLike setAdditionalSafeAreaInsets: NSEdgeInsetsMake(12, 0, 0, 0)];
+        [clipLike setBoundsOrigin: NSMakePoint(0, 0)];
+        expect(insetsAre([tallDoc safeAreaInsets], 12, 0, 0, 0),
+               "overflowing subview inherits only the non-zero top strip and zero on unconstrained overflowing bottom");
+        NSView *headerRow = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(0, 0, 100, 20)] autorelease];
+        [clipLike addSubview: headerRow];
+        [clipLike setBoundsOrigin: NSMakePoint(0, 55)];
+        expect(insetsAre([headerRow safeAreaInsets], 20, 0, 0, 0),
+               "subview scrolled completely above a positive top-inset superview stays fully inset");
+        [clipLike setBoundsOrigin: NSMakePoint(0, 0)];
+        NSView *horizPage2 = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(120, 0, 50, 100)] autorelease];
+        [clipLike addSubview: horizPage2];
+        expect(insetsAre([horizPage2 safeAreaInsets], 12, 0, 0, 0),
+               "subview overflowing past zero-inset right edge still inherits perpendicular top inset");
+        NSView *sideOverflow = [[[FlippedSafeView alloc] initWithFrame: NSMakeRect(120, 0, 50, 100)] autorelease];
+        [flippedParent addSubview: sideOverflow];
+        expect(insetsAre([sideOverflow safeAreaInsets], 10, 0, 5, 50),
+               "subview completely beyond positive right-inset superview boundary clamps right to full width and keeps top/bottom");
+
+        NSView *negLeft = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
+        [container addSubview: negLeft];
+        [negLeft setAdditionalSafeAreaInsets: NSEdgeInsetsMake(0, -10, 0, 20)];
+        expect(NSEqualRects([negLeft safeAreaRect], NSMakeRect(0, 0, 80, 100)),
+               "negative inset on one edge clamps independently without shifting opposite safeAreaRect edge");
+
+        NSView *exhausted = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
+        [container addSubview: exhausted];
+        [exhausted setAdditionalSafeAreaInsets: NSEdgeInsetsMake(60, 70, 60, 70)];
+        NSRect exhaustedRect = [exhausted safeAreaRect];
+        expect(NSWidth(exhaustedRect) == 0 && NSHeight(exhaustedRect) == 0,
+               "exhausted safeAreaInsets clamp safeAreaRect width and height to zero");
+        NSView *exhaustedFill = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)] autorelease];
+        [exhausted addSubview: exhaustedFill];
+        expect(insetsAre([exhaustedFill safeAreaInsets], 60, 70, 60, 70),
+               "filling child of an exhausted superview does not fabricate a positive safe region via Y-swap");
+        NSView *exhaustedMid = [[[NSView alloc] initWithFrame: NSMakeRect(45, 45, 10, 10)] autorelease];
+        [exhausted addSubview: exhaustedMid];
+        expect(NSWidth([exhaustedMid safeAreaRect]) == 0 && NSHeight([exhaustedMid safeAreaRect]) == 0,
+               "child inside overlapped unsafe strips of an exhausted superview has zero safeAreaRect");
+
+        [window close];
+        [window release];
     }
     if (failures == 0) {
         printf("ALL PASSED\n");
