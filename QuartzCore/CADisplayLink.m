@@ -6,7 +6,29 @@
 #include <pthread.h>
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #import <CoreGraphics/CGDirectDisplay.h>
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// STAGE-ONLY DIAGNOSTIC (lane edtabs, never upstream): log CADisplayLink creation, scheduling, and ticks when EDTABS_SYNCLOG is set.
+static void edtabsFormatCADLFrames(char *buf, size_t cap) {
+    void *frames[10];
+    int n = backtrace(frames, 10);
+    size_t pos = (size_t) snprintf(buf, cap, " | frames:");
+    for (int i = 1; i < n && pos < cap; i++) {
+        Dl_info info;
+        const char *name = dladdr(frames[i], &info) && info.dli_fname != NULL ? info.dli_fname : "?";
+        const char *base = strrchr(name, '/');
+        int w = snprintf(buf + pos, cap - pos, " %s", base != NULL ? base + 1 : name);
+        if (w <= 0)
+            break;
+        pos += (size_t) w;
+    }
+}
 
 @interface _CADisplayLinkSchedule : NSObject {
 @public
@@ -71,6 +93,12 @@ static uint64_t willFireCount;
 static uint64_t willFireLastHostTime;
 
 + (void)setWillFireHandler:(id)handler {
+    static unsigned int edtabsWillFireSetCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsWillFireSetCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCADLFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-DL setWillFireHandler handler=%p%s\n", (void *) handler, frames);
+    }
     @synchronized([CADisplayLink class]) {
         id previous = willFireHandler;
         willFireHandler = [handler copy];
@@ -99,6 +127,10 @@ static uint64_t willFireLastHostTime;
         return;
     willFireLastHostTime = frame.hostTime;
     frame.count = ++willFireCount;
+    static unsigned int edtabsWillFireCallCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsWillFireCallCap, 1, __ATOMIC_RELAXED) < 60)
+        fprintf(stderr, "EDTABS-DL willFire count=%llu rate=%.1f\n",
+                (unsigned long long) frame.count, rate);
     ((void (^)(const _CADisplayLinkWillFireFrame *)) handler)(&frame);
     [handler release];
 }
@@ -126,6 +158,16 @@ static uint64_t willFireLastHostTime;
         NS_EXTRA(CADisplayLink, self)->_preferredFramesPerSecond = 0;
         NS_EXTRA(CADisplayLink, self)->_refreshRate = [self _queryRefreshRate];
         NS_EXTRA(CADisplayLink, self)->_duration = 1.0 / NS_EXTRA(CADisplayLink, self)->_refreshRate;
+        static unsigned int edtabsDLInitCap;
+        if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLInitCap, 1, __ATOMIC_RELAXED) < 200) {
+            char frames[256];
+            edtabsFormatCADLFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-DL init link=%p display=%p(%s) target=%p(%s) sel=%s rate=%.1f%s\n",
+                    (void *) self,
+                    (void *) display, display != nil ? class_getName(object_getClass(display)) : "nil",
+                    (void *) target, class_getName(object_getClass(target)),
+                    sel_getName(selector), NS_EXTRA(CADisplayLink, self)->_refreshRate, frames);
+        }
     }
     return self;
 }
@@ -136,7 +178,15 @@ static uint64_t willFireLastHostTime;
 - (CFTimeInterval)duration { return NS_EXTRA(CADisplayLink, self)->_duration; }
 - (NSInteger)preferredFramesPerSecond { return NS_EXTRA(CADisplayLink, self)->_preferredFramesPerSecond; }
 - (BOOL)isPaused { return NS_EXTRA(CADisplayLink, self)->_paused; }
-- (void)setPaused:(BOOL)paused { NS_EXTRA(CADisplayLink, self)->_paused = paused; }
+- (void)setPaused:(BOOL)paused {
+    static unsigned int edtabsDLPausedCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLPausedCap, 1, __ATOMIC_RELAXED) < 500) {
+        char frames[256];
+        edtabsFormatCADLFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-DL setPaused link=%p paused=%d%s\n", (void *) self, (int) paused, frames);
+    }
+    NS_EXTRA(CADisplayLink, self)->_paused = paused;
+}
 
 // The refresh rate of the display the link is bound to, in Hz: asked of the
 // provider set by the layer above (the screen of a view or window), else the
@@ -259,9 +309,23 @@ static uint64_t willFireLastHostTime;
     [NS_EXTRA(CADisplayLink, self)->_schedules addObject:schedule];
     [self _scheduleTimer:schedule];
     [schedule release];
+    static unsigned int edtabsDLAddRLCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLAddRLCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCADLFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-DL addToRunLoop link=%p mode=%s paused=%d%s\n",
+                (void *) self, [mode UTF8String], (int) NS_EXTRA(CADisplayLink, self)->_paused, frames);
+    }
 }
 
 - (void)removeFromRunLoop:(NSRunLoop *)runLoop forMode:(NSRunLoopMode)mode {
+    static unsigned int edtabsDLRemRLCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLRemRLCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCADLFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-DL removeFromRunLoop link=%p mode=%s%s\n",
+                (void *) self, mode != nil ? [mode UTF8String] : "nil", frames);
+    }
     NSArray *schedules = [[NS_EXTRA(CADisplayLink, self)->_schedules copy] autorelease];
     for (_CADisplayLinkSchedule *schedule in schedules) {
         if (schedule->runLoop == runLoop && [schedule->mode isEqualToString:mode]) {
@@ -273,7 +337,23 @@ static uint64_t willFireLastHostTime;
 
 - (void)_tick:(NSTimer *)timer {
     (void)timer;
-    if (NS_EXTRA(CADisplayLink, self)->_paused || NS_EXTRA(CADisplayLink, self)->_invalidated) return;
+    if (NS_EXTRA(CADisplayLink, self)->_paused || NS_EXTRA(CADisplayLink, self)->_invalidated) {
+        static unsigned int edtabsDLSkipCap;
+        if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLSkipCap, 1, __ATOMIC_RELAXED) < 20)
+            fprintf(stderr, "EDTABS-DL tickSkip link=%p paused=%d inv=%d\n",
+                    (void *) self, (int) NS_EXTRA(CADisplayLink, self)->_paused,
+                    (int) NS_EXTRA(CADisplayLink, self)->_invalidated);
+        return;
+    }
+    static unsigned int edtabsDLTickCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLTickCap, 1, __ATOMIC_RELAXED) < 60) {
+        id tgt = NS_EXTRA(CADisplayLink, self)->_target;
+        SEL sel = NS_EXTRA(CADisplayLink, self)->_selector;
+        fprintf(stderr, "EDTABS-DL tick link=%p target=%p(%s) sel=%s\n",
+                (void *) self, (void *) tgt,
+                tgt != nil ? class_getName(object_getClass(tgt)) : "nil",
+                sel != NULL ? sel_getName(sel) : "NULL");
+    }
     NS_EXTRA(CADisplayLink, self)->_timestamp = CACurrentMediaTime();
     if (NS_EXTRA(CADisplayLink, self)->_timestamp - NS_EXTRA(CADisplayLink, self)->_refreshRateCheckedAt >= 1.0)
         [self _refreshRateMayHaveChanged];
@@ -290,6 +370,12 @@ static uint64_t willFireLastHostTime;
 
 - (void)invalidate {
     if (NS_EXTRA(CADisplayLink, self)->_invalidated) return;
+    static unsigned int edtabsDLInvCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLInvCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCADLFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-DL invalidate link=%p%s\n", (void *) self, frames);
+    }
     NS_EXTRA(CADisplayLink, self)->_invalidated = YES;
     NSArray *schedules = [[NS_EXTRA(CADisplayLink, self)->_schedules copy] autorelease];
     for (_CADisplayLinkSchedule *schedule in schedules) [schedule->timer invalidate];

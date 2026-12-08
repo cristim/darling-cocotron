@@ -240,6 +240,12 @@ static CATransactionGroup *createImplicitTransactionGroupIfNeeded() {
         @synchronized([CATransaction class]) {
             handler = [implicitTransactionDidBeginHandler retain];
         }
+        static unsigned int edtabsOpenImpCap;
+        if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsOpenImpCap, 1, __ATOMIC_RELAXED) < 1000) {
+            char frames[256];
+            edtabsFormatCATxnFrames(frames, sizeof frames);
+            fprintf(stderr, "EDTABS-CA openImplicit hasDidBeginHandler=%d%s\n", handler != nil ? 1 : 0, frames);
+        }
         if (handler != nil) {
             ((void (^)(void)) handler)();
             [handler release];
@@ -275,6 +281,11 @@ static void runCommitHandlers(CATransactionPhase phase) {
 
     if ([handlers count] == 0)
         return;
+
+    static unsigned int edtabsRunCommitCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsRunCommitCap, 1, __ATOMIC_RELAXED) < 2000)
+        fprintf(stderr, "EDTABS-CA runCommitHandlers phase=%u count=%lu\n",
+                (unsigned int) phase, (unsigned long) [handlers count]);
 
     NSArray *batch = [handlers copy];
     [handlers removeAllObjects];
@@ -388,7 +399,16 @@ static void scheduleCompletionBlocks(void) {
 + (void) addCommitHandler: (void (^)(void)) handler
                  forPhase: (CATransactionPhase) phase
 {
-    if (handler == nil || phase > kCATransactionPhasePostCommit)
+    BOOL dropped = (handler == nil || phase > kCATransactionPhasePostCommit);
+    static unsigned int edtabsAddCommitCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsAddCommitCap, 1, __ATOMIC_RELAXED) < 2000) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA addCommitHandler handler=%p phase=%u dropped=%d state=%u depth=%lu%s\n",
+                (void *) handler, (unsigned int) phase, (int) dropped,
+                [self currentState], (unsigned long) [transactionStack() count], frames);
+    }
+    if (dropped)
         return;
 
     // QUIRK: adding a handler does not start an implicit transaction; with
@@ -482,9 +502,17 @@ static void scheduleCompletionBlocks(void) {
 
 + (void) begin {
     CATransactionGroup *group = [[CATransactionGroup alloc] init];
+    NSMutableArray *stack = transactionStack();
 
-    [transactionStack() addObject: group];
+    [stack addObject: group];
     [group release];
+    static unsigned int edtabsBeginCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsBeginCap, 1, __ATOMIC_RELAXED) < 500) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA txnBegin depth=%lu state=%u%s\n",
+                (unsigned long) [stack count], [self currentState], frames);
+    }
 }
 
 + (void) _commitImplicitTransaction {
@@ -529,6 +557,15 @@ static void scheduleCompletionBlocks(void) {
 
     [group retain];
 
+    static unsigned int edtabsOuterCommitCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsOuterCommitCap, 1, __ATOMIC_RELAXED) < 1000)
+        fprintf(stderr, "EDTABS-CA txnOuterCommit implicit=%d p0=%lu p1=%lu p2=%lu comp=%lu\n",
+                (int) [group isImplicit],
+                (unsigned long) [commitHandlers(kCATransactionPhasePreLayout) count],
+                (unsigned long) [commitHandlers(kCATransactionPhasePreCommit) count],
+                (unsigned long) [commitHandlers(kCATransactionPhasePostCommit) count],
+                (unsigned long) [pendingCompletionBlocks() count]);
+
     runCommitHandlers(kCATransactionPhasePreLayout);
     runCommitHandlers(kCATransactionPhasePreCommit);
 
@@ -557,6 +594,12 @@ static void scheduleCompletionBlocks(void) {
 // 10.14.4 has no such selector, which is why this is the superset behaviour.
 // Test: quartzcore-catransaction-implicit-did-begin-handler.
 + (void) setImplicitTransactionDidBeginHandler: (id) handler {
+    static unsigned int edtabsSetImpCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsSetImpCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA setImplicitDidBeginHandler handler=%p%s\n", (void *) handler, frames);
+    }
     @synchronized([CATransaction class]) {
         id previous = implicitTransactionDidBeginHandler;
         implicitTransactionDidBeginHandler = [handler copy];
@@ -572,6 +615,12 @@ static void scheduleCompletionBlocks(void) {
 static BOOL disableRunLoopObserverCommits;
 
 + (void) setDisableRunLoopObserverCommits: (BOOL) value {
+    static unsigned int edtabsDisRLCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDisRLCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA setDisableRLObserverCommits val=%d%s\n", (int) value, frames);
+    }
     @synchronized([CATransaction class]) {
         disableRunLoopObserverCommits = value;
     }
@@ -584,12 +633,25 @@ static BOOL disableRunLoopObserverCommits;
 static BOOL defaultDisableRunLoopObserverCommits;
 
 + (void) setDefaultDisableRunLoopObserverCommits: (BOOL) value {
+    static unsigned int edtabsDefDisRLCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDefDisRLCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA setDefaultDisableRLObserverCommits val=%d%s\n", (int) value, frames);
+    }
     @synchronized([CATransaction class]) {
         defaultDisableRunLoopObserverCommits = value;
     }
 }
 
 + (void) flush {
+    static unsigned int edtabsFlushCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsFlushCap, 1, __ATOMIC_RELAXED) < 500) {
+        char frames[256];
+        edtabsFormatCATxnFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-CA txnFlush state=%u depth=%lu%s\n",
+                [self currentState], (unsigned long) [transactionStack() count], frames);
+    }
     [self _commitImplicitTransaction];
 }
 

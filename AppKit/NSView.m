@@ -168,9 +168,19 @@ const NSViewFullScreenModeOptionKey NSFullScreenModeAllScreens =
     id owner = [_owner anyObject];
     BOOL isView = [owner isKindOfClass:[NSView class]];
     NSWindow *window = isView ? [owner window] : owner;
-    if (owner && _target != nil && _selector != NULL && [_target respondsToSelector:_selector] &&
-        !(isView && [owner isHiddenOrHasHiddenAncestor]) && [window isVisible] &&
-        ![window isMiniaturized] && [window screen])
+    BOOL willCall = (owner && _target != nil && _selector != NULL && [_target respondsToSelector:_selector] &&
+                     !(isView && [owner isHiddenOrHasHiddenAncestor]) && [window isVisible] &&
+                     ![window isMiniaturized] && [window screen]);
+    static unsigned int edtabsDLProxyCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsDLProxyCap, 1, __ATOMIC_RELAXED) < 80)
+        fprintf(stderr, "EDTABS-DL proxyFrame link=%p owner=%p(%s) target=%p(%s) sel=%s win=%p vis=%d mini=%d screen=%p willCall=%d\n",
+                (void *) link,
+                (void *) owner, owner != nil ? class_getName(object_getClass(owner)) : "nil",
+                (void *) _target, _target != nil ? class_getName(object_getClass(_target)) : "nil",
+                _selector != NULL ? sel_getName(_selector) : "NULL",
+                (void *) window, (int) [window isVisible], (int) [window isMiniaturized],
+                (void *) [window screen], (int) willCall);
+    if (willCall)
         ((void (*)(id, SEL, id))objc_msgSend)(_target, _selector, link);
 }
 // The refresh rate of the screen the owner's window is on (the main screen
@@ -3678,6 +3688,15 @@ static void clearNeedsDisplay(NSView *self) {
 }
 
 - (CADisplayLink *)displayLinkWithTarget:(id)target selector:(SEL)selector {
+    static unsigned int edtabsViewDLCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsViewDLCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatViewFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-DL viewDisplayLink view=%p(%s) target=%p(%s) sel=%s%s\n",
+                (void *) self, class_getName(object_getClass(self)),
+                (void *) target, target != nil ? class_getName(object_getClass(target)) : "nil",
+                selector != NULL ? sel_getName(selector) : "NULL", frames);
+    }
     _NSDisplayLinkTarget *proxy = [[_NSDisplayLinkTarget alloc]
         initWithOwner:self target:target selector:selector];
     CADisplayLink *link = [proxy displayLink];
@@ -5552,6 +5571,13 @@ static id anchorForView(NSView *view, Class anchorClass, NSLayoutAttribute attri
 // The token is retained by the caller; releasing it stops the callbacks. The set of changes that call the block, and the call at the
 // start, are what macOS 26.7.3 does (see _NSViewGeometryObserver). Test: appkit-view-geometry-observer.
 - (id) _observerForChangesInGeometryInWindow: (void (^)(NSView *)) block {
+    static unsigned int edtabsGeomObsCap;
+    if (getenv("EDTABS_SYNCLOG") != NULL && __atomic_fetch_add(&edtabsGeomObsCap, 1, __ATOMIC_RELAXED) < 200) {
+        char frames[256];
+        edtabsFormatViewFrames(frames, sizeof frames);
+        fprintf(stderr, "EDTABS-VIEW geomObserver view=%p(%s)%s\n",
+                (void *) self, class_getName(object_getClass(self)), frames);
+    }
     return [[[_NSViewGeometryObserver alloc] initWithView: self block: block] autorelease];
 }
 
