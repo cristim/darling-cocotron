@@ -18,7 +18,14 @@ static NSBitmapImageRep *render(NSView *view) {
 }
 
 static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
-    NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+    NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
+    NSInteger px = (NSInteger) floor(x * ((double) pw / 140.0));
+    NSInteger py = (NSInteger) floor(y * ((double) ph / 22.0));
+    if (px < 0) px = 0;
+    if (px >= pw) px = pw - 1;
+    if (py < 0) py = 0;
+    if (py >= ph) py = ph - 1;
+    NSColor *color = [[rep colorAtX: px y: py] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
     c[0] = lround([color redComponent] * 255);
     c[1] = lround([color greenComponent] * 255);
     c[2] = lround([color blueComponent] * 255);
