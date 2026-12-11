@@ -127,11 +127,13 @@ NSData *_CGSSelectionEncodeData(NSData *data, NSString *type) {
         return nil;
     if (![type isEqual: kTypeFilenames])
         return data;
-    id files = [NSPropertyListSerialization propertyListFromData: data
-                                                mutabilityOption: NSPropertyListImmutable
-                                                          format: NULL
-                                                errorDescription: NULL];
-    return DarlingURIListFromFilenames(files);
+    // CF, not NSPropertyListSerialization: Darling keeps that class in CoreFoundation, Apple in Foundation.
+    id files = (id) CFPropertyListCreateWithData(kCFAllocatorDefault, (CFDataRef) data, kCFPropertyListImmutable,
+                                                 NULL, NULL);
+    NSData *uris = DarlingURIListFromFilenames(files);
+    if (files != nil)
+        CFRelease((CFTypeRef) files);
+    return uris;
 }
 
 NSData *_CGSSelectionDecodeData(NSData *data, NSString *type, NSString *mime) {
@@ -142,9 +144,8 @@ NSData *_CGSSelectionDecodeData(NSData *data, NSString *type, NSString *mime) {
     NSArray *files = DarlingFilenamesFromURIList(data);
     if (files == nil)
         return nil;
-    NSData *plist = [NSPropertyListSerialization dataFromPropertyList: files
-                                                               format: NSPropertyListXMLFormat_v1_0
-                                                     errorDescription: NULL];
+    NSData *plist = [(NSData *) CFPropertyListCreateData(kCFAllocatorDefault, (CFPropertyListRef) files,
+                                                          kCFPropertyListXMLFormat_v1_0, 0, NULL) autorelease];
     return [plist length] <= CGSSelectionTransferLimit ? plist : nil;
 }
 
