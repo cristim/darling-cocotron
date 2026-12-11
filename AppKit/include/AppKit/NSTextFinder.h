@@ -32,8 +32,15 @@ typedef NS_ENUM(NSInteger, NSTextFinderMatchingType) {
 
 @end
 
+#define _NS_SIDE_NSTextFinder 0, 1,
 @interface NSTextFinder : NSObject {
     NS_LEGACY_IVAR_PAD(_NSTextFinderReserved, 24)
+    NS_EXTRA_IVARS_BEGIN(NSTextFinder)
+        id<NSTextFinderBarContainer> _findBarContainer;
+    NS_SIDE_IVARS_END(NSTextFinder)
 }
+
+// Kept, not retained, so the container must outlive the finder. Nothing searches yet.
+@property(assign) id<NSTextFinderBarContainer> findBarContainer;
 
 @end

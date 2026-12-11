@@ -26,6 +26,15 @@
     return _NSGestureRecognizerDelaysPrimaryMouseButtonEvents;
 }
 
+- (NSInteger) numberOfClicksRequired {
+    NSInteger count = NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequired;
+    return count != 0 ? count : 1;
+}
+
+- (void) setNumberOfClicksRequired: (NSInteger) count {
+    NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequired = count;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [NSMethodSignature signatureWithObjCTypes: "v@:"];
