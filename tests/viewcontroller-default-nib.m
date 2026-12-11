@@ -38,13 +38,26 @@ int main(int argc, char **argv) {
                "view loads from DefaultNibViewController.nib");
 
         NoNibViewController *missing = [[NoNibViewController alloc] initWithNibName: nil bundle: bundle];
+        NSView *plain = nil;
         NSString *raised = nil;
         @try {
-            [missing view];
+            plain = [missing view];
         } @catch (NSException *exception) {
             raised = [exception name];
         }
-        expect([raised isEqual: NSInvalidArgumentException], "no class-named nib raises");
+        expect(raised == nil, "no class-named nib does not raise");
+        expect(plain != nil && [plain class] == [NSView class] && NSEqualRects([plain frame], NSMakeRect(0, 0, 500, 500)),
+               "no class-named nib gives a plain 500x500 NSView");
+        expect([missing isViewLoaded], "the plain view counts as loaded");
+
+        NoNibViewController *misnamed = [[NoNibViewController alloc] initWithNibName: @"NoSuchNib" bundle: bundle];
+        raised = nil;
+        @try {
+            [misnamed view];
+        } @catch (NSException *exception) {
+            raised = [exception name];
+        }
+        expect([raised isEqual: NSInternalInconsistencyException], "a named nib that does not exist raises");
 
         printf("default nib checks=%d failures=%d\n", checks, failures);
         return failures != 0;
