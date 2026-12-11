@@ -2543,9 +2543,16 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
 {
     if ([name length] == 0)
         return nil;
-    return [self _systemSymbolImageNamed: name
-                             description: description
-                           configuration: nil];
+    NSImage *image = [self _systemSymbolImageNamed: name
+                                       description: description
+                                     configuration: nil];
+    // LOCAL DIAGNOSTIC (notes-master only, never upstream): name every missing system symbol and stand in an
+    // empty image, so one run lists them all.
+    if (image == nil && getenv("DARLING_NOTES_SYMBOL_PLACEHOLDER") != NULL) {
+        fprintf(stderr, "notes-symbol-missing: %s\n", [name UTF8String]);
+        image = [[[NSImage alloc] initWithSize: NSMakeSize(16, 16)] autorelease];
+    }
+    return image;
 }
 
 + (instancetype) imageWithSystemSymbolName: (NSString *) name
