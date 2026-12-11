@@ -491,6 +491,12 @@ typedef struct __VFlags {
         [self setContentCompressionResistancePriority: priorities.height
                                        forOrientation: NSLayoutConstraintOrientationVertical];
     }
+    // The layout guides a nib archives under a view (NSViewLayoutGuides, as macOS 26.1 archives them) belong to it.
+    // A guide left without an owning view still takes part in the constraints that name it, and the layout raises.
+    // Test: tests/appkit-nib-view-layout-guides.m
+    for (NSLayoutGuide *guide in [coder decodeObjectForKey: @"NSViewLayoutGuides"])
+        [self addLayoutGuide: guide];
+
     // The items of the constraints are this view and its subviews, which are decoded by now, and the
     // views a stack view detached while it was decoded. A detached view is not in the view hierarchy,
     // and removing a view from its superview removes the constraints that refer to it
@@ -647,13 +653,6 @@ typedef struct __VFlags {
 
         [self setCanDrawConcurrently:
                         [keyed decodeBoolForKey: @"NSViewCanDrawConcurrently"]];
-
-        // The layout guides a nib archives under a view belong to it; the nib's constraints name them, so they are added
-        // before those constraints. GUESS: the key name is the one the TODO this replaces recorded (v6 96286fb70).
-        if ([keyed containsValueForKey: @"NSViewLayoutGuides"]) {
-            for (NSLayoutGuide *guide in [keyed decodeObjectForKey: @"NSViewLayoutGuides"])
-                [self addLayoutGuide: guide];
-        }
 
         [self _decodeAutoLayoutStateFromKeyedCoder: keyed];
 
