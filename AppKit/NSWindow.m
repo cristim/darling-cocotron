@@ -3369,6 +3369,19 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
                 self, class_getName(object_getClass(_contentView)), _contentView, content.size.width, content.size.height,
                 size.width, size.height, (unsigned long) [[_contentView subviews] count],
                 (unsigned long) [[_contentView constraints] count], [_contentView translatesAutoresizingMaskIntoConstraints]);
+    if (content.size.width < 200 || content.size.height < 200) {
+        for (NSLayoutConstraint *c in [_contentView constraints])
+            fprintf(stderr, "notes-fit-diag:   constraint %s %p.%ld %ld %s %p.%ld x%.2f %+.1f prio %.0f active %d\n",
+                    class_getName(object_getClass([c firstItem])), [c firstItem], (long) [c firstAttribute], (long) [c relation],
+                    [c secondItem] ? class_getName(object_getClass([c secondItem])) : "nil", [c secondItem],
+                    (long) [c secondAttribute], [c multiplier], [c constant], [c priority], [c isActive]);
+        for (NSView *sub in [_contentView subviews]) {
+            fprintf(stderr, "notes-fit-diag:   subview %s %p frame %.0fx%.0f tamic %d constraints %lu subviews %lu fitting %.0fx%.0f\n",
+                    class_getName(object_getClass(sub)), sub, [sub frame].size.width, [sub frame].size.height,
+                    [sub translatesAutoresizingMaskIntoConstraints], (unsigned long) [[sub constraints] count],
+                    (unsigned long) [[sub subviews] count], [sub fittingSize].width, [sub fittingSize].height);
+        }
+    }
 
     // The window gets the nearest whole points: a content view that needs at least 300.5 points
     // gets 301 and one that needs 300.25 gets 300 (macOS 26.7.3), with no further fitting. A
