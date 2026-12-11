@@ -690,6 +690,17 @@ private:
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];
             double strength = priority == NSLayoutPriorityRequired ? kiwi::strength::required : priority;
+            // local(notes) diag: name a constraint whose item is outside the view tree before attribute() raises.
+            {
+                id a = [constraint firstItem], b = [constraint secondItem];
+                bool aOut = geometry.find(a) == geometry.end(), bOut = b != nil && geometry.find(b) == geometry.end();
+                if (aOut || bOut)
+                    fprintf(stderr, "notes-layout-diag: constraint %p class %s id %s attrs %ld/%ld items %p%s %p%s root %s\n",
+                            constraint, class_getName(object_getClass(constraint)),
+                            [constraint identifier] ? [[constraint identifier] UTF8String] : "(none)",
+                            (long) [constraint firstAttribute], (long) [constraint secondAttribute],
+                            a, aOut ? "(out)" : "", b, bOut ? "(out)" : "", class_getName(object_getClass(root)));
+            }
             kiwi::Expression expression = attribute([constraint firstItem], [constraint firstAttribute]);
             if ([constraint secondItem])
                 expression = expression - attribute([constraint secondItem], [constraint secondAttribute]) * [constraint multiplier];
