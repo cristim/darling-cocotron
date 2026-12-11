@@ -19,10 +19,23 @@
 
 #import <AppKit/AppKitExport.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSObject.h>
 #import <Foundation/NSArray.h>
 
 typedef NSString* NSBindingName NS_TYPED_EXTENSIBLE_ENUM;
 typedef NSString* NSBindingOption NS_TYPED_ENUM;
+
+// The three selection markers of the bindings (the NSNoSelectionMarker, NSMultipleValuesMarker and NSNotApplicableMarker
+// globals of NSController.h are these same objects).
+@interface NSBindingSelectionMarker : NSObject <NSCopying>
+- (instancetype)init NS_UNAVAILABLE;
+@property (class, readonly, strong) NSBindingSelectionMarker *multipleValuesSelectionMarker;
+@property (class, readonly, strong) NSBindingSelectionMarker *noSelectionMarker;
+@property (class, readonly, strong) NSBindingSelectionMarker *notApplicableSelectionMarker;
+// marker can be nil or one of the three markers
++ (void)setDefaultPlaceholder:(nullable id)placeholder forMarker:(nullable NSBindingSelectionMarker *)marker onClass:(Class)objectClass withBinding:(NSBindingName)binding;
++ (nullable id)defaultPlaceholderForMarker:(nullable NSBindingSelectionMarker *)marker onClass:(Class)objectClass withBinding:(NSBindingName)binding;
+@end
 
 typedef NSString* NSBindingInfoKey NS_TYPED_ENUM;
 APPKIT_EXPORT NSBindingInfoKey NSObservedObjectKey;
