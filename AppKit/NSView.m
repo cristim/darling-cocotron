@@ -5194,6 +5194,33 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
     return rect;
 }
 
+// GUESS (the documentation only says the guide covers the safe area): the guide is pinned to the view's edges with the
+// insets at the time of the first call, so it does not follow later changes of the insets. Pinned only where constraints
+// can be activated, as for the window's contentLayoutGuide; otherwise it keeps the frame of the safe area rect.
+- (NSLayoutGuide *) safeAreaLayoutGuide {
+    NSString *identifier = @"NSViewSafeAreaLayoutGuide";
+    for (NSLayoutGuide *existing in [self layoutGuides]) {
+        if ([[existing identifier] isEqual: identifier])
+            return existing;
+    }
+    NSLayoutGuide *guide = [[[NSLayoutGuide alloc] init] autorelease];
+    [guide setIdentifier: identifier];
+    [self addLayoutGuide: guide];
+    [guide setFrame: [self safeAreaRect]];
+    if (NSClassFromString(@"NSISEngine") == Nil ||
+        ([guide respondsToSelector: @selector(nsli_layoutEngine)] &&
+         [self respondsToSelector: @selector(nsli_layoutEngine)])) {
+        NSEdgeInsets insets = [self safeAreaInsets];
+        [NSLayoutConstraint activateConstraints: [NSArray arrayWithObjects:
+            [[guide leftAnchor] constraintEqualToAnchor: [self leftAnchor] constant: insets.left],
+            [[guide rightAnchor] constraintEqualToAnchor: [self rightAnchor] constant: -insets.right],
+            [[guide topAnchor] constraintEqualToAnchor: [self topAnchor] constant: insets.top],
+            [[guide bottomAnchor] constraintEqualToAnchor: [self bottomAnchor] constant: -insets.bottom],
+            nil]];
+    }
+    return guide;
+}
+
 @end
 
 @implementation NSView (NSViewLayoutState)
