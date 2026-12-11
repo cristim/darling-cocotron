@@ -254,6 +254,8 @@ typedef NS_ENUM(NSUInteger, NSImageLoadStatus) {
 + (null_unspecified instancetype) _imageWithSystemSymbolName: (null_unspecified NSString *) name;
 // Private: the symbols that are private to Apple's applications; answers what the public factory does.
 + (nullable instancetype) imageWithPrivateSystemSymbolName: (NSString *) name accessibilityDescription: (nullable NSString *) description;
+// Private: YES when the image was made from a symbol name.
+- (BOOL) _isSymbolImage;
 // Private: a new image of the receiver's size whose drawn pixels take the color, alpha kept.
 - (NSImage *) _imageByApplyingTintColor: (NSColor *) color;
 
