@@ -1,3 +1,5 @@
+#import <stdio.h>
+#import <dlfcn.h>
 /* Copyright (c) 2006-2007 Christopher J. W. Lloyd
                  2009-2010 Markus Hitter <mah@jump-ing.de>
                  2020 Lubos Dolezel
@@ -4922,7 +4924,38 @@ static CGFloat backingScaleFactor(NSView *view) {
         [second _constraintNamingDidChange];
 }
 
+// local(notes) diag: report a constraint added to a view that does not contain one of its items, with the caller chain.
+static BOOL _notesItemIsUnder(id item, NSView *view) {
+    if (item == nil)
+        return YES;
+    if ([item isKindOfClass: [NSLayoutGuide class]])
+        item = [(NSLayoutGuide *) item owningView];
+    return [item isKindOfClass: [NSView class]] && [(NSView *) item isDescendantOf: view];
+}
+
+static void _notesReportForeignConstraint(NSLayoutConstraint *constraint, NSView *view) {
+    id a = [constraint firstItem], b = [constraint secondItem];
+    if (_notesItemIsUnder(a, view) && _notesItemIsUnder(b, view))
+        return;
+    fprintf(stderr, "notes-constraint-diag: %p attrs %ld/%ld added to %s %p; items %s %p%s, %s %p%s\n", constraint,
+            (long) [constraint firstAttribute], (long) [constraint secondAttribute], class_getName(object_getClass(view)), view,
+            a ? class_getName(object_getClass(a)) : "nil", a, _notesItemIsUnder(a, view) ? "" : "(outside)",
+            b ? class_getName(object_getClass(b)) : "nil", b, _notesItemIsUnder(b, view) ? "" : "(outside)");
+    uintptr_t fp = (uintptr_t) __builtin_frame_address(0);
+    for (int i = 0; i < 16 && fp && (fp & 7) == 0; i++) {
+        uintptr_t *frame = (uintptr_t *) fp;
+        uintptr_t ret = frame[1] & 0x0000ffffffffffffULL;
+        Dl_info info;
+        if (dladdr((void *) ret, &info) && info.dli_fname)
+            fprintf(stderr, "notes-constraint-diag:   %2d %s+0x%lx\n", i, info.dli_fname, (unsigned long) (ret - (uintptr_t) info.dli_fbase));
+        if (frame[0] <= fp)
+            break;
+        fp = frame[0];
+    }
+}
+
 - (void) addConstraint: (NSLayoutConstraint *) constraint {
+    _notesReportForeignConstraint(constraint, self);
     if ([NS_EXTRA(NSView, self)->_constraints containsObject: constraint])
         return;
     if (NS_EXTRA(NSView, self)->_constraints == nil)
