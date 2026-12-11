@@ -346,6 +346,7 @@ set(AppKit_sources
 	NSPredicateEditor.m
 	NSFont.m
 	NSFontTextStyle.m
+	NSTextCheckingController.m
 	NSStringDrawing.m
 	NSTokenField.m
 

@@ -5267,6 +5267,11 @@ enum {
 
 // The default is NSWritingToolsBehaviorDefault, also for a field editor (observed black-box on macOS 26.7.3, tier 2; probe
 // cr1201c/probe1.m "tv"); the setter stores the value and nothing acts on it. Test: appkit-textview-writing-tools-behavior.
+// GUESS: private query Notes sends (macOS 15+); there are no Writing Tools here.
++ (BOOL) _supportsWritingTools {
+    return NO;
+}
+
 - (NSWritingToolsBehavior) writingToolsBehavior {
     return NS_EXTRA(NSTextView, self)->_writingToolsBehavior;
 }
