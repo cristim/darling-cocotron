@@ -347,6 +347,7 @@ set(AppKit_sources
 	NSFont.m
 	NSFontTextStyle.m
 	NSTextCheckingController.m
+	NSViewBackgroundColor.m
 	NSStringDrawing.m
 	NSTokenField.m
 

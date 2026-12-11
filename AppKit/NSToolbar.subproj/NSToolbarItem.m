@@ -346,6 +346,13 @@ static NSView *copyToolbarItemView(NSView *view) {
     return NS_EXTRA(NSToolbarItem, self)->_view;
 }
 
+// GUESS, not in the public documentation: a private selector Notes sends an NSToolbarItem subclass; answered as the item's
+// view, or the view the toolbar shows it in when it has none.
+- (NSView *) _view {
+    NSView *view = NS_EXTRA(NSToolbarItem, self)->_view;
+    return view != nil ? view : (NSView *) NS_EXTRA(NSToolbarItem, self)->_enclosingView;
+}
+
 // The view the toolbar shows, sizes and lays out for the item: the item's view. A subclass that draws its own view
 // without exposing it as -view (NSToolbarItemGroup) answers that one and calls -_contentViewDidChange when it changes.
 - (NSView *) _contentView {
