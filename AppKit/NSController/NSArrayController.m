@@ -414,10 +414,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _flags.automaticallyPreparesContent;
 }
 
-- (BOOL) _holdsMultipleObjects {
-    return YES;
-}
-
 - (void) prepareContent {
     id array = [NSMutableArray array];
     [array addObject: [[self newObject] autorelease]];
