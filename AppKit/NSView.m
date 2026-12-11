@@ -648,9 +648,14 @@ typedef struct __VFlags {
         [self setCanDrawConcurrently:
                         [keyed decodeBoolForKey: @"NSViewCanDrawConcurrently"]];
 
-        [self _decodeAutoLayoutStateFromKeyedCoder: keyed];
+        // The layout guides a nib archives under a view belong to it; the nib's constraints name them, so they are added
+        // before those constraints. GUESS: the key name is the one the TODO this replaces recorded (v6 96286fb70).
+        if ([keyed containsValueForKey: @"NSViewLayoutGuides"]) {
+            for (NSLayoutGuide *guide in [keyed decodeObjectForKey: @"NSViewLayoutGuides"])
+                [self addLayoutGuide: guide];
+        }
 
-        // TODO: NSViewLayoutGuides, ...
+        [self _decodeAutoLayoutStateFromKeyedCoder: keyed];
 
         NS_EXTRA(NSView, self)->_needsDisplay = YES;
         NS_EXTRA(NSView, self)->_invalidRectCount = 0;
