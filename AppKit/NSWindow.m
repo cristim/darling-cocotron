@@ -3352,12 +3352,23 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         return;
 
     [self updateConstraintsIfNeeded];
-    if (!DarlingLayoutPassNeeded(_contentView, DarlingLayoutKindWindowFit))
+    if (!DarlingLayoutPassNeeded(_contentView, DarlingLayoutKindWindowFit)) {
+        NSRect skipped = [self contentRectForFrameRect: _frame];
+        if (skipped.size.width < 200 || skipped.size.height < 200)
+            fprintf(stderr, "notes-fit-diag: window %p no layout pass needed, content %.0fx%.0f\n", self,
+                    skipped.size.width, skipped.size.height);
         return;
+    }
 
     uint64_t generation = DarlingLayoutGeneration();
     NSRect content = [self contentRectForFrameRect: _frame];
     NSSize size = DarlingLayoutPreferredSize(_contentView, content.size);
+    // local(notes) diag: the size the constraints ask for, for windows smaller than 200 points.
+    if (content.size.width < 200 || content.size.height < 200)
+        fprintf(stderr, "notes-fit-diag: window %p content %s %p frame %.0fx%.0f preferred %.1fx%.1f subviews %lu constraints %lu tamic %d\n",
+                self, class_getName(object_getClass(_contentView)), _contentView, content.size.width, content.size.height,
+                size.width, size.height, (unsigned long) [[_contentView subviews] count],
+                (unsigned long) [[_contentView constraints] count], [_contentView translatesAutoresizingMaskIntoConstraints]);
 
     // The window gets the nearest whole points: a content view that needs at least 300.5 points
     // gets 301 and one that needs 300.25 gets 300 (macOS 26.7.3), with no further fitting. A
