@@ -700,6 +700,21 @@ private:
                             [constraint identifier] ? [[constraint identifier] UTF8String] : "(none)",
                             (long) [constraint firstAttribute], (long) [constraint secondAttribute],
                             a, aOut ? "(out)" : "", b, bOut ? "(out)" : "", class_getName(object_getClass(root)));
+                id outItem = aOut ? a : (bOut ? b : nil);
+                if (outItem != nil) {
+                    fprintf(stderr, "notes-layout-diag: out item class %s\n", class_getName(object_getClass(outItem)));
+                    id v = outItem;
+                    if ([outItem isKindOfClass:[NSLayoutGuide class]]) {
+                        v = [(NSLayoutGuide *)outItem owningView];
+                        fprintf(stderr, "notes-layout-diag: guide id %s owner %p\n",
+                                [(NSLayoutGuide *)outItem identifier] ? [[(NSLayoutGuide *)outItem identifier] UTF8String] : "(none)", v);
+                    }
+                    for (int depth = 0; depth < 12 && v != nil && [v isKindOfClass:[NSView class]]; depth++) {
+                        fprintf(stderr, "notes-layout-diag:   ancestor %d %s %p window %p\n", depth, class_getName(object_getClass(v)), v, [(NSView *)v window]);
+                        v = [(NSView *)v superview];
+                    }
+                    fprintf(stderr, "notes-layout-diag: root %p window %p\n", root, [root window]);
+                }
             }
             kiwi::Expression expression = attribute([constraint firstItem], [constraint firstAttribute]);
             if ([constraint secondItem])
