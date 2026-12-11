@@ -22,7 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSControl.h>
 #import <AppKit/NSImageCell.h>
 
-@class NSColor, NSFont;
+@class NSColor, NSFont, NSImageSymbolConfiguration;
 
 // Legacy ObjC ABI (i386): instance size must stay 0x68, Apple's; these ivars
 // sit at Apple's offsets. New state needs an extra ivars struct
