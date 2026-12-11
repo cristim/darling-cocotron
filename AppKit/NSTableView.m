@@ -741,8 +741,9 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     return width;
 }
 
-// The rows whose rect (rectOfRow:, including the intercell spacing) the rect overlaps. An empty rect overlaps no
-// row, wherever it is, and a rect left or right of the rows overlaps none.
+// The rows from the one holding max(top, 0) to the one holding max(bottom - 1 pt, 0), clamped to the last row,
+// on the row pitch of rectOfRow: (with the intercell spacing); length 0 if that row comes before the first one.
+// None for an empty rect, one left or right of the rows, one ending at or above 0, or one starting past the rows.
 // Observed on macOS 26.7.3 (tests/appkit-tableview-rows-in-rect.m, spacing 0 and 3x2): zero-height rects inside a
 // row, at a row edge or above the table give {0, 0}; rects left of 0 or from the row width on give {0, 0}.
 // A row counts once the rect reaches 1 pt into it (macOS 26.1 probes p13, p15: 0.5 pt excludes, 1.0 pt includes).
