@@ -174,9 +174,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) awakeFromNib {
     if (![self automaticallyPreparesContent])
         return;
-    // Observed on macOS 26.1: with a context but no entity name the content is prepared, nothing is fetched or
-    // raised (P17 case D); every other fetch without an entity name raises. Test: tests/appkit-object-controller-core-data.m
-    if (_managedObjectContext != nil && _entityName != nil) {
+    if (_managedObjectContext != nil) {
         NSError *error = nil;
         if (![self fetchWithRequest: nil merge: NO error: &error])
             [NSException raise: NSInternalInconsistencyException
@@ -397,13 +395,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // GUESS (the documentation does not say): no entity name, no context or an entity the context's model does not
 // have raises; the default request is not made up.
 - (NSFetchRequest *) defaultFetchRequest {
-    // Observed on macOS 26.1: no entity name raises NSInternalInconsistencyException with this reason.
-    if (_entityName == nil)
+    if (_entityName == nil || _managedObjectContext == nil)
         [NSException raise: NSInternalInconsistencyException
-                    format: @"Cannot perform operation since entity with name '%@' cannot be found", _entityName];
-    if (_managedObjectContext == nil)
-        [NSException raise: NSInternalInconsistencyException
-                    format: @"%@: the default fetch request needs a managed object context", [self class]];
+                    format: @"%@: the default fetch request needs an entity name and a managed object context (entityName %@, managedObjectContext %@)",
+                            [self class], _entityName, _managedObjectContext];
     NSEntityDescription *entity = [NSEntityDescription entityForName: _entityName
                                               inManagedObjectContext: _managedObjectContext];
     if (entity == nil)
