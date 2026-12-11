@@ -29,7 +29,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreData/NSEntityDescription.h>
 #import <CoreData/NSFetchRequest.h>
 #import <CoreData/NSManagedObjectContext.h>
-#import "_NSManagedProxy.h"
 
 @interface NSObjectController (forward)
 - (void) _selectionWillChange;
@@ -138,14 +137,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _editable = [coder decodeBoolForKey: @"NSEditable"];
         _automaticallyPreparesContent =
                 [coder decodeBoolForKey: @"NSAutomaticallyPreparesContent"];
-        // Observed on macOS 26.1 (an archived entity mode controller): the entity name and fetch predicate are
-        // archived in the object under _NSManagedProxy, lazy fetching on the controller as _NSUsesLazyFetching.
-        id proxy = [coder decodeObjectForKey: @"_NSManagedProxy"];
-        if ([proxy isKindOfClass: [_NSManagedProxy class]]) {
-            _entityName = [[(_NSManagedProxy *) proxy entityName] copy];
-            _fetchPredicate = [[(_NSManagedProxy *) proxy fetchPredicate] copy];
-        }
-        _usesLazyFetching = [coder decodeBoolForKey: @"_NSUsesLazyFetching"];
+        // GUESS: nothing public documents the archive keys of an object controller. These two are the keys that
+        // _NSManagedProxy (the entity mode proxy of this tree) reads, and a missing key decodes to nil.
+        _entityName = [[coder decodeObjectForKey: @"NSEntityName"] copy];
+        _fetchPredicate = [[coder decodeObjectForKey: @"NSFetchPredicate"] copy];
 
         _observedKeys = [[NSCountedSet alloc] init];
         _selection =

@@ -93,10 +93,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _entityName;
 }
 
-- (NSPredicate *) fetchPredicate {
-    return [_fetchRequest predicate];
-}
-
 - (NSEntityDescription *) entity {
     return _entity;
 }
