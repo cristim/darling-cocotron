@@ -200,4 +200,27 @@ static char imageViewContentTintColorKey;
     [self setNeedsDisplay: YES];
 }
 
+static char imageViewSymbolScaleKey;
+static char imageViewSymbolFontKey;
+
+// GUESS: named by an application's nib; kept and redrawn on change, not applied when drawing.
+- (NSInteger) symbolScale {
+    return [objc_getAssociatedObject(self, &imageViewSymbolScaleKey) integerValue];
+}
+
+- (void) setSymbolScale: (NSInteger) scale {
+    objc_setAssociatedObject(self, &imageViewSymbolScaleKey, [NSNumber numberWithInteger: scale],
+                             OBJC_ASSOCIATION_RETAIN);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSFont *) symbolFont {
+    return objc_getAssociatedObject(self, &imageViewSymbolFontKey);
+}
+
+- (void) setSymbolFont: (NSFont *) font {
+    objc_setAssociatedObject(self, &imageViewSymbolFontKey, font, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
 @end
