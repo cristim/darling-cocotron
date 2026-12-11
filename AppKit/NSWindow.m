@@ -5124,6 +5124,13 @@ static void notesKeyDiagButtons(NSView *view, int depth) {
     return NO;
 }
 
+// QUIRK: sent by SwiftUI's NSHostingView while inferring its environment. The selector came from a runtime
+// exception and the meaning is inferred from the name: whether the titlebar shows the window-sharing button.
+// Darling has no window sharing, so NO.
+- (BOOL) showsWindowSharingTitlebarButton {
+    return NO;
+}
+
 - (void) _setVisible: (BOOL) visible {
     NSArray *appearance = [self _willChangeViewAppearanceForVisible: visible];
     NS_EXTRA(NSWindow, self)->_isVisible = visible;
