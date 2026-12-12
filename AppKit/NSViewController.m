@@ -187,6 +187,8 @@ NS_EXTRA_SYNTHESIZE_COPY(NSViewController, identifier, _identifier, NSUserInterf
 }
 
 - (void) setView: (NSView *) value {
+    fprintf(stderr, "notes-vc-diag: %s %p setView %s loaded %d\n", class_getName(object_getClass(self)), self,
+            value ? class_getName(object_getClass(value)) : "(nil)", _view != nil);
     value = [value retain];
     unlinkView(self, _view);
     [_view release];
