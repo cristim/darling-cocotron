@@ -54,10 +54,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) rearrangeObjects;
 
 #pragma mark -
-#pragma mark Managing Content
-
-
-#pragma mark -
 #pragma mark Selection Attributes
 
 - (void) setAvoidsEmptySelection: (BOOL) flag;
