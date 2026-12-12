@@ -1977,22 +1977,8 @@ static NSArray *onScreenWindowDescriptions(void) {
     [controller retain];
     [NS_EXTRA(NSWindow, self)->_contentViewController release];
     NS_EXTRA(NSWindow, self)->_contentViewController = controller;
-    if (controller != nil) {
-        // Observed on macOS 26.1: the content takes the size of the controller's view frame, keeping its top edge.
-        // GUESS: a preferred content size wins, and a zero size leaves the window as it is.
-        // Test: tests/appkit-window-content-view-controller-size.m
-        NSView *view = [controller view];
-        NSSize size = [controller preferredContentSize];
-        if (NSEqualSizes(size, NSZeroSize))
-            size = [view frame].size;
-        if (size.width > 0 && size.height > 0) {
-            NSRect content = [self contentRectForFrameRect: [self frame]];
-            content.origin.y += content.size.height - size.height;
-            content.size = size;
-            [self setFrame: [self frameRectForContentRect: content] display: NO];
-        }
-        [self setContentView: view];
-    }
+    if (controller != nil)
+        [self setContentView: [controller view]];
 }
 
 - (void) setContentView: (NSView *) view {
