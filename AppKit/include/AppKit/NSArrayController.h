@@ -31,7 +31,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         NSUInteger preservesSelection : 1;
         NSUInteger selectsInsertedObjects : 1;
         NSUInteger alwaysUsesMultipleValuesMarker : 1;
-        NSUInteger automaticallyPreparesContent : 1;
         NSUInteger automaticallyRearrangesObjects : 1;
     } _flags;
     NSMutableIndexSet *_selectionIndexes;
