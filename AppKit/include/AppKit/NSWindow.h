@@ -473,7 +473,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
 // Setting it makes the controller's view the content view.
 @property (nullable, retain) NSViewController *contentViewController;
 // A titled, closable, miniaturizable, resizable window sized to the
-// controller's preferredContentSize, or else its view, and titled after it.
+// controller's view (its preferredContentSize when the view has no frame), and titled after it.
 + (instancetype) windowWithContentViewController: (NSViewController *) contentViewController;
 
 @property(nonatomic, copy) NSString *title;

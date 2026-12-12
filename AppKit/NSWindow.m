@@ -1953,10 +1953,25 @@ static NSArray *onScreenWindowDescriptions(void) {
         [NSApp changeWindowsItem: self title: filename filename: YES];
 }
 
+// The size a window takes from its content view controller: the size of the controller's view (documented), else
+// preferredContentSize when the frame is empty, else the view's fitting size (an NSHostingView before its first
+// layout). Zero when none of them says; whether a window then keeps its size is undocumented, and it does here.
+static NSSize contentSizeForController(NSViewController *controller) {
+    NSView *view = [controller view];
+    NSSize size = [view frame].size;
+    if (size.width > 0 && size.height > 0)
+        return size;
+    size = [controller preferredContentSize];
+    if (size.width > 0 && size.height > 0)
+        return size;
+    size = [view fittingSize];
+    if (size.width > 0 && size.height > 0)
+        return size;
+    return NSZeroSize;
+}
+
 + (instancetype) windowWithContentViewController: (NSViewController *) controller {
-    NSSize size = [controller preferredContentSize];
-    if (NSEqualSizes(size, NSZeroSize))
-        size = [[controller view] frame].size;
+    NSSize size = contentSizeForController(controller);
     NSWindow *window = [[[self alloc]
             initWithContentRect: NSMakeRect(0, 0, size.width, size.height)
                       styleMask: NSTitledWindowMask | NSClosableWindowMask |
@@ -1977,15 +1992,30 @@ static NSArray *onScreenWindowDescriptions(void) {
     [controller retain];
     [NS_EXTRA(NSWindow, self)->_contentViewController release];
     NS_EXTRA(NSWindow, self)->_contentViewController = controller;
-    if (controller != nil)
-        [self setContentView: [controller view]];
+    if (controller == nil)
+        return;
+    // The window takes the view's size and the view is never resized on the way (autoresizing is not invertible). The
+    // outgoing view leaves first, so that resizing the window does not resize it: a controller shown again is again
+    // the size it was.
+    NSSize size = contentSizeForController(controller);
+    NSView *incoming = [controller view];
+    NSRect frame = _contentView != nil ? [_contentView frame] : [incoming frame];
+    [_contentView removeFromSuperview];
+    if (size.width > 0 && size.height > 0) {
+        frame.size = size;
+        [self setContentSize: size];
+    }
+    [self _installContentView: incoming withFrame: frame];
 }
 
 - (void) setContentView: (NSView *) view {
-    view = [view retain];
     // The initializer installs the first content view with its frame set.
-    if (_contentView != nil)
-        [view setFrame: [_contentView frame]];
+    [self _installContentView: view withFrame: _contentView != nil ? [_contentView frame] : [view frame]];
+}
+
+- (void) _installContentView: (NSView *) view withFrame: (NSRect) frame {
+    view = [view retain];
+    [view setFrame: frame];
 
     [_contentView removeFromSuperview];
     [_contentView release];
