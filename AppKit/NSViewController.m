@@ -4,6 +4,8 @@
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSStoryboard-Private.h>
 #import <AppKit/NSViewController.h>
+#import <objc/runtime.h>
+#include <stdio.h>
 #import <AppKit/NSViewController-Private.h>
 #import <AppKit/NSView.h>
 #import <AppKit/NSWindow.h>
@@ -46,6 +48,8 @@ NS_EXTRA_SYNTHESIZE_COPY(NSViewController, identifier, _identifier, NSUserInterf
 }
 
 - initWithNibName: (NSString *) name bundle: (NSBundle *) bundle {
+    fprintf(stderr, "notes-vc-diag: %s %p initWithNibName %s bundle %s\n", class_getName(object_getClass(self)), self,
+            name ? [name UTF8String] : "(nil)", bundle ? [[bundle bundlePath] UTF8String] : "(nil)");
     _nibName = [name copy];
     _nibBundle = [bundle retain];
     return self;
@@ -54,6 +58,8 @@ NS_EXTRA_SYNTHESIZE_COPY(NSViewController, identifier, _identifier, NSUserInterf
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         _nibName = [[coder decodeObjectForKey: @"NSNibName"] copy];
+        fprintf(stderr, "notes-vc-diag: %s %p initWithCoder nibName %s\n", class_getName(object_getClass(self)), self,
+                _nibName ? [_nibName UTF8String] : "(nil)");
         _title = [[coder decodeObjectForKey: @"NSTitle"] copy];
         NSString *bundleIdentifier =
                 [coder decodeObjectForKey: @"NSNibBundleIdentifier"];
@@ -265,6 +271,8 @@ NS_EXTRA_SYNTHESIZE_COPY(NSViewController, identifier, _identifier, NSUserInterf
 - (void) loadView {
     NSString *name = [self nibName];
     NSBundle *bundle = [self nibBundle];
+    fprintf(stderr, "notes-vc-diag: %s %p loadView nibName %s bundle %s\n", class_getName(object_getClass(self)), self,
+            name ? [name UTF8String] : "(nil)", bundle ? [[bundle bundlePath] UTF8String] : "(nil)");
 
     if (bundle == nil)
         bundle = [NSBundle mainBundle];
