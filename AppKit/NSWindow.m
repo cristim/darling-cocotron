@@ -1954,9 +1954,8 @@ static NSArray *onScreenWindowDescriptions(void) {
 }
 
 + (instancetype) windowWithContentViewController: (NSViewController *) controller {
-    NSSize size = [controller preferredContentSize];
-    if (NSEqualSizes(size, NSZeroSize))
-        size = [[controller view] frame].size;
+    // Observed on macOS 26.1: the window is sized to the view's frame; preferredContentSize does not change it.
+    NSSize size = [[controller view] frame].size;
     NSWindow *window = [[[self alloc]
             initWithContentRect: NSMakeRect(0, 0, size.width, size.height)
                       styleMask: NSTitledWindowMask | NSClosableWindowMask |
@@ -1978,19 +1977,15 @@ static NSArray *onScreenWindowDescriptions(void) {
     [NS_EXTRA(NSWindow, self)->_contentViewController release];
     NS_EXTRA(NSWindow, self)->_contentViewController = controller;
     if (controller != nil) {
-        // Observed on macOS 26.1: the content takes the size of the controller's view frame, keeping its top edge.
-        // GUESS: a preferred content size wins, and a zero size leaves the window as it is.
+        // Observed on macOS 26.1: the content takes the size of the controller's view frame, keeping its top edge,
+        // even a 0x0 frame and whatever preferredContentSize says.
         // Test: tests/appkit-window-content-view-controller-size.m
         NSView *view = [controller view];
-        NSSize size = [controller preferredContentSize];
-        if (NSEqualSizes(size, NSZeroSize))
-            size = [view frame].size;
-        if (size.width > 0 && size.height > 0) {
-            NSRect content = [self contentRectForFrameRect: [self frame]];
-            content.origin.y += content.size.height - size.height;
-            content.size = size;
-            [self setFrame: [self frameRectForContentRect: content] display: NO];
-        }
+        NSSize size = [view frame].size;
+        NSRect content = [self contentRectForFrameRect: [self frame]];
+        content.origin.y += content.size.height - size.height;
+        content.size = size;
+        [self setFrame: [self frameRectForContentRect: content] display: NO];
         [self setContentView: view];
     }
 }
@@ -3366,36 +3361,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         return;
 
     [self updateConstraintsIfNeeded];
-    if (!DarlingLayoutPassNeeded(_contentView, DarlingLayoutKindWindowFit)) {
-        NSRect skipped = [self contentRectForFrameRect: _frame];
-        if (skipped.size.width < 200 || skipped.size.height < 200)
-            fprintf(stderr, "notes-fit-diag: window %p no layout pass needed, content %.0fx%.0f\n", self,
-                    skipped.size.width, skipped.size.height);
+    if (!DarlingLayoutPassNeeded(_contentView, DarlingLayoutKindWindowFit))
         return;
-    }
 
     uint64_t generation = DarlingLayoutGeneration();
     NSRect content = [self contentRectForFrameRect: _frame];
     NSSize size = DarlingLayoutPreferredSize(_contentView, content.size);
-    // local(notes) diag: the size the constraints ask for, for windows smaller than 200 points.
-    if (content.size.width < 200 || content.size.height < 200)
-        fprintf(stderr, "notes-fit-diag: window %p content %s %p frame %.0fx%.0f preferred %.1fx%.1f subviews %lu constraints %lu tamic %d\n",
-                self, class_getName(object_getClass(_contentView)), _contentView, content.size.width, content.size.height,
-                size.width, size.height, (unsigned long) [[_contentView subviews] count],
-                (unsigned long) [[_contentView constraints] count], [_contentView translatesAutoresizingMaskIntoConstraints]);
-    if (content.size.width < 200 || content.size.height < 200) {
-        for (NSLayoutConstraint *c in [_contentView constraints])
-            fprintf(stderr, "notes-fit-diag:   constraint %s %p.%ld %ld %s %p.%ld x%.2f %+.1f prio %.0f active %d\n",
-                    class_getName(object_getClass([c firstItem])), [c firstItem], (long) [c firstAttribute], (long) [c relation],
-                    [c secondItem] ? class_getName(object_getClass([c secondItem])) : "nil", [c secondItem],
-                    (long) [c secondAttribute], [c multiplier], [c constant], [c priority], [c isActive]);
-        for (NSView *sub in [_contentView subviews]) {
-            fprintf(stderr, "notes-fit-diag:   subview %s %p frame %.0fx%.0f tamic %d constraints %lu subviews %lu fitting %.0fx%.0f\n",
-                    class_getName(object_getClass(sub)), sub, [sub frame].size.width, [sub frame].size.height,
-                    [sub translatesAutoresizingMaskIntoConstraints], (unsigned long) [[sub constraints] count],
-                    (unsigned long) [[sub subviews] count], [sub fittingSize].width, [sub fittingSize].height);
-        }
-    }
 
     // The window gets the nearest whole points: a content view that needs at least 300.5 points
     // gets 301 and one that needs 300.25 gets 300 (macOS 26.7.3), with no further fitting. A
@@ -5053,6 +5024,41 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 
 - (BOOL) _isActive {
     return NS_EXTRA(NSWindow, self)->_isActive;
+}
+
+// QUIRK: the three appearance queries below are private AppKit selectors that SwiftUI's NSHostingView sends while it
+// infers its environment. They are not in the public headers; their answers were read from macOS 26.7.3 (black-box
+// observation, evidence tier 2) over these window states: key and main; key only (a panel, a window made key
+// beside the main one); main only (the owner of a sheet, a window made main with makeMainWindow while another is
+// key); a sheet and its owner; a child window and its parent; unrelated windows; hidden windows. A window that is
+// key counts as key, a window that is main but not key counts as main, and a window is active when it is either.
+// Sheets, child windows and parents get no appearance from their relatives: only the window's own main and key
+// state matters. Not observed: an inactive application. Test: tests/appkit-window-active-appearance.m
+- (BOOL) _hasActiveAppearanceIgnoringKeyFocus {
+    return [self isMainWindow] || [self isKeyWindow];
+}
+
+- (BOOL) hasMainAppearance {
+    return [self isMainWindow] && ![self isKeyWindow];
+}
+
+- (BOOL) hasKeyAppearance {
+    return [self isKeyWindow];
+}
+
+// QUIRK: private selector sent by SwiftUI's NSHostingView; no header or documentation. It answered NO in every window
+// state probed on macOS 26.7.3 (key, main, panel, sheet, child window, borderless, hidden; black-box observation,
+// evidence tier 2). NO also keeps the documented behavior: -acceptsFirstResponder decides.
+// Test: tests/appkit-window-active-appearance.m
+- (BOOL) _allowsAnyValidResponder {
+    return NO;
+}
+
+// QUIRK: private selector sent by SwiftUI's NSHostingView; no header or documentation. NO in every window state probed
+// on macOS 26.7.3 (black-box observation, evidence tier 2); Darling has no window sharing.
+// Test: tests/appkit-window-shows-sharing-titlebar-button.m
+- (BOOL) showsWindowSharingTitlebarButton {
+    return NO;
 }
 
 - (void) _setVisible: (BOOL) visible {
