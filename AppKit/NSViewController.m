@@ -288,20 +288,11 @@ NS_EXTRA_SYNTHESIZE_COPY(NSViewController, identifier, _identifier, NSUserInterf
     NSString *path = [NS_EXTRA(NSViewController, self)->_storyboard _pathForNibNamed: name];
     if (path == nil)
         path = [bundle pathForResource: name ofType: @"nib"];
-    fprintf(stderr, "notes-vc-diag: %s loadView resolved %s -> %s (main bundle %s)\n", class_getName(object_getClass(self)),
-            [name UTF8String], path ? [path UTF8String] : "(nil)", [[[NSBundle mainBundle] bundlePath] UTF8String]);
-    // Observed on macOS 26.1: with a nil nibName and no nib named after the class, the view is a plain NSView of
-    // 500x500 points and nothing is raised (also for NSViewController itself and when a subclass's -loadView calls
-    // super); a nib named explicitly that does not exist raises NSInternalInconsistencyException.
-    // Test: tests/viewcontroller-default-nib.m
-    if (path == nil && !named) {
-        [self setView: [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 500, 500)] autorelease]];
-        return;
-    }
-    if (path == nil)
+    // A nil nibName with no nib named after the class raises NSInternalInconsistencyException (reported on
+    // darling-cocotron#1735 for macOS 26.7.3 and 10.14.4). Test: tests/viewcontroller-default-nib.m
+    if (path == nil && !named)
         [NSException raise: NSInternalInconsistencyException
-                    format: @"-[NSNib _initWithNibNamed:bundle:options:] could not load the nib '%@' in bundle %@",
-                            name, bundle];
+                    format: @"-[%@ loadView] could not load the \"(null)\" nib.", [self class]];
 
     NSMutableDictionary *nameTable = [NSMutableDictionary dictionaryWithObject: self forKey: NSNibOwner];
     NSDictionary *external = NS_EXTRA(NSViewController, self)->_externalObjectsTableForViewLoading;
