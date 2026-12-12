@@ -1973,6 +1973,12 @@ static NSArray *onScreenWindowDescriptions(void) {
 }
 
 - (void) setContentViewController: (NSViewController *) controller {
+    // local(notes) diag: which path installs a content view, and at what size.
+    if (controller != nil)
+        fprintf(stderr, "notes-cvc-diag: window %p setContentViewController %s %p view %s frame %.0fx%.0f window content %.0fx%.0f\n",
+                self, class_getName(object_getClass(controller)), controller, class_getName(object_getClass([controller view])),
+                [[controller view] frame].size.width, [[controller view] frame].size.height,
+                [self contentRectForFrameRect: _frame].size.width, [self contentRectForFrameRect: _frame].size.height);
     [controller retain];
     [NS_EXTRA(NSWindow, self)->_contentViewController release];
     NS_EXTRA(NSWindow, self)->_contentViewController = controller;
@@ -1991,6 +1997,10 @@ static NSArray *onScreenWindowDescriptions(void) {
 }
 
 - (void) setContentView: (NSView *) view {
+    // local(notes) diag
+    fprintf(stderr, "notes-cvc-diag: window %p setContentView %s %p frame %.0fx%.0f window content %.0fx%.0f\n", self,
+            class_getName(object_getClass(view)), view, [view frame].size.width, [view frame].size.height,
+            [self contentRectForFrameRect: _frame].size.width, [self contentRectForFrameRect: _frame].size.height);
     view = [view retain];
     // The initializer installs the first content view with its frame set.
     if (_contentView != nil)
