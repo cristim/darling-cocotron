@@ -603,6 +603,20 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     return YES;
 }
 
+// DARLING_WAYLAND_DEBUG set (to anything) logs the choices the backend makes that an application cannot see, such
+// as a window that is ordered in but not shown yet.
+static void WaylandDebugLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+static void WaylandDebugLog(NSString *format, ...) {
+    if (getenv("DARLING_WAYLAND_DEBUG") == NULL)
+        return;
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat: format arguments: args];
+    va_end(args);
+    NSLog(@"Wayland backend: %@", message);
+    [message release];
+}
+
 - (BOOL) isPopup { return _popup != NULL; }
 - (BOOL) isTooltip {
     return [_delegate isKindOfClass: NSClassFromString(@"NSToolTipWindow")];
@@ -671,9 +685,16 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     if (_popupWaitingForParent)
         return;
     if (parent == nil && !tooltip && !menu && [self mapWouldTakeFocusFromOthers]) {
+        if (!_mapDeferred)
+            WaylandDebugLog(@"%@ %ld is ordered in but not mapped: the application is not active and a "
+                            @"mapped window would take the keyboard focus", [_delegate class],
+                            (long) [_delegate windowNumber]);
         _mapDeferred = YES;
         return;
     }
+    if (_mapDeferred)
+        WaylandDebugLog(@"%@ %ld is mapped after being held back", [_delegate class],
+                        (long) [_delegate windowNumber]);
     _mapDeferred = NO;
     _surfaceGeneration++;
     _configureUpdatePending = NO;

@@ -19,6 +19,9 @@ continues with X11. `WAYLAND_DISPLAY` must be a **host filesystem path** when it
 because the native libwayland resolves it outside the container. The choice is made by
 `WaylandBackendSelected()` in `CoreGraphics/WaylandSupport/WaylandLibrary.m`, which CoreGraphics shares.
 
+`DARLING_WAYLAND_DEBUG`, set to anything, logs (NSLog) when a window is ordered in but held back from the compositor
+because the application is not active (mapping it would take the keyboard focus), and when it is mapped after that.
+
 `WaylandDecorations` (`org.darlinghq.AppKit`) or `DARLING_WAYLAND_DECORATIONS`, set to `client`, makes the
 backend draw the window frame itself even when the compositor offers server-side decorations.
 A window that shows nothing of a title bar of its own never gets a frame: a titled window with a transparent title
