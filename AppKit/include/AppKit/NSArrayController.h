@@ -56,8 +56,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #pragma mark -
 #pragma mark Managing Content
 
-- (void) setAutomaticallyPreparesContent: (BOOL) flag;
-- (BOOL) automaticallyPreparesContent;
 
 #pragma mark -
 #pragma mark Selection Attributes
