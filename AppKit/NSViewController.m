@@ -286,6 +286,8 @@ NS_EXTRA_SYNTHESIZE_COPY(NSViewController, identifier, _identifier, NSUserInterf
     NSString *path = [NS_EXTRA(NSViewController, self)->_storyboard _pathForNibNamed: name];
     if (path == nil)
         path = [bundle pathForResource: name ofType: @"nib"];
+    fprintf(stderr, "notes-vc-diag: %s loadView resolved %s -> %s (main bundle %s)\n", class_getName(object_getClass(self)),
+            [name UTF8String], path ? [path UTF8String] : "(nil)", [[[NSBundle mainBundle] bundlePath] UTF8String]);
     // Observed on macOS 26.1: with a nil nibName and no nib named after the class, the view is a plain NSView of
     // 500x500 points and nothing is raised (also for NSViewController itself and when a subclass's -loadView calls
     // super); a nib named explicitly that does not exist raises NSInternalInconsistencyException.
