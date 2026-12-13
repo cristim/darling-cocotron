@@ -112,6 +112,7 @@ typedef NS_ENUM(NSInteger, NSWorkspaceAuthorizationType) {
 @property(readonly) BOOL accessibilityDisplayShouldReduceTransparency;
 @property(readonly) BOOL accessibilityDisplayShouldInvertColors;
 @property(readonly) BOOL accessibilityDisplayShouldReduceMotion;
+@property(readonly) BOOL accessibilityDisplayShouldShowToolbarButtonShapes;
 @property(readonly, getter=isVoiceOverEnabled) BOOL voiceOverEnabled;
 @property(readonly, getter=isSwitchControlEnabled) BOOL switchControlEnabled;
 
