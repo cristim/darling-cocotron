@@ -530,6 +530,7 @@ set(AppKit_sources
 	NSHaptics.m
 	NSDataAsset.m
 	NSSwitch.m
+	NSBackgroundExtensionView.m
 	NSTextFinder.m
 	NSScrubber.m
 	NSScrubberItemView.m
