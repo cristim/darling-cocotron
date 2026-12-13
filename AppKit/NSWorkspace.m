@@ -247,8 +247,8 @@ static pthread_once_t frontProcessWatchOnce = PTHREAD_ONCE_INIT;
 // Evidence: black-box reads on macOS 10.14.4 and 26.7.3 (tier 2): writing increaseContrast in
 // com.apple.universalaccess and starting a new process flips the property, and removing the key flips it back.
 // Test: tests/appkit-appearance-theme.m
-BOOL NSAccessibilityDisplayShouldIncreaseContrast(void) {
-    CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR("increaseContrast"), CFSTR("com.apple.universalaccess"));
+static BOOL NSUniversalAccessFlag(CFStringRef key) {
+    CFPropertyListRef value = CFPreferencesCopyAppValue(key, CFSTR("com.apple.universalaccess"));
     BOOL result = NO;
 
     if (value != NULL) {
@@ -263,6 +263,10 @@ BOOL NSAccessibilityDisplayShouldIncreaseContrast(void) {
     }
     return result;
 }
+
+BOOL NSAccessibilityDisplayShouldIncreaseContrast(void) {
+    return NSUniversalAccessFlag(CFSTR("increaseContrast"));
+}
 - (BOOL) accessibilityDisplayShouldDifferentiateWithoutColor { return NO; }
 - (BOOL) accessibilityDisplayShouldIncreaseContrast {
     return NSAccessibilityDisplayShouldIncreaseContrast();
@@ -272,6 +276,12 @@ BOOL NSAccessibilityDisplayShouldIncreaseContrast(void) {
 - (BOOL) accessibilityDisplayShouldReduceMotion { return NO; }
 // Not in the public NSWorkspace documentation (GUESS: NO, the unmodified display mode, like its siblings); Mac Catalyst clients ask for it.
 - (BOOL) accessibilityDisplayShouldUseGrayscale { return NO; }
+// GUESS: the preference key. The property is documented by Apple but absent from the public NSWorkspace.h SDK header,
+// so the key name is by analogy with increaseContrast; absent or unset reads NO, the unmodified display mode.
+// Test: tests/appkit-workspace-toolbar-shapes.m
+- (BOOL) accessibilityDisplayShouldShowToolbarButtonShapes {
+    return NSUniversalAccessFlag(CFSTR("showToolbarButtonShapes"));
+}
 
 // No assistive-technology client exists on this platform, so VoiceOver and Switch Control are never running.
 - (BOOL) isVoiceOverEnabled { return NO; }
