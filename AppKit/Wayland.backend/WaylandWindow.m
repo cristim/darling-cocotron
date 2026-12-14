@@ -415,6 +415,10 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     // The surface is the window system window's: it is destroyed with that window, or when it makes another (which also
     // ends its fractional-scale and viewport objects).
     [[_display renderManager] destroySurface: _surface];
+    // The wl_surface is CoreGraphics', and can outlive this window (it is destroyed with its window system
+    // window): events already queued for it (wl_surface.enter and .leave) must not reach a freed window.
+    if (_surface != NULL)
+        WL.wl_proxy_set_user_data(_surface, NULL);
     _surface = NULL;
     _surfaceCommitted = NO;
 }
