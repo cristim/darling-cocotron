@@ -26,11 +26,6 @@
 @implementation NSApplicationSceneWorkspace
 @end
 
-@interface NSBackgroundExtensionView : NSView
-@end
-@implementation NSBackgroundExtensionView
-@end
-
 @interface NSBannerView : NSView
 @end
 @implementation NSBannerView
@@ -121,11 +116,6 @@
 @implementation NSOcclusionDetectionView
 @end
 
-@interface NSPathControlItem : NSObject
-@end
-@implementation NSPathControlItem
-@end
-
 @interface NSPopoverAnimationController : NSObject
 @end
 @implementation NSPopoverAnimationController
@@ -146,11 +136,6 @@
 @implementation NSScrollPocket
 @end
 
-@interface NSScrubberLayoutAttributes : NSObject
-@end
-@implementation NSScrubberLayoutAttributes
-@end
-
 @interface NSServicesImportFromDevicePasteboardInfo : NSObject
 @end
 @implementation NSServicesImportFromDevicePasteboardInfo
@@ -161,19 +146,9 @@
 @implementation NSServicesMonitor
 @end
 
-@interface NSSharingCollaborationModeRestriction : NSObject
-@end
-@implementation NSSharingCollaborationModeRestriction
-@end
-
 @interface NSSharingServiceItemProvider : NSOperation
 @end
 @implementation NSSharingServiceItemProvider
-@end
-
-@interface NSStepperTouchBarItem : NSTouchBarItem
-@end
-@implementation NSStepperTouchBarItem
 @end
 
 @interface NSSuggestionItem : NSObject
