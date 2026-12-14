@@ -24,6 +24,10 @@
 - (float) _solveForInput: (float) input;
 @end
 
+@interface CALayer (PrivateMultiplyColor)
+- (CGColorRef) contentsMultiplyColor;
+@end
+
 NSString *const kCARendererColorSpace = @"kCARendererColorSpace";
 
 @implementation CARenderer
@@ -548,39 +552,84 @@ void CATexImage2DCGImage(CGImageRef image) {
         break;
 
     case kCGImageAlphaPremultipliedLast:
-        // Without an explicit byte order the samples are R, G, B, A in memory
-        if (byteOrder == kCGBitmapByteOrderDefault ||
-            byteOrder == kO2BitmapByteOrder32Big) {
+    case kCGImageAlphaLast:
+    case kCGImageAlphaNoneSkipLast:
+        // Without an explicit byte order the samples are R, G, B, A in memory.
+        // With 32Little, the 32-bit word is 0xRRGGBBAA (A, B, G, R in memory).
+        if (byteOrder == kCGBitmapByteOrder32Little) {
+            glFormat = GL_RGBA;
+            glType = GL_UNSIGNED_INT_8_8_8_8;
+        } else {
             glFormat = GL_RGBA;
             glType = GL_UNSIGNED_INT_8_8_8_8_REV;
         }
         break;
 
     case kCGImageAlphaPremultipliedFirst: // ARGB
+    case kCGImageAlphaFirst:
+    case kCGImageAlphaNoneSkipFirst:
         if (byteOrder == kCGBitmapByteOrder32Little) {
             glFormat = GL_BGRA;
             glType = GL_UNSIGNED_INT_8_8_8_8_REV;
+        } else {
+            glFormat = GL_BGRA;
+            glType = GL_UNSIGNED_INT_8_8_8_8;
         }
-        break;
-
-    case kCGImageAlphaLast:
-        break;
-
-    case kCGImageAlphaFirst:
-        break;
-
-    case kCGImageAlphaNoneSkipLast:
-        break;
-
-    case kCGImageAlphaNoneSkipFirst:
         break;
 
     case kCGImageAlphaOnly:
         break;
     }
 
+    size_t bpr = CGImageGetBytesPerRow(image);
+    size_t bpp = CGImageGetBitsPerPixel(image);
+    size_t pixelSize = (bpp >= 8) ? (bpp / 8) : 4;
+    size_t dataLen = CFDataGetLength(data);
+    uint8_t *packed = NULL;
+    const uint8_t *uploadPtr = pixelBytes;
+
+    if (alphaInfo == kCGImageAlphaOnly && bpp == 8 && imageWidth > 0 && imageHeight > 0 &&
+        imageWidth <= SIZE_MAX / 4 / imageHeight) {
+        packed = malloc(imageWidth * 4 * imageHeight);
+        if (packed != NULL) {
+            for (size_t row = 0; row < imageHeight; row++) {
+                size_t srcOff = row * bpr;
+                uint8_t *dst = packed + row * imageWidth * 4;
+                for (size_t col = 0; col < imageWidth; col++) {
+                    uint8_t a = (srcOff + col < dataLen) ? pixelBytes[srcOff + col] : 0;
+                    dst[col * 4 + 0] = a;
+                    dst[col * 4 + 1] = a;
+                    dst[col * 4 + 2] = a;
+                    dst[col * 4 + 3] = a;
+                }
+            }
+            glFormat = GL_RGBA;
+            glType = GL_UNSIGNED_BYTE;
+            uploadPtr = packed;
+        }
+    } else if (pixelSize == 4 && bpr > imageWidth * 4) {
+        if ((bpr % 4) == 0 && bpr * imageHeight <= dataLen) {
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(bpr / 4));
+        } else if (imageWidth * 4 <= bpr) {
+            packed = malloc(imageWidth * 4 * imageHeight);
+            if (packed != NULL) {
+                for (size_t row = 0; row < imageHeight; row++) {
+                    size_t srcOff = row * bpr;
+                    if (srcOff + imageWidth * 4 <= dataLen)
+                        memcpy(packed + row * imageWidth * 4, pixelBytes + srcOff, imageWidth * 4);
+                    else
+                        memset(packed + row * imageWidth * 4, 0, imageWidth * 4);
+                }
+                uploadPtr = packed;
+            }
+        }
+    }
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, imageWidth, imageHeight, 0,
-                 glFormat, glType, pixelBytes);
+                 glFormat, glType, uploadPtr);
+    if (pixelSize == 4 && bpr > imageWidth * 4 && packed == NULL && (bpr % 4) == 0)
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    free(packed);
     CFRelease(data);
 }
 
@@ -966,8 +1015,14 @@ static CGRect contentsRectForGravity(NSString *gravity, CGRect rect, CGSize size
 
     glTexCoordPointer(2, GL_FLOAT, 0, textureVertices);
     glVertexPointer(2, GL_FLOAT, 0, vertices);
-    glColor4f(opacity, opacity, opacity, opacity);
-    glDrawArrays(GL_TRIANGLES, 0, count);
+    CGColorRef multiplyColor = [layer contentsMultiplyColor];
+    BOOL drawContents = YES;
+    if (multiplyColor != NULL)
+        drawContents = setPremultipliedColor(multiplyColor, opacity);
+    else
+        glColor4f(opacity, opacity, opacity, opacity);
+    if (drawContents)
+        glDrawArrays(GL_TRIANGLES, 0, count);
 
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisable(GL_TEXTURE_2D);

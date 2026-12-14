@@ -14,6 +14,10 @@
 #import "CALayerInternal.h"
 #import "CAPresentationModifier.h"
 
+@protocol _CALayerFlippedDelegate <NSObject>
+- (BOOL) isFlipped;
+@end
+
 NSString *const kCAFilterLinear = @"linear";
 NSString *const kCAFilterNearest = @"nearest";
 NSString *const kCAFilterTrilinear = @"trilinear";
@@ -187,7 +191,11 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
 }
 
 - (void) setAnchorPoint: (CGPoint) value {
+    if (CGPointEqualToPoint(NS_EXTRA(CALayer, self)->_anchorPoint, value))
+        return;
     NS_EXTRA(CALayer, self)->_anchorPoint = value;
+    if (NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange)
+        [self setNeedsLayout];
 }
 
 - (CGPoint) position {
@@ -219,6 +227,8 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
     }
 
     NS_EXTRA(CALayer, self)->_position = value;
+    if (NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange)
+        [self setNeedsLayout];
 }
 
 - (CGRect) bounds {
@@ -242,7 +252,7 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
     CGRect oldBounds = NS_EXTRA(CALayer, self)->_bounds;
     BOOL sizeChanged = !CGSizeEqualToSize(oldBounds.size, value.size);
     NS_EXTRA(CALayer, self)->_bounds = value;
-    if (sizeChanged)
+    if (sizeChanged || NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange)
         [self setNeedsLayout];
     if (sizeChanged && NS_EXTRA(CALayer, self)->_needsDisplayOnBoundsChange)
         [self setNeedsDisplay];
@@ -586,6 +596,8 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     if (CATransform3DEqualToTransform(NS_EXTRA(CALayer, self)->_transform, value))
         return;
     NS_EXTRA(CALayer, self)->_transform = value;
+    if (NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange)
+        [self setNeedsLayout];
     [self _startContextTimer];
 }
 
@@ -607,6 +619,8 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     if (CATransform3DEqualToTransform(NS_EXTRA(CALayer, self)->_sublayerTransform, value))
         return;
     NS_EXTRA(CALayer, self)->_sublayerTransform = value;
+    if (NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange)
+        [self setNeedsLayout];
     [self _startContextTimer];
 }
 
@@ -654,6 +668,7 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     NS_EXTRA(CALayer, self)->_maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
                                               kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     NS_EXTRA(CALayer, self)->_allowsGroupOpacity = YES;
+    NS_EXTRA(CALayer, self)->_allowsGroupBlending = YES;
     NS_EXTRA(CALayer, self)->_shadowColor = CGColorCreateGenericRGB(0, 0, 0, 1);
     NS_EXTRA(CALayer, self)->_shadowOpacity = 0;
     NS_EXTRA(CALayer, self)->_shadowRadius = 3;
@@ -810,8 +825,12 @@ static BOOL isOpaqueBlack(CGColorRef color) {
         [w encodeDouble: NS_EXTRA(CALayer, self)->_rasterizationScale forKey: @"rasterizationScale"];
     if (NS_EXTRA(CALayer, self)->_drawsAsynchronously)
         [w encodeBool: YES forKey: @"drawsAsynchronously"];
+    if (!NS_EXTRA(CALayer, self)->_allowsGroupBlending)
+        [w encodeBool: NO forKey: @"allowsGroupBlending"];
     if (NS_EXTRA(CALayer, self)->_needsDisplayOnBoundsChange)
         [w encodeBool: YES forKey: @"needsDisplayOnBoundsChange"];
+    if (NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange)
+        [w encodeBool: YES forKey: @"needsLayoutOnGeometryChange"];
     if (NS_EXTRA(CALayer, self)->_constraints != nil)
         [w encodeArray: NS_EXTRA(CALayer, self)->_constraints forKey: @"constraints"];
     if (NS_EXTRA(CALayer, self)->_layoutManager != nil)
@@ -925,8 +944,12 @@ static BOOL isOpaqueBlack(CGColorRef color) {
         NS_EXTRA(CALayer, self)->_rasterizationScale = real;
     if ([r decodeBool: &flag forKey: @"drawsAsynchronously"])
         NS_EXTRA(CALayer, self)->_drawsAsynchronously = flag;
+    if ([r decodeBool: &flag forKey: @"allowsGroupBlending"])
+        NS_EXTRA(CALayer, self)->_allowsGroupBlending = flag;
     if ([r decodeBool: &flag forKey: @"needsDisplayOnBoundsChange"])
         NS_EXTRA(CALayer, self)->_needsDisplayOnBoundsChange = flag;
+    if ([r decodeBool: &flag forKey: @"needsLayoutOnGeometryChange"])
+        NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange = flag;
 
     // The copies below have no context yet, so the setters only retain or copy.
     CGColorRef color = [r copyColorForKey: @"backgroundColor"];
@@ -1234,6 +1257,17 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
     [self _startContextTimer];
 }
 
+- (BOOL) allowsGroupBlending {
+    return NS_EXTRA(CALayer, self)->_allowsGroupBlending;
+}
+
+- (void) setAllowsGroupBlending: (BOOL) value {
+    if (NS_EXTRA(CALayer, self)->_allowsGroupBlending == value)
+        return;
+    NS_EXTRA(CALayer, self)->_allowsGroupBlending = value;
+    [self _startContextTimer];
+}
+
 - (BOOL) isHidden {
     return NS_EXTRA(CALayer, self)->_hidden;
 }
@@ -1471,6 +1505,12 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
         return;
     }
 
+    BOOL hasDrawInContext = [self _drawsOwnContent] ||
+        [self methodForSelector: @selector(drawInContext:)] != [CALayer instanceMethodForSelector: @selector(drawInContext:)];
+    BOOL hasDelegateDraw = [NS_EXTRA(CALayer, self)->_delegate respondsToSelector: @selector(drawLayer:inContext:)];
+    if (!hasDrawInContext && !hasDelegateDraw)
+        return;
+
     size_t width = (size_t) ceil(MAX(NS_EXTRA(CALayer, self)->_bounds.size.width, 0));
     size_t height = (size_t) ceil(MAX(NS_EXTRA(CALayer, self)->_bounds.size.height, 0));
     if (width == 0 || height == 0) {
@@ -1553,6 +1593,12 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
 
     for (CALayer *layer = self; layer != nil; layer = NS_EXTRA(CALayer, layer)->_superlayer)
         flipped ^= NS_EXTRA(CALayer, layer)->_geometryFlipped;
+    if (!flipped) {
+        id delegate = NS_EXTRA(CALayer, self)->_delegate;
+        if ([delegate respondsToSelector: @selector(isFlipped)] &&
+            [(id<_CALayerFlippedDelegate>) delegate isFlipped])
+            return YES;
+    }
     return flipped;
 }
 
@@ -1784,6 +1830,14 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setNeedsDisplayOnBoundsChange: (BOOL) value {
     NS_EXTRA(CALayer, self)->_needsDisplayOnBoundsChange = value;
+}
+
+- (BOOL) needsLayoutOnGeometryChange {
+    return NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange;
+}
+
+- (void) setNeedsLayoutOnGeometryChange: (BOOL) value {
+    NS_EXTRA(CALayer, self)->_needsLayoutOnGeometryChange = value;
 }
 
 - (void) drawInContext: (CGContextRef) context {
@@ -2115,9 +2169,11 @@ static id<CAAction> actionInStyle(NSDictionary *style, NSString *key) {
             @"opaque" : @NO,
             @"contentsOpaque" : @NO,
             @"needsDisplayOnBoundsChange" : @NO,
+            @"needsLayoutOnGeometryChange" : @NO,
             @"drawsAsynchronously" : @NO,
             @"allowsEdgeAntialiasing" : @YES,
             @"allowsGroupOpacity" : @YES,
+            @"allowsGroupBlending" : @YES,
             @"shouldRasterize" : @NO,
             @"wantsExtendedDynamicRangeContent" : @NO,
         } retain];
@@ -2250,7 +2306,10 @@ static id<CAAction> actionInStyle(NSDictionary *style, NSString *key) {
 }
 
 - (void) setContentsMultiplyColor: (CGColorRef) value {
+    if (colorsEqual(NS_EXTRA(CALayer, self)->_contentsMultiplyColor, value))
+        return;
     replaceColor(&NS_EXTRA(CALayer, self)->_contentsMultiplyColor, value);
+    [self _startContextTimer];
 }
 
 - (BOOL) wantsExtendedDynamicRangeContent {
