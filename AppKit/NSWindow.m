@@ -4108,6 +4108,11 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         break;
 
     case NSKeyDown:
+        fprintf(stderr, "notes-key-diag: keyDown 0x%x window %s %p frame %s sheet-parent %p first responder %s\n",
+                [[event charactersIgnoringModifiers] length] ? (unsigned) [[event charactersIgnoringModifiers] characterAtIndex: 0] : 0,
+                class_getName(object_getClass(self)), self, [NSStringFromRect([self frame]) UTF8String], [self sheetParent],
+                class_getName(object_getClass([self _currentFirstResponder])));
+        notesKeyDiagButtons(_backgroundView, 0);
         [[self _currentFirstResponder] keyDown: event];
         break;
 
@@ -4860,7 +4865,9 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 }
 
 - (void) keyDown: (NSEvent *) event {
-    if ([self performKeyEquivalent: event])
+    BOOL handled = [self performKeyEquivalent: event];
+    fprintf(stderr, "notes-key-diag: window %p keyDown performKeyEquivalent -> %d\n", self, handled);
+    if (handled)
         return;
     // A window that is its own first responder passes a key it does not handle along the responder chain
     // (an application can put its own responder after the window), the window controller included: a controller
@@ -4936,6 +4943,19 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
         // _hiddenKeyWindow=[self isKeyWindow];
         [[self platformWindow] hideWindowForAppDeactivation: _frame];
     }
+}
+
+
+// notes-key-diag (local diagnostic, never for upstream): the buttons of a view tree that have a key equivalent.
+static void notesKeyDiagButtons(NSView *view, int depth) {
+    if ([view isKindOfClass: [NSButton class]] && [[(NSButton *) view keyEquivalent] length] > 0)
+        fprintf(stderr, "notes-key-diag:   button %s title '%s' key 0x%x frame %s hidden %d enabled %d\n",
+                class_getName(object_getClass(view)), [[(NSButton *) view title] UTF8String],
+                (unsigned) [[(NSButton *) view keyEquivalent] characterAtIndex: 0], [NSStringFromRect([view frame]) UTF8String],
+                [view isHiddenOrHasHiddenAncestor], [(NSButton *) view isEnabled]);
+    if (depth < 40)
+        for (NSView *sub in [view subviews])
+            notesKeyDiagButtons(sub, depth + 1);
 }
 
 - (BOOL) performKeyEquivalent: (NSEvent *) event {
