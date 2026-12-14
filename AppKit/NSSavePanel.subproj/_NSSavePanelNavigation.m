@@ -246,6 +246,7 @@ static NSTextField *makeLabel(NSString *text, NSRect frame) {
                                    buttonHeight)];
     [okButton setAutoresizingMask: NSViewMinXMargin | NSViewMaxYMargin];
     [okButton setKeyEquivalent: @"\r"];
+    [_panel setDefaultButtonCell: [okButton cell]];
     [cancelButton setFrame: NSMakeRect(right - 2 * buttonWidth - gap, margin,
                                        buttonWidth, buttonHeight)];
     [cancelButton setAutoresizingMask: NSViewMinXMargin | NSViewMaxYMargin];
@@ -806,6 +807,8 @@ static CGFloat accessoryAreaBottom(void) {
                                        @"Save", nil, bundle,
                                        @"The default button of the save panel");
         [(NSButton *) view setTitle: prompt];
+        // The action button is the window's default button: it draws as one and Return activates it.
+        [_panel setDefaultButtonCell: [(NSButton *) view cell]];
     }
     if ([_panel respondsToSelector: @selector(allowsMultipleSelection)])
         [_list setAllowsMultipleSelection:
