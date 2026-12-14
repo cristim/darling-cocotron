@@ -31,6 +31,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @interface NSObjectController (private)
 - (void) _selectionWillChange;
 - (void) _selectionDidChange;
+- (void) _contentWasSet;
 @end
 
 @interface NSTreeController (private)
@@ -395,8 +396,8 @@ static char ChildrenObservationContext;
     return YES;
 }
 
-- (void) setContent: (id) content {
-    [super setContent: content];
+// Arranges the tree before the "content" change is posted (see NSObjectController -_contentWasSet).
+- (void) _contentWasSet {
     [self rearrangeObjects];
 }
 

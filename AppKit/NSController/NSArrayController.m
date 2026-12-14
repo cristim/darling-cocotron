@@ -53,6 +53,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (id) _defaultNewObject;
 - (void) _selectionWillChange;
 - (void) _selectionDidChange;
+- (void) _contentWasSet;
 @end
 
 @interface NSArrayController (forwardRefs)
@@ -371,7 +372,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 
     [super setContent: [[value mutableCopy] autorelease]];
+}
 
+// Runs before the "content" change is posted (see NSObjectController -_contentWasSet).
+- (void) _contentWasSet {
     if (_flags.clearsFilterPredicateOnInsertion) {
         [self setFilterPredicate: nil];
     }
