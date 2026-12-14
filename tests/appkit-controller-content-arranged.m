@@ -2,9 +2,11 @@
 //
 // The arranged objects of NSTreeController and NSArrayController inside a key-value observing
 // callback for the controller's "content":
-//  - they already hold the new content, whether or not they were read before the change, and
-//    after a second change they hold the second content;
-//  - the callback is called once per change.
+//  - they already hold the new content, whether or not they were read before the change;
+//  - the callback is called once per change;
+//  - GUESS: after a second change (non-empty to a different non-empty content) they hold the
+//    second content; probe P32 changed each controller once, so this is an extrapolation;
+//  - setting the same content again (or creating a controller with content) still arranges it.
 // Black-box observation: macOS 26.1 (arm64), probe P32: the tree controller's arrangedObjects
 // childNodes count 1 and the array controller's arrangedObjects count 2 inside the callback and
 // after it, in all four cases of reading or not reading them first, one callback per change.
@@ -75,7 +77,8 @@ static void checkFirstChange(BOOL tree, BOOL readFirst, NSUInteger newCount) {
     [controller release];
 }
 
-// Changes non-empty content to a different non-empty content: the callback sees the second one
+// GUESS: changes non-empty content to a different non-empty content and the callback sees the second one (probe P32
+// changed each controller once)
 static void checkSecondChange(BOOL tree) {
     id controller = newController(tree);
     [controller setContent: items(2)];
@@ -94,6 +97,31 @@ static void checkSecondChange(BOOL tree) {
     [controller release];
 }
 
+// Fails if setting the same content again stops arranging it: a controller created with content arranges it only
+// through that path (the initializer stores the content without notifications), as does content changed in place
+// and set again.
+static void checkSameContent(void) {
+    NSTreeController *tree = [[NSTreeController alloc] initWithContent: items(2)];
+    CHECK(arrangedCount(tree) == 2);
+    NSMutableArray *content = [tree content];
+    [content addObject: item(@"added")];
+    [tree setContent: content];
+    CHECK(arrangedCount(tree) == 3);
+    [tree release];
+
+    NSArrayController *array = [[NSArrayController alloc] initWithContent: items(2)];
+    CHECK(arrangedCount(array) == 2);
+    [array release];
+
+    // nil content set again: nothing to arrange, nothing raised
+    array = newController(NO);
+    [array setContent: nil];
+    CHECK(arrangedCount(array) == 0);
+    [array setContent: nil];
+    CHECK(arrangedCount(array) == 0);
+    [array release];
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     @autoreleasepool {
@@ -105,6 +133,7 @@ int main(void) {
         checkFirstChange(NO, NO, 2);
         checkSecondChange(YES);
         checkSecondChange(NO);
+        checkSameContent();
     }
 
     if (failures)
