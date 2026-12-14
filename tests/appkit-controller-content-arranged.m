@@ -6,7 +6,9 @@
 //  - the callback is called once per change;
 //  - GUESS: after a second change (non-empty to a different non-empty content) they hold the
 //    second content; probe P32 changed each controller once, so this is an extrapolation;
-//  - setting the same content again (or creating a controller with content) still arranges it.
+//  - setting the same content object again after an in-place change (probe P34) arranges it inside one
+//    "content" callback, for a tree controller and for an array controller's own content; a nil
+//    content set after nil posts nothing.
 // Black-box observation: macOS 26.1 (arm64), probe P32: the tree controller's arrangedObjects
 // childNodes count 1 and the array controller's arrangedObjects count 2 inside the callback and
 // after it, in all four cases of reading or not reading them first, one callback per change.
@@ -97,28 +99,51 @@ static void checkSecondChange(BOOL tree) {
     [controller release];
 }
 
-// Fails if setting the same content again stops arranging it: a controller created with content arranges it only
-// through that path (the initializer stores the content without notifications), as does content changed in place
-// and set again.
+// Probe P34 (macOS 26.1): setting the same content again.
+// Tree: created with content and given a children key path it arranges the content; an in-place add alone does not
+// rearrange; setContent: with the same array arranges again inside one "content" callback.
+// Array: after an in-place add to the object -content returned, setContent: with that object arranges it inside one
+// "content" callback; nil set after nil posts nothing.
 static void checkSameContent(void) {
-    NSTreeController *tree = [[NSTreeController alloc] initWithContent: items(2)];
+    NSMutableArray *content = items(2);
+    NSTreeController *tree = [[NSTreeController alloc] initWithContent: content];
+    [tree setChildrenKeyPath: @"children"];
     CHECK(arrangedCount(tree) == 2);
-    NSMutableArray *content = [tree content];
+    CHECK([tree content] == content);
+    ContentObserver *observer = [[ContentObserver alloc] init];
+    [tree addObserver: observer forKeyPath: @"content" options: 0 context: NULL];
     [content addObject: item(@"added")];
+    CHECK(arrangedCount(tree) == 2);
     [tree setContent: content];
     CHECK(arrangedCount(tree) == 3);
+    CHECK(observer->calls == 1);
+    CHECK(observer->arrangedInside == 3);
+    [tree removeObserver: observer forKeyPath: @"content"];
+    [observer release];
     [tree release];
 
-    NSArrayController *array = [[NSArrayController alloc] initWithContent: items(2)];
+    NSArrayController *array = [[NSArrayController alloc] init];
+    [array setContent: items(2)];
     CHECK(arrangedCount(array) == 2);
-    [array release];
+    NSMutableArray *held = [array content];
+    observer = [[ContentObserver alloc] init];
+    [array addObserver: observer forKeyPath: @"content" options: 0 context: NULL];
+    [held addObject: item(@"added")];
+    [array setContent: held];
+    CHECK(arrangedCount(array) == 3);
+    CHECK(observer->calls == 1);
+    CHECK(observer->arrangedInside == 3);
+    [array removeObserver: observer forKeyPath: @"content"];
+    [observer release];
 
-    // nil content set again: nothing to arrange, nothing raised
-    array = newController(NO);
+    [array setContent: nil];
+    observer = [[ContentObserver alloc] init];
+    [array addObserver: observer forKeyPath: @"content" options: 0 context: NULL];
     [array setContent: nil];
     CHECK(arrangedCount(array) == 0);
-    [array setContent: nil];
-    CHECK(arrangedCount(array) == 0);
+    CHECK(observer->calls == 0);
+    [array removeObserver: observer forKeyPath: @"content"];
+    [observer release];
     [array release];
 }
 
