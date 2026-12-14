@@ -6,14 +6,20 @@
 // trip, which delivers it first). The leave then used to be dispatched to the freed WaylandWindow: an exception or, once
 // the memory was reused, an abort or a lost connection (the backend exits the process).
 //
-// Run it on a Wayland session with MallocScribble=1. PASS = the process is still running after the close, no exception
-// reached the application and the window was freed before the connection was read. Exit 0 on PASS; a lost connection
+// Run it on a Wayland session with MallocScribble=1. PASS = the process is still running after the close and no exception
+// reached the application; the window is freed before the connection is read (status 2 when it is not). A lost connection
 // ends the process with status 1.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 #include <unistd.h>
 
 static int gExceptions, gFreed;
+
+// NSApp keeps every window in its window list and drops it from -nextEventMatchingMask:untilDate:inMode:dequeue: once it is
+// the only owner (AppKit/NSApplication.m:1996-2015, 2285); the test frees the popup without taking events, so it asks directly.
+@interface NSApplication (WindowList)
+- (void)_checkForReleasedWindows;
+@end
 
 @interface TestApp : NSApplication
 @end
@@ -53,10 +59,14 @@ int main(void)
 		runLoopFor(2);
 
 		// Borderless, not main, with a parent: DarlingWindowPresentationPopup (AppKit/DarlingWindowPresentation.h).
-		Popup* popup = [[Popup alloc] initWithContentRect:NSMakeRect(150, 250, 200, 80) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
-		[popup setReleasedWhenClosed:NO];
-		[main addChildWindow:popup ordered:NSWindowAbove];
-		[popup orderFront:nil];
+		// The popup is owned by this scope, its parent's child list (until -removeChildWindow:) and NSApp's window list.
+		Popup* popup = nil;
+		@autoreleasepool {
+			popup = [[Popup alloc] initWithContentRect:NSMakeRect(150, 250, 200, 80) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+			[popup setReleasedWhenClosed:NO];
+			[main addChildWindow:popup ordered:NSWindowAbove];
+			[popup orderFront:nil];
+		}
 		runLoopFor(2);
 
 		@autoreleasepool {
@@ -65,11 +75,17 @@ int main(void)
 			[popup release];
 		}
 		popup = nil;
+		[NSApp _checkForReleasedWindows];
+		if (!gFreed) {
+			printf("FAIL: setup: popup not freed, the test exercises nothing\n");
+			fflush(stdout);
+			return 2;
+		}
 		usleep(50000);	// the leave reaches the socket; nothing has dispatched it yet
 		runLoopFor(3);
 		(void)[NSEvent modifierFlags];
 
-		status = gExceptions == 0 && gFreed ? 0 : 1;
+		status = gExceptions == 0 ? 0 : 1;
 		printf("%s: freed before the leave %d, exceptions %d\n", status == 0 ? "PASS" : "FAIL", gFreed, gExceptions);
 		[main orderOut:nil];
 		[main release];
