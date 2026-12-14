@@ -39,4 +39,6 @@
 - (NSLayoutPriority) _defaultContentHuggingPriorityForOrientation: (NSLayoutConstraintOrientation) orientation;
 // Sent to a view's superview after a layout pass gave the view a new frame; marks the superview as needing layout.
 - (void) _solverMovedSubview;
+// Whether the view's frame is still the one the application gave it in -viewWillDraw (see applyFrame in NSView.m).
+- (BOOL) _frameHeldFromDisplay;
 @end

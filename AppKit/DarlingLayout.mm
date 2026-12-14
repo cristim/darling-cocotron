@@ -840,6 +840,9 @@ private:
             if (view == root || [view translatesAutoresizingMaskIntoConstraints]) continue;
             Geometry &g = geometry.at(view);
             NSView *parent = [view superview];
+            // A frame the application gave this view in -viewWillDraw stands until its superview is laid out again.
+            // Test: tests/appkit-layout-view-will-draw-frame.m
+            if ([view _frameHeldFromDisplay] && ![parent needsLayout]) continue;
             Geometry &p = geometry.at(parent);
             NSRect relative = NSMakeRect(g.x.value() - p.x.value(), g.y.value() - p.y.value(),
                                          g.width.value(), g.height.value());

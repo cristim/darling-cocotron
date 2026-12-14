@@ -284,6 +284,10 @@ static void markNewViewNeedsLayout(NSView *self) {
     NS_EXTRA(NSView, self)->_needsLayout = YES;
 }
 
+- (BOOL) _frameHeldFromDisplay {
+    return NS_EXTRA(NSView, self)->_hasDisplayFrame && NSEqualRects(_frame, NS_EXTRA(NSView, self)->_displayFrame);
+}
+
 - (BOOL) _hasInvalidatedRestorableState {
     return NS_EXTRA(NSView, self)->_restorableStateInvalidated;
 }
@@ -2002,6 +2006,8 @@ static NSRect layerContextClipRect(NSView *self) {
 // given a frame by those calls (their subviews' resulting frames are no layout input either). Per thread: a view
 // that is laid out off the main thread has its own phase.
 static __thread int layoutPhaseDepth, layoutPhaseSizedDepth;
+// How many -viewWillDraw calls of the display cycle are running.
+static __thread int displayPhaseDepth;
 // View currently calling -setNeedsLayout:YES from applyFrame so -setNeedsLayout: does not re-trigger
 // layoutInputsChanged for that view (applyFrame itself decides whether the resize is a layout input).
 static __thread NSView *applyFrameNeedsLayoutView;
@@ -2021,8 +2027,15 @@ static void layoutInputsChanged(NSView *self) {
 // MAC-EVIDENCE P22 mode 1: the document view is at the host's size after every pass, idle ones included; the
 // test passes on macOS 26.7.3 and Mac OS X 10.14.4, x86_64).
 // Not documented; tier 2. Test: tests/appkit-layout-superview-layout-after-solve.m
+//
+// The same holds for a frame given in -viewWillDraw, which also runs after the solve of a display cycle: a host that arranges
+// its subviews there (Xcode's structured layout views do) would otherwise have it solved back by the pass that frame called
+// for. The pass then leaves such a frame alone until the superview is laid out again (see -_frameHeldFromDisplay).
+// INFERENCE: macOS keeps a frame given in -viewWillDraw to a view no constraint sizes until its superview is laid out; the
+// layout-phase case above is measured (tier 2), this one is not. Probe requested (xcode-mac-requests X19).
+// Test: tests/appkit-layout-view-will-draw-frame.m
 static BOOL frameIsGivenBySolverSizedLayout(NSView *self) {
-    return layoutPhaseDepth > 0 && !NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints;
+    return (layoutPhaseDepth > 0 || displayPhaseDepth > 0) && !NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints;
 }
 
 // The geometry of a view that is in no view tree (no window, superview or subviews) takes part in
@@ -2103,6 +2116,11 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
                 CGSizeApplyAffineTransform(frame.size, transform);
     }
     self->_frame = frame;
+    if (displayPhaseDepth > 0 && layoutPhaseDepth == 0 && !DarlingLayoutIsPlacing(self) &&
+        !NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints) {
+        NS_EXTRA(NSView, self)->_displayFrame = frame;
+        NS_EXTRA(NSView, self)->_hasDisplayFrame = YES;
+    }
 
     // Subviews resized below may convert their frames to window coordinates,
     // so they must see this view's new transform, and its layer the new
@@ -3826,7 +3844,12 @@ static NSView *viewBeingPrinted = nil;
 // Test: tests/appkit-display-cycle-settles.m
 - (void) _viewWillDrawDirty {
     if ([self needsDisplay]) {
-        [self viewWillDraw];
+        ++displayPhaseDepth;
+        @try {
+            [self viewWillDraw];
+        } @finally {
+            --displayPhaseDepth;
+        }
         return;
     }
     NSArray *children = [[_subviews copy] autorelease];

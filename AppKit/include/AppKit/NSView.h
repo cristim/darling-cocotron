@@ -200,6 +200,9 @@ APPKIT_EXPORT const NSViewFullScreenModeOptionKey NSFullScreenModeAllScreens;
         BOOL _flippedOverride;
         // The layout generation at which -invalidateIntrinsicContentSize was last called.
         uint64_t _intrinsicInvalidatedAt;
+        // The frame the application gave a view the solver sizes while its superview's views were being sent -viewWillDraw.
+        NSRect _displayFrame;
+        BOOL _hasDisplayFrame;
         // Set by -setFrameTransform:, which is applied to the layer, if the view has one, about the center of the view.
         CGAffineTransform _frameTransform;
         BOOL _hasFrameTransform;
