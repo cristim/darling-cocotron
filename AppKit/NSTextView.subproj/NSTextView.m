@@ -2543,7 +2543,8 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
 }
 
 - (NSString *) string {
-    return [NS_EXTRA(NSTextView, self)->_textStorage string];
+    NSString *string = [NS_EXTRA(NSTextView, self)->_textStorage string];
+    return string != nil ? string : @"";
 }
 
 - (NSData *) RTFFromRange: (NSRange) range {
