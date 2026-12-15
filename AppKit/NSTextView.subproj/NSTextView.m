@@ -2841,6 +2841,13 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
                useTypingAttributes: (BOOL) useTypingAttributes
             allowsTypingCoalescing: (BOOL) allowsTypingCoalescing
 {
+    if (NS_EXTRA(NSTextView, self)->_textStorage == nil) {
+        if (!NS_EXTRA(NSTextView, self)->_updatingMarkedText)
+            [self _clearMarkedText];
+        [self breakUndoCoalescing];
+        return;
+    }
+
     if (range.location == NSNotFound || range.location > [NS_EXTRA(NSTextView, self)->_textStorage length])
         range = NSMakeRange([NS_EXTRA(NSTextView, self)->_textStorage length], 0);
     if (range.location + range.length > [NS_EXTRA(NSTextView, self)->_textStorage length])
@@ -3495,6 +3502,11 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
     if (NS_EXTRA(NSTextView, self)->_rangeForUserCompletion.location != NSNotFound) {
         [self endUserCompletion];
     }
+    if (NS_EXTRA(NSTextView, self)->_textStorage == nil) {
+        [self _clearMarkedText];
+        [self breakUndoCoalescing];
+        return;
+    }
     // object can be either a string or an attributed string
     // Both will be inserted using the current typing attributes
     NSString *replacementString = object;
@@ -3525,6 +3537,11 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
 - (void) insertText: (id) object replacementRange: (NSRange) replacementRange {
     if (![self isEditable])
         return;
+    if (NS_EXTRA(NSTextView, self)->_textStorage == nil) {
+        [self _clearMarkedText];
+        [self breakUndoCoalescing];
+        return;
+    }
     if (replacementRange.location == NSNotFound) {
         [self insertText: object];
         return;
@@ -3609,9 +3626,13 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
     if (![self isEditable])
         return;
 
+    NSTextStorage *storage = NS_EXTRA(NSTextView, self)->_textStorage;
+    if (storage == nil) {
+        [self _clearMarkedText];
+        return;
+    }
     NSString *plain = [string isKindOfClass: [NSAttributedString class]]
             ? [string string] : (NSString *) string;
-    NSTextStorage *storage = NS_EXTRA(NSTextView, self)->_textStorage;
     NSUInteger length = [storage length];
     BOOL hadMarked = NS_EXTRA(NSTextView, self)->_hasMarkedText;
     NSRange target;
