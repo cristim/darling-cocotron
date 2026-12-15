@@ -32,16 +32,25 @@ static void set_mode(id value)
     CFPreferencesSynchronize(kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
 }
 
-// The views of the loop in order: field1 button check popup segmented slider stepper field2 table
-static NSView *loop[9];
-static const char *const names[9] = {"field1", "button", "checkbox", "popup", "segmented", "slider", "stepper", "field2", "table"};
+// The views of the loop in order. Indexes 1 to 10 are the button-like controls that FKA off skips; the others stay.
+enum { N = 14, FIRST_SKIPPED = 1, LAST_SKIPPED = 10 };
+static NSView *loop[N];
+static const char *const names[N] = {"field1", "button", "checkbox", "popup", "segmented", "slider", "stepper", "colorwell",
+                                     "switch", "combobutton", "radio matrix", "text matrix", "field2", "table"};
+static BOOL skipped(int i) { return i >= FIRST_SKIPPED && i <= LAST_SKIPPED; }
+
+// The field editor of a text field is the first responder while the field is edited.
+static BOOL isEditorOf(id responder, NSTextField *field)
+{
+    return [responder isKindOfClass: [NSText class]] && [(NSText *) responder delegate] == field;
+}
 
 static void check_walk(BOOL full)
 {
     // Expected order of the valid key views starting after field1, up to the end of the loop
-    int expected[9], count = 0;
-    for (int i = 1; i < 9; i++)
-        if (full || i >= 7)
+    int expected[N], count = 0;
+    for (int i = 1; i < N; i++)
+        if (full || !skipped(i))
             expected[count++] = i;
 
     NSView *view = loop[0];
@@ -85,18 +94,28 @@ int main(void)
         [table addTableColumn: [[[NSTableColumn alloc] initWithIdentifier: @"c"] autorelease]];
         [scroll setDocumentView: table];
 
+        NSColorWell *colorWell = [[NSColorWell alloc] initWithFrame: NSMakeRect(120, 330, 44, 24)];
+        NSSwitch *toggle = [[NSSwitch alloc] initWithFrame: NSMakeRect(120, 300, 38, 22)];
+        NSComboButton *combo = [[NSComboButton alloc] initWithFrame: NSMakeRect(120, 270, 80, 24)];
+        NSMatrix *radios = [[NSMatrix alloc] initWithFrame: NSMakeRect(120, 210, 80, 40) mode: NSRadioModeMatrix
+                                                  cellClass: [NSButtonCell class] numberOfRows: 2 numberOfColumns: 1];
+        NSMatrix *texts = [[NSMatrix alloc] initWithFrame: NSMakeRect(120, 150, 80, 40) mode: NSListModeMatrix
+                                                 cellClass: [NSTextFieldCell class] numberOfRows: 2 numberOfColumns: 1];
+
         loop[0] = field1; loop[1] = button; loop[2] = checkbox; loop[3] = popup; loop[4] = segmented;
-        loop[5] = slider; loop[6] = stepper; loop[7] = field2; loop[8] = table;
-        for (int i = 0; i < 8; i++)
+        loop[5] = slider; loop[6] = stepper; loop[7] = colorWell; loop[8] = toggle; loop[9] = combo;
+        loop[10] = radios; loop[11] = texts; loop[12] = field2; loop[13] = table;
+        [window setAutorecalculatesKeyViewLoop: NO];
+        for (int i = 0; i < N - 1; i++)
             [content addSubview: loop[i]];
         [content addSubview: scroll];
-        for (int i = 0; i < 9; i++)
-            [loop[i] setNextKeyView: loop[(i + 1) % 9]];
+        for (int i = 0; i < N; i++)
+            [loop[i] setNextKeyView: loop[(i + 1) % N]];
 
         set_mode(nil);
         expect(![NSApp isFullKeyboardAccessEnabled], "setup: full keyboard access is off");
-        for (int i = 0; i < 9; i++) {
-            BOOL fieldLike = i == 0 || i >= 7;
+        for (int i = 0; i < N; i++) {
+            BOOL fieldLike = !skipped(i);
             expect([loop[i] canBecomeKeyView] == fieldLike, "FKA off: %s canBecomeKeyView is %s", names[i], fieldLike ? "YES" : "NO");
             expect([loop[i] acceptsFirstResponder], "FKA off: %s still acceptsFirstResponder", names[i]);
         }
@@ -104,12 +123,13 @@ int main(void)
         expect([window makeFirstResponder: button] && [window firstResponder] == button,
                "FKA off: makeFirstResponder: on the button succeeds");
         [window selectNextKeyView: nil];
-        {
-            id responder = [window firstResponder];
-            expect(responder != button && responder != checkbox && responder != popup && responder != segmented &&
-                           responder != slider && responder != stepper,
-                   "FKA off: Tab from the button moves past the controls (to field2's editor)");
-        }
+        expect(isEditorOf([window firstResponder], field2), "FKA off: Tab from the button reaches field2's editor, not field1's");
+        [window makeFirstResponder: stepper];
+        [window selectPreviousKeyView: nil];
+        expect(isEditorOf([window firstResponder], field1), "FKA off: Shift-Tab from the stepper reaches field1's editor");
+        [window makeFirstResponder: table];
+        [window selectNextKeyView: nil];
+        expect(isEditorOf([window firstResponder], field1), "FKA off: Tab from the table wraps to field1's editor");
         expect([window makeFirstResponder: slider] && [window firstResponder] == slider,
                "FKA off: makeFirstResponder: on the slider succeeds");
 
@@ -118,12 +138,32 @@ int main(void)
 
         set_mode(@2);
         expect([NSApp isFullKeyboardAccessEnabled], "setup: full keyboard access is on");
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < N; i++)
             expect([loop[i] canBecomeKeyView], "FKA on: %s canBecomeKeyView is YES", names[i]);
         check_walk(YES);
         [window makeFirstResponder: slider];
         [window selectNextKeyView: nil];
         expect([window firstResponder] == stepper, "FKA on: Tab from the slider stops at the stepper");
+
+        // A chain that enters a cycle without the start view, every view of it skipped, ends the walk with nil.
+        set_mode(nil);
+        {
+            NSView *x = [[NSView alloc] initWithFrame: NSZeroRect];
+            NSButton *b = [[NSButton alloc] initWithFrame: NSZeroRect];
+            NSButton *c = [[NSButton alloc] initWithFrame: NSZeroRect];
+            [x setNextKeyView: b];
+            [b setNextKeyView: c];
+            [c setNextKeyView: b];
+            expect([x nextValidKeyView] == nil, "FKA off: nextValidKeyView ends at nil in a skipped cycle");
+
+            NSView *y = [[NSView alloc] initWithFrame: NSZeroRect];
+            NSButton *d = [[NSButton alloc] initWithFrame: NSZeroRect];
+            NSButton *e = [[NSButton alloc] initWithFrame: NSZeroRect];
+            [d setNextKeyView: y];
+            [e setNextKeyView: d];
+            [d setNextKeyView: e];
+            expect([y previousValidKeyView] == nil, "FKA off: previousValidKeyView ends at nil in a skipped cycle");
+        }
 
         [window makeFirstResponder: nil];
         set_mode(saved);

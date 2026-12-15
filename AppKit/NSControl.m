@@ -798,8 +798,9 @@ static NSMutableDictionary *cellClassDictionary = nil;
 }
 
 // QUIRK: with full keyboard access off, Tab and Shift-Tab skip the button-like controls (NSButton, NSPopUpButton,
-// NSSegmentedControl, NSSlider, NSStepper, NSColorWell) and stop only at text boxes and lists; with it on they stop at every
-// control. Documented: https://support.apple.com/guide/mac-help/mchlc06d1059 (Keyboard navigation). Only the on case
+// NSSegmentedControl, NSSlider, NSStepper, NSColorWell, NSSwitch, NSComboButton, a matrix of button cells) and stop only at
+// text boxes and lists; with it on they stop at every control. Other controls (NSLevelIndicator, NSPathControl) are not
+// covered yet. Documented: https://support.apple.com/guide/mac-help/mchlc06d1059 (Keyboard navigation). Only the on case
 // was measured (macOS 26.1, acceptsFirstResponder and canBecomeKeyView both YES), so putting the off case in
 // canBecomeKeyView and not in acceptsFirstResponder is Darling's choice: clicks and makeFirstResponder: still work.
 // Without an NSApp the setting reads as off, like its default. Test: appkit-tab-skips-controls-without-full-keyboard-access.m
