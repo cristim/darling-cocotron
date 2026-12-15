@@ -3275,6 +3275,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) setViewsNeedDisplay: (BOOL) viewsNeedDisplay {
+    if (viewsNeedDisplay && !NS_EXTRA(NSWindow, self)->_inDisplayCycle)
+        NS_EXTRA(NSWindow, self)->_requestedOutsideCycle = YES;
     if (viewsNeedDisplay == NS_EXTRA(NSWindow, self)->_viewsNeedDisplay) {
         // the desired state is already the active one; do nothing
         return;
@@ -3346,7 +3348,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         ![self viewsNeedDisplay]) {
         return;
     }
+    // Cleared before the views draw, so a request made while they draw queues a new cycle.
+    [self setViewsNeedDisplay: NO];
+    [self _displayViews];
+}
 
+- (void) _displayViews {
     {
         NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
         if ([NSGraphicsContext quartzDebuggingIsEnabled]) {
@@ -3363,7 +3370,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         [_backgroundView displayIfNeeded];
         [self enableFlushWindow];
         [self flushWindowIfNeeded];
-        [self setViewsNeedDisplay: NO];
         [pool drain];
     }
 }
@@ -3418,11 +3424,46 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 // Test: tests/appkit-collection-view-scroll-position-none.m (a collection view set up before the window is ordered
 // front gets its content size).
 - (void) _layoutAndDisplayIfNeeded {
-    if ([self isVisible] && ![self isMiniaturized]) {
+    // A cycle runs for a window that has asked for one. NSApplication calls this at every return of its event loop for every
+    // window; a view whose request was dropped at the cap (needsLayout still YES) must not be laid out again by each of them.
+    if (![self isVisible] || [self isMiniaturized] || ![self viewsNeedDisplay])
+        return;
+    static const NSUInteger kMaxChainedCycles = 1;
+    NSUInteger *chained = &NS_EXTRA(NSWindow, self)->_chainedDisplayCycles;
+    // viewsNeedDisplay is cleared before the cycle, not after it, so a request made during it (setNeedsLayout:, setNeedsDisplay:,
+    // a constraint or intrinsic size change, from a -layout, drawRect: or hook) queues the next cycle through the NO to YES
+    // edge; left set, it was a no-op and was then wiped. A cycle that throws sets it again. One chained cycle per outside
+    // request, as on macOS 26.1 (Mac probe X37: a sibling dirtied from -layout or drawRect: gets one extra layout; a view
+    // that re-dirties itself in -layout gets 2 -layout calls in total, then none). A cycle is chained when no request came
+    // from outside a cycle since the last one (a timer, an event or the direct call in -nextEventMatchingMask: that finds
+    // only what a cycle left); an outside request starts the count over. After kMaxChainedCycles the flag stays set during
+    // the next cycle, whose requests are no-ops, so an always-dirty view stops costing cycles at each wakeup. While a window
+    // is held at the cap, other views' in-cycle requests in it wait for the next outside request.
+    // Test: tests/appkit-layout-wakeup.m
+    if (NS_EXTRA(NSWindow, self)->_requestedOutsideCycle) {
+        NS_EXTRA(NSWindow, self)->_requestedOutsideCycle = NO;
+        *chained = 0;
+    }
+    BOOL limited = *chained >= kMaxChainedCycles;
+    BOOL completed = NO;
+    NS_EXTRA(NSWindow, self)->_inDisplayCycle = YES;
+    if (!limited)
+        [self setViewsNeedDisplay: NO];
+    @try {
         [self _fitContentSizeToConstraints];
         [_backgroundView layoutSubtreeIfNeeded];
+        [self _displayViews];
+        completed = YES;
+    } @finally {
+        if (limited) {
+            [self setViewsNeedDisplay: NO];
+        } else {
+            if (!completed)
+                [self setViewsNeedDisplay: YES];
+            *chained = [self viewsNeedDisplay] ? *chained + 1 : 0;
+        }
+        NS_EXTRA(NSWindow, self)->_inDisplayCycle = NO;
     }
-    [self displayIfNeeded];
 }
 
 - (void) layoutIfNeeded {
