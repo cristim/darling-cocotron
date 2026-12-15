@@ -1310,6 +1310,7 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
         [subview0 setHidden: NO];
         [subview1 setHidden: NO];
         [self _adjustSubviewLengths];
+        [self _recordArrangement];
         [self setNeedsDisplay: YES];
         [self _postNoteDidResize];
         return;
