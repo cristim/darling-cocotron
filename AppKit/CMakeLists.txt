@@ -461,6 +461,7 @@ set(AppKit_sources
 	NSAccessibility.m
 	NSAccessibilityProtocols.m
 	NSAppearance.m
+	NSAdaptiveImageGlyph.m
 	NSAccessibilityCustomAction.m
 	NSAccessibilityCustomRotor.m
 	NSAccessibilityElement.m
