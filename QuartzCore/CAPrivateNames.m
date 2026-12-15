@@ -63,3 +63,9 @@ NSString *const kCADisplayModeGamutBT2020 = @"GamutBT2020";
 __attribute__((visibility("default"))) CALayer *CALayerGetSuperlayer(CALayer *layer) {
     return [layer superlayer];
 }
+
+// Private function (SwiftUICore imports it), not in the public documentation. Observed on macOS 26.1
+// (dlsym probe X27): returns the layer's delegate (+0, unretained), nil for a layer without one or NULL.
+__attribute__((visibility("default"))) id CALayerGetDelegate(CALayer *layer) {
+    return [layer delegate];
+}
