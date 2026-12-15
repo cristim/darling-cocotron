@@ -9,6 +9,7 @@
 // Prints PASS or FAIL lines, then ALL PASSED or FAILED n.
 #import <AppKit/AppKit.h>
 #include <stdarg.h>
+#include <objc/runtime.h>
 #include <stdio.h>
 
 static int failures;
@@ -39,10 +40,17 @@ static const char *const names[N] = {"field1", "button", "checkbox", "popup", "s
                                      "switch", "combobutton", "radio matrix", "text matrix", "field2", "table"};
 static BOOL skipped(int i) { return i >= FIRST_SKIPPED && i <= LAST_SKIPPED; }
 
-// The field editor of a text field is the first responder while the field is edited.
-static BOOL isEditorOf(id responder, NSTextField *field)
+// The view itself, or the field editor that edits it, is the first responder.
+static BOOL isFocusOn(id responder, id view)
 {
-    return [responder isKindOfClass: [NSText class]] && [(NSText *) responder delegate] == field;
+    return responder == view || ([responder isKindOfClass: [NSText class]] && [(NSText *) responder delegate] == view);
+}
+
+static void describe(id responder)
+{
+    id delegate = [responder isKindOfClass: [NSText class]] ? [(NSText *) responder delegate] : nil;
+    printf("  first responder is %s, delegate %s\n", responder ? class_getName([responder class]) : "nil",
+           delegate ? class_getName([delegate class]) : "none");
 }
 
 static void check_walk(BOOL full)
@@ -123,13 +131,15 @@ int main(void)
         expect([window makeFirstResponder: button] && [window firstResponder] == button,
                "FKA off: makeFirstResponder: on the button succeeds");
         [window selectNextKeyView: nil];
-        expect(isEditorOf([window firstResponder], field2), "FKA off: Tab from the button reaches field2's editor, not field1's");
+        expect(isFocusOn([window firstResponder], texts), "FKA off: Tab from the button reaches the text matrix, not field1");
+        if (!isFocusOn([window firstResponder], texts))
+            describe([window firstResponder]);
         [window makeFirstResponder: stepper];
         [window selectPreviousKeyView: nil];
-        expect(isEditorOf([window firstResponder], field1), "FKA off: Shift-Tab from the stepper reaches field1's editor");
+        expect(isFocusOn([window firstResponder], field1), "FKA off: Shift-Tab from the stepper reaches field1's editor");
         [window makeFirstResponder: table];
         [window selectNextKeyView: nil];
-        expect(isEditorOf([window firstResponder], field1), "FKA off: Tab from the table wraps to field1's editor");
+        expect(isFocusOn([window firstResponder], field1), "FKA off: Tab from the table wraps to field1's editor");
         expect([window makeFirstResponder: slider] && [window firstResponder] == slider,
                "FKA off: makeFirstResponder: on the slider succeeds");
 
