@@ -3784,3 +3784,12 @@ NSNotificationName const NSApplicationDidChangeOcclusionStateNotification = @"NS
 
 // Values observed on macOS 26.1 (black-box probe of the exported symbols).
 NSString *const NSApplicationDidChangeAccessibilityEnhancedUserInterfaceNotification = @"NSApplicationDidChangeAccessibilityEnhancedUserInterfaceNotification";
+
+#import <AppKit/NSCalledStandins-Private.h>
+
+// Observed on macOS 26.1: called with a block, returns the block itself, which did not fire within 0.5 s.
+// GUESS: the real semantics (idle-time callback, token for _NSUpdateCycleUnregisterIdleObserver) are unknown,
+// so this neither schedules nor fires the block. The returned copy is autoreleased (+0 to callers).
+id _NSUpdateCycleRegisterIdleObserver(id block) {
+    return [[block copy] autorelease];
+}
