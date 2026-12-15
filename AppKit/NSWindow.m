@@ -3476,10 +3476,17 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 
 // Lays out the entire window view tree (including titlebar/toolbar views under _backgroundView,
 // as observed on macOS 26.1 in Mac probe X39). Constraint updates run via _fitContentSizeToConstraints
-// and layoutSubtreeIfNeeded only when layout inputs changed, keeping idle display cycles O(1).
+// (or directly when _contentView is nil or the window is miniaturized) and layoutSubtreeIfNeeded only
+// when layout inputs changed, keeping idle display cycles O(1).
 - (void) layoutIfNeeded {
+    NSView *root = _backgroundView != nil ? _backgroundView : _contentView;
     [self _fitContentSizeToConstraints];
-    [(_backgroundView != nil ? _backgroundView : _contentView) layoutSubtreeIfNeeded];
+    if ((_contentView == nil || [self isMiniaturized]) &&
+        root != nil &&
+        DarlingLayoutLastGeneration(root, DarlingLayoutKindLayout) != DarlingLayoutGeneration()) {
+        [self updateConstraintsIfNeeded];
+    }
+    [root layoutSubtreeIfNeeded];
 }
 
 - (void) display {
