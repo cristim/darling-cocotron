@@ -540,6 +540,12 @@ static double repeatPreferenceMilliseconds(CFStringRef key) {
 
 - (void) keyboardEvent: (uint32_t) opcode arguments: (union wl_argument *) args {
     id<CGSNativeConnectionObserver> observer = [self observer];
+    static int keyDiag = -1; // DIAG (integration tree only)
+    if (keyDiag < 0)
+        keyDiag = getenv("CGS_WAYLAND_KEY_DIAG") != NULL;
+    if (keyDiag)
+        fprintf(stderr, "wl-key-diag: op %u usable %d focus %p key %u state %u\n", opcode, (int) [_keymap isUsable], _focus,
+                opcode == WP_KEYBOARD_EV_KEY ? args[2].u : 0, opcode == WP_KEYBOARD_EV_KEY ? args[3].u : 0);
     // A scroll frame that is not complete yet goes out before the key event that follows it.
     [(CGSConnectionWayland *) _connection flushPendingPointerEvents];
     // What the observer queued about the pointer before this event must go out first.
@@ -655,14 +661,19 @@ static double repeatPreferenceMilliseconds(CFStringRef key) {
                 [_connection flush];
                 break; // Modifiers are neither text nor repeatable keys.
             }
-            if ([self takeKeyAsHotKey: keycode pressed: pressed])
+            if ([self takeKeyAsHotKey: keycode pressed: pressed]) {
+                if (keyDiag)
+                    fprintf(stderr, "wl-key-diag: key %u taken as hot key\n", keycode);
                 break;
+            }
 
             // A dead key or the Compose key is not delivered: what the sequence produces is, as the characters of
             // the key that completes it, and the release of a key that was not delivered is not either.
             NSString *composed = nil;
             if (pressed) {
                 if ([_keymap composeKeycode: keycode text: &composed] == CGSKeyComposeConsumed) {
+                    if (keyDiag)
+                        fprintf(stderr, "wl-key-diag: key %u consumed by compose\n", keycode);
                     [_composingKeys addObject: [NSNumber numberWithUnsignedInt: keycode]];
                     break;
                 }
@@ -670,6 +681,8 @@ static double repeatPreferenceMilliseconds(CFStringRef key) {
                 [_composingKeys removeObject: [NSNumber numberWithUnsignedInt: keycode]];
                 break;
             }
+            if (keyDiag)
+                fprintf(stderr, "wl-key-diag: post key %u pressed %d modifier %d\n", keycode, pressed, modifier);
             [self postKeyEventForKeycode: keycode pressed: pressed repeat: NO serial: pressed ? serial : 0 text: composed];
             if (pressed && _repeatRate > 0 && [_keymap keyRepeats: keycode])
                 [self startKeyRepeat: keycode];
