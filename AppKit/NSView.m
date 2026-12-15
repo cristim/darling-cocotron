@@ -5051,6 +5051,7 @@ static CGFloat backingScaleFactor(NSView *view) {
 }
 
 - (void) _subviewIntrinsicContentSizeDidChange: (NSView *) subview {
+    [[self superview] _subviewIntrinsicContentSizeDidChange: self];
 }
 
 - (NSArray *) constraints {
