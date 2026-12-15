@@ -1,14 +1,14 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // -[NSView _internalAppIntentsIntelligenceProvider] and -_setInternalAppIntentsIntelligenceProvider:, methods that are not in
-// the public headers and that the AppIntents glue Apple Notes loads sends to a view. Without them the call is an unrecognized
+// the public headers. The AppIntents glue that Apple Notes loads sends the getter to a view; without it the call is an unrecognized
 // selector and Notes aborts.
 //
 // Observed on macOS 26.1 (black-box probe P36): NSView and every subclass tried (plain, in a window, a window's content view, a
 // custom subclass, NSTextView) respond to both selectors and the getter returns nil for a view that was never given a provider;
 // NSWindow, NSViewController, NSResponder and NSApplication respond to neither.
-// GUESS: after the setter was given an object the getter returns that same object, and the setter retains it. The probe never
-// set a provider, so those checks are not backed by an observation on macOS.
+// GUESS: after the setter was given an object the getter returns that same object, the setter retains it and releases the one it
+// replaces. The probe never set a provider, so those checks are not backed by an observation on macOS.
 //
 // Needs a display. No ARC. Prints PASS/FAIL lines.
 #import <AppKit/AppKit.h>
@@ -92,6 +92,27 @@ int main(void) { @autoreleasepool {
     expectResult(!gProviderDeallocated, "the view keeps the provider alive");
     [owner release];
     expectResult(gProviderDeallocated, "the provider is released when the view is deallocated");
+
+    // GUESS (see the header): the setter releases the provider it replaces, whether by nil or by another object.
+    gProviderDeallocated = NO;
+    NSView *clearing = [[NSView alloc] initWithFrame: NSZeroRect];
+    tracked = [[TrackedProvider alloc] init];
+    [clearing _setInternalAppIntentsIntelligenceProvider: tracked];
+    [tracked release];
+    expectResult(!gProviderDeallocated, "the view keeps the provider alive until it is replaced");
+    [clearing _setInternalAppIntentsIntelligenceProvider: nil];
+    expectResult(gProviderDeallocated, "setting nil releases the old provider");
+
+    gProviderDeallocated = NO;
+    tracked = [[TrackedProvider alloc] init];
+    [clearing _setInternalAppIntentsIntelligenceProvider: tracked];
+    [tracked release];
+    id replacement = [[NSObject alloc] init];
+    [clearing _setInternalAppIntentsIntelligenceProvider: replacement];
+    expectResult(gProviderDeallocated, "setting another object releases the old provider");
+    expectResult([clearing _internalAppIntentsIntelligenceProvider] == replacement, "the replacement is returned");
+    [clearing release];
+    [replacement release];
 
     printf("%s\n", failures == 0 ? "ALL PASS" : "SOME FAILED");
     return failures == 0 ? 0 : 1;

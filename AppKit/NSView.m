@@ -884,7 +884,10 @@ typedef struct __VFlags {
     for (NSGestureRecognizer *recognizer in NS_EXTRA(NSView, self)->_gestureRecognizers)
         [recognizer _setView: nil];
     [NS_EXTRA(NSView, self)->_gestureRecognizers release];
-    [NS_EXTRA(NSView, self)->_appIntentsIntelligenceProvider release];
+    // The provider's own -dealloc may call the setter back on this view, so the field is cleared before the release.
+    id provider = NS_EXTRA(NSView, self)->_appIntentsIntelligenceProvider;
+    NS_EXTRA(NSView, self)->_appIntentsIntelligenceProvider = nil;
+    [provider release];
 
     NS_EXTRA_FREE(NSView, self);
     [super dealloc];
@@ -5641,8 +5644,8 @@ static id anchorForView(NSView *view, Class anchorClass, NSLayoutAttribute attri
     configureLayerMask(self);
 }
 
-// Methods that are not in the public headers (the AppIntents glue that Apple Notes loads sends them to a view; without them the
-// call is an unrecognized selector and the program aborts). Observed on macOS 26.1 (black-box probe P36): NSView and every
+// Methods that are not in the public headers (the AppIntents glue that Apple Notes loads sends the getter to a view; without it
+// the call is an unrecognized selector and the program aborts). Observed on macOS 26.1 (black-box probe P36): NSView and every
 // subclass tried (plain, in a window, a window's content view, a custom subclass, NSTextView) respond to both methods and the
 // getter returns nil for a view that was never given a provider; NSWindow, NSViewController, NSResponder and NSApplication
 // respond to neither.
