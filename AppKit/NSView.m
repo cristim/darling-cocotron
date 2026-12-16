@@ -122,6 +122,7 @@ static CGFloat backingScaleFactor(NSView *view);
 - (void) _createLayersInTreeIfNeeded;
 - (void) _removeLayerBackedViewsFromTree;
 - (void) _layerBackSubviewsOverLayerBackedSiblings;
+- (void) _didChangeHiddenStateOfSubview: (NSView *) subview;
 @end
 
 @implementation _NSDisplayLinkTarget
@@ -1696,8 +1697,12 @@ static void sendHiddenStateChange(NSView *view, BOOL hidden) {
         BOOL hidden = [self isHiddenOrHasHiddenAncestor];
         if (hidden != wasHidden)
             sendHiddenStateChange(self, hidden);
+        [_superview _didChangeHiddenStateOfSubview: self];
         [NSViewController _didPerformAppearanceTransitions: appearance];
     }
+}
+
+- (void) _didChangeHiddenStateOfSubview: (NSView *) subview {
 }
 
 - (void) viewDidHide {
