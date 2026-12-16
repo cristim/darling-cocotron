@@ -30,7 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Onyx2D/O2Font.h>
 #import <CoreText/KTFont.h>
-#import <AppKit/NSPrivateConstants.h>
+#import <CoreText/CTFontSPI.h>
 
 NSNotificationName NSFontSetChangedNotification =
         @"NSFontSetChangedNotification";
@@ -388,44 +388,27 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
     return [self systemFontOfSize: size weight: weight];
 }
 
-// Point sizes of the macOS text styles in Apple's Human Interface Guidelines
-// (typography, built-in text styles); headline is the bold 13 point style.
-// The system's "preferred size" setting does not exist here, so this is always
-// the default size. An unknown style gets the body font, as the system does
-// for a style it cannot place. The options are ignored: the only documented
-// key concerns adaptive image glyphs.
 + (NSFont *) preferredFontForTextStyle: (NSFontTextStyle) style
-                               options: (NSDictionary *) options {
-    static const struct { NSString *const *style; CGFloat size; } sizes[] = {
-        { &NSFontTextStyleLargeTitle, 26 },
-        { &NSFontTextStyleTitle1, 22 },
-        { &NSFontTextStyleTitle2, 17 },
-        { &NSFontTextStyleTitle3, 15 },
-        { &NSFontTextStyleSubheadline, 11 },
-        { &NSFontTextStyleBody, 13 },
-        { &NSFontTextStyleCallout, 12 },
-        { &NSFontTextStyleFootnote, 10 },
-        { &NSFontTextStyleCaption1, 10 },
-        { &NSFontTextStyleCaption2, 10 },
-    };
+                               options: (NSDictionary<NSFontTextStyleOptionKey, id> *) options {
+    (void) options;
+    CGFloat size = 0;
+    NSFontWeight weight = NSFontWeightRegular;
 
-    if ([style isEqualToString: NSFontTextStyleHeadline])
-        return [NSFont boldSystemFontOfSize: 13];
-    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
-        if ([style isEqualToString: *sizes[i].style])
-            return [NSFont systemFontOfSize: sizes[i].size];
-    return [NSFont systemFontOfSize: 13];
-}
-
-// GUESS, not in the public documentation: a private class method an app was seen to send; the signature is unverified.
-// Answered as the style's preferred font with the traits added to the ones it has, or that font if no such face exists.
-+ (NSFont *) preferredFontForTextStyle: (NSFontTextStyle) style
-                  addingSymbolicTraits: (NSFontSymbolicTraits) traits {
-    NSFont *font = [self preferredFontForTextStyle: style options: nil];
-    NSFontDescriptor *descriptor = [[font fontDescriptor]
-            fontDescriptorWithSymbolicTraits: [[font fontDescriptor] symbolicTraits] | traits];
-    NSFont *result = [NSFont fontWithDescriptor: descriptor size: [font pointSize]];
-    return result != nil ? result : font;
+    if (style != nil) {
+        size = CTFontDescriptorGetTextStyleSize((CFStringRef) style, NULL,
+                                                kCTFontTextStylePlatformMac, &weight, NULL);
+        // CoreText's text-style table does not include Callout; macOS HIG defines it as 12pt regular.
+        if (size <= 0 && [style isKindOfClass: [NSString class]] &&
+            [style isEqualToString: NSFontTextStyleCallout]) {
+            size = 12.0;
+            weight = NSFontWeightRegular;
+        }
+    }
+    if (size <= 0) {
+        size = [self systemFontSize];
+        weight = NSFontWeightRegular;
+    }
+    return [self systemFontOfSize: size weight: weight];
 }
 
 // The title bar font is the window title UI font: regular, 13 points by default
