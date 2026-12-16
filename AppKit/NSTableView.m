@@ -83,6 +83,7 @@ const CGFloat NSTableViewDefaultRowHeight = 17.0f;
 - (void) _setTextColorOfDataCell: (NSCell *) dataCell selected: (BOOL) selected;
 - (void) _willDisplayCell: (NSCell *) cell forTableColumn: (NSTableColumn *) column row: (NSInteger) row;
 - (void) _setObjectValueOfDataCell: (NSCell *) cell column: (NSTableColumn *) column row: (NSInteger) row;
+- (CGFloat) _widthOfRows;
 - (NSTableRowView *) _delegateRowViewForRow: (NSInteger) row;
 - (BOOL) _delegateSuppliesRowHeights;
 - (CGFloat) _delegateHeightOfRow: (NSInteger) row;
