@@ -1033,11 +1033,13 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         NS_EXTRA(NSTableView, self)->_rowHeights[i] = [self _effectiveRowHeight];
 
     [self tile];
+    [self invalidateIntrinsicContentSize];
 }
 
 - (void) setIntercellSpacing: (NSSize) size {
     _intercellSpacing = size;
     [self setNeedsDisplay: YES];
+    [self invalidateIntrinsicContentSize];
 }
 
 - (void) setBackgroundColor: (NSColor *) color {
@@ -1658,6 +1660,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         free(NS_EXTRA(NSTableView, self)->_rowHeights);
         NS_EXTRA(NSTableView, self)->_rowHeights = NULL;
         NS_EXTRA(NSTableView, self)->_rowHeightsCount = 0;
+        [self invalidateIntrinsicContentSize];
         return;
     }
 
@@ -1734,6 +1737,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
             [self _cellViewAtColumn: (col == 0xFFFFFF ? 0 : col) row: r make: NO];
     }
     [self setNeedsDisplay: YES];
+    [self invalidateIntrinsicContentSize];
 }
 
 - (void) beginUpdates {
@@ -1836,6 +1840,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
          ([selection count] == 0 && !NS_EXTRA(NSTableView, self)->_allowsEmptySelection && numberOfRows > 0 &&
           [NS_EXTRA(NSTableView, self)->_selectedColumns count] == 0)))
         [self _setSelectedRowIndexes: selection];
+    [self invalidateIntrinsicContentSize];
 }
 
 - (void) reloadData {
@@ -4145,6 +4150,10 @@ static void markSubtreeNeedsDisplay(NSView *view) {
     for (NSInteger i = 0; i < rows; i++)
         height += rowHeightAtIndex(self, i) + _intercellSpacing.height;
     return height;
+}
+
+- (NSSize) intrinsicContentSize {
+    return NSMakeSize(NSViewNoIntrinsicMetric, [self _totalHeightOfTableView]);
 }
 
 - (id) _styleData {
