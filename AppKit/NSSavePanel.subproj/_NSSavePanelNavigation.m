@@ -1002,9 +1002,12 @@ static CGFloat accessoryAreaBottom(void) {
             NSURL *entry = [entries objectAtIndex: i];
             if ([[entry lastPathComponent] isEqual: selectName] &&
                 [self _isEnabledURL: entry
-                        isDirectory: [_source isDirectoryEntry: entry]])
+                        isDirectory: [_source isDirectoryEntry: entry]]) {
                 [_list selectRowIndexes: [NSIndexSet indexSetWithIndex: i]
                    byExtendingSelection: NO];
+                [_list scrollRowToVisible: i];
+                break;
+            }
         }
     }
 }
