@@ -133,8 +133,8 @@ static id s_findTarget = nil;
 
 @implementation _NSFindPanelController
 
-+ (void) showFindPanelForTarget: (id) textView {
-    s_findTarget = textView;
++ (void) showFindPanelForTarget: (id) target {
+    s_findTarget = target;
     NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
 
     if (s_findPanel == nil) {
@@ -175,8 +175,8 @@ static id s_findTarget = nil;
     }
 
     NSString *initialText = @"";
-    if ([textView selectedRange].length > 0) {
-        initialText = [[textView string] substringWithRange: [textView selectedRange]];
+    if ([target selectedRange].length > 0) {
+        initialText = [[target string] substringWithRange: [target selectedRange]];
     } else {
         initialText = [findPboard stringForType: NSStringPboardType] ?: @"";
     }
@@ -2662,6 +2662,10 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
         return NSMakeRange(0, 0);
 
     return [[NS_EXTRA(NSTextView, self)->_selectedRanges objectAtIndex: 0] rangeValue];
+}
+
+- (NSRange) firstSelectedRange {
+    return [self selectedRange];
 }
 
 - (void) setDelegate: delegate {
