@@ -34,7 +34,11 @@ static char textCheckingControllerKey;
     return _client;
 }
 
-// GUESS: the method names of Apple's controller (invalidate, text change notifications, check actions) were not confirmed, so
+// Notes sends this in every launch run (nm-45); there is no checking state to drop, so it does nothing.
+- (void) invalidate {
+}
+
+// GUESS: the other method names of Apple's controller (text change notifications, check actions) were not confirmed, so
 // anything not declared above is logged once per selector and ignored.
 NS_STUB_FORWARDING
 

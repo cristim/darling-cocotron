@@ -8,6 +8,7 @@
 }
 
 - (instancetype)initWithClient:(id)client;
+- (void)invalidate;   // a no-op: nothing is checked here
 @property(readonly, assign) id client;   // not retained: the client owns the controller
 
 @end

@@ -789,14 +789,6 @@ static Class _rulerViewClass = nil;
     return NS_EXTRA(NSScrollView, self)->_hasBottomShadow;
 }
 
-- (BOOL) isFindBarVisible {
-    return NS_EXTRA(NSScrollView, self)->_findBarVisible;
-}
-
-- (void) setFindBarVisible: (BOOL) flag {
-    NS_EXTRA(NSScrollView, self)->_findBarVisible = flag;
-}
-
 - (void) dealloc {
     NSScrollViewMotion *motion = objc_getAssociatedObject(self, &NSScrollViewMotionKey);
     if (motion != nil) {

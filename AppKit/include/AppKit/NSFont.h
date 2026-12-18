@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSCell.h>
+#import <AppKit/NSFontDescriptor.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
@@ -102,6 +103,11 @@ typedef enum {
 + (NSFont *) paletteFontOfSize: (CGFloat) size;
 + (NSFont *) systemFontOfSize: (CGFloat) size;
 + (NSFont *) systemFontOfSize: (CGFloat) size weight: (CGFloat) weight;
++ (NSFont *) preferredFontForTextStyle: (NSFontTextStyle) style
+                               options: (NSDictionary *) options;
+// Private; the signature is a GUESS.
++ (NSFont *) preferredFontForTextStyle: (NSFontTextStyle) style
+                  addingSymbolicTraits: (NSFontSymbolicTraits) traits;
 + (NSFont *) titleBarFontOfSize: (CGFloat) size;
 + (NSFont *) toolTipsFontOfSize: (CGFloat) size;
 + (nullable NSFont *) userFontOfSize: (CGFloat) size;

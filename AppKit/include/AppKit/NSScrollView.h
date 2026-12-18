@@ -83,7 +83,6 @@ typedef NS_ENUM(NSInteger, NSScrollViewFindBarPosition) {
         BOOL _usesPredominantAxisScrolling;
         NSInteger _allowedPocketEdges;
         BOOL _hasBottomShadow;
-        BOOL _findBarVisible;
         NSView *_horizontalFloatingContainer;
         NSView *_verticalFloatingContainer;
         NSEdgeInsets _scrollerInsets;
@@ -181,9 +180,6 @@ typedef NS_ENUM(NSInteger, NSScrollViewFindBarPosition) {
 // Private AppKit property Notes sets from awakeFromNib; the value is stored, no shadow is drawn.
 - (void) setHasBottomShadow: (BOOL) flag;
 - (BOOL) hasBottomShadow;
-// The find bar container side of NSTextFinder; only the visibility is kept, nothing lays a find bar out yet. A setter
-// that is observed with KVO notifies by itself, so it does not call willChange/didChange.
-@property(getter = isFindBarVisible) BOOL findBarVisible;
 
 - (void) tile;
 - (void) reflectScrolledClipView: (NSClipView *) clipView;
