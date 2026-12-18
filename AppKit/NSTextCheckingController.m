@@ -38,8 +38,9 @@ static char textCheckingControllerKey;
 - (void) invalidate {
 }
 
-// GUESS: the other method names of Apple's controller (text change notifications, check actions) were not confirmed, so
-// anything not declared above is logged once per selector and ignored.
+// The documented methods (didChangeTextInRange:, checkTextInRange:types:options:, validAnnotations,
+// menuAtIndex:clickedOnSelection:effectiveRange:, spellCheckerDocumentTag) are not implemented; they go to the stub forwarding
+// below, which logs once per selector and answers nil or 0.
 NS_STUB_FORWARDING
 
 @end

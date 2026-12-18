@@ -27,12 +27,14 @@
 }
 
 - (NSInteger) numberOfClicksRequired {
-    NSInteger count = NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequired;
-    return count != 0 ? count : 1;
+    if (!NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequiredSet)
+        return 1; // GUESS: the default is not documented
+    return NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequired;
 }
 
 - (void) setNumberOfClicksRequired: (NSInteger) count {
     NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequired = count;
+    NS_EXTRA(NSClickGestureRecognizer, self)->_numberOfClicksRequiredSet = YES;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

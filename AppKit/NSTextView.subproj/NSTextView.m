@@ -5359,11 +5359,11 @@ enum {
     NS_EXTRA(NSTextView, self)->_writingToolsBehavior = behavior;
 }
 
-- (NSInteger) writingToolsAllowedInputOptions {
+- (NSUInteger) writingToolsAllowedInputOptions {
     return NS_EXTRA(NSTextView, self)->_writingToolsAllowedInputOptions;
 }
 
-- (void) setWritingToolsAllowedInputOptions: (NSInteger) options {
+- (void) setWritingToolsAllowedInputOptions: (NSUInteger) options {
     NS_EXTRA(NSTextView, self)->_writingToolsAllowedInputOptions = options;
 }
 

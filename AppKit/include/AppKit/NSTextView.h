@@ -205,7 +205,7 @@ typedef NS_ENUM(NSUInteger, NSFindPanelSubstringMatchType) {
         NSRange _pendingTypedRange;
         BOOL _applyAllTextCheckingResults;
         NSWritingToolsBehavior _writingToolsBehavior;
-        NSInteger _writingToolsAllowedInputOptions;
+        NSUInteger _writingToolsAllowedInputOptions;
         NSInteger _mathExpressionCompletionType;
     NS_EXTRA_IVARS_END_IN_SUPER(NSTextView)
 }
@@ -222,8 +222,8 @@ typedef NS_ENUM(NSUInteger, NSFindPanelSubstringMatchType) {
 @property(nonatomic) NSWritingToolsBehavior writingToolsBehavior API_AVAILABLE(macos(15.0));
 // Private AppKit query (macOS 15+); Writing Tools are unsupported.
 + (BOOL) _supportsWritingTools;
-// Stored only, default 0: an NSWritingToolsAllowedInputOptions set and an NSTextView.MathExpressionCompletionType (GUESS: both are NSInteger-sized enums in the SDK).
-@property(nonatomic) NSInteger writingToolsAllowedInputOptions API_AVAILABLE(macos(15.0));
+// Stored only, default 0: an NSWritingToolsAllowedInputOptions set and an NSTextView.MathExpressionCompletionType (GUESS: the first is an NS_OPTIONS set, so NSUInteger; the second is an NSInteger-sized enum).
+@property(nonatomic) NSUInteger writingToolsAllowedInputOptions API_AVAILABLE(macos(15.0));
 @property(nonatomic) NSInteger mathExpressionCompletionType API_AVAILABLE(macos(15.0));
 
 - (void) setNeedsDisplayInRect: (NSRect) rect avoidAdditionalLayout: (BOOL) avoidLayout;

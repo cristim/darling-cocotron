@@ -6,7 +6,8 @@
 // size as +preferredFontForTextStyle:options: for several styles, with and without a bold trait, and that no traits gives a font whose
 // symbolic traits include those of the plain style font.
 // Build: clang -fobjc-arc -framework AppKit appkit-font-preferred-text-style-traits.m
-// Not covered: whether the bold face exists on the system, the options argument.
+// Not covered: the trait of the bold result is not checked, because the face may not exist on the system (the method then answers
+// the plain font) and Darling's descriptor may not report it; the options argument.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 

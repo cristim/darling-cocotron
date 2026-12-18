@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Cristian Magherusan-Stanciu
 //
-// Notes' text editor sends selectors that AppKit did not answer: NSClickGestureRecognizer numberOfClicksRequired, NSPressGestureRecognizer
+// Per the nm-44 batch (handover cl-notes-20261210.md) only -[NSImageView setSymbolScale:] was a run failure; the selectors here came from the
+// Notes selector survey of the same batch. Selectors AppKit did not answer: NSClickGestureRecognizer numberOfClicksRequired, NSPressGestureRecognizer
 // minimumPressDuration, +[NSTextInputContext localeForInputSource:] (private, GUESS from one application's use: the result gets
 // hasPrefix:, so it is a string) and NSTextView writingToolsAllowedInputOptions / mathExpressionCompletionType (macOS 15 properties;
 // their integer types are GUESS). All are stored or answered only. GUESS: the default press duration is 0.5 s (not documented here),
@@ -25,6 +26,8 @@ int main(void) {
         CHECK([click numberOfClicksRequired] == 1);
         [click setNumberOfClicksRequired:2];
         CHECK([click numberOfClicksRequired] == 2);
+        [click setNumberOfClicksRequired:0];
+        CHECK([click numberOfClicksRequired] == 0);
 
         NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc] init];
         CHECK([press minimumPressDuration] == 0.5);

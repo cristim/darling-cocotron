@@ -26,7 +26,8 @@
 @interface NSClickGestureRecognizer : NSGestureRecognizer <NSCoding> {
     NS_LEGACY_IVAR_PAD(_NSClickGestureRecognizerReserved, 40)
     NS_EXTRA_IVARS_BEGIN(NSClickGestureRecognizer)
-        NSInteger _numberOfClicksRequired; // 0 until set: the count is 1
+        NSInteger _numberOfClicksRequired;
+        BOOL _numberOfClicksRequiredSet; // NO until set: the count is 1
     NS_SIDE_IVARS_END(NSClickGestureRecognizer)
 }
 
