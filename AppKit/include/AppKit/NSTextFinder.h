@@ -73,12 +73,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Legacy ObjC ABI (i386): instance size must stay 28 bytes, Apple's. Add new state to the extra struct, never as an ivar.
 @interface NSTextFinder : NSObject <NSCoding> {
-    NS_LEGACY_IVAR_PAD(_NSTextFinderReserved, 20)
+    NS_LEGACY_IVAR_PAD(_NSTextFinderReserved, 24 - sizeof(void *))
     NS_EXTRA_IVARS_BEGIN(NSTextFinder)
         id _client;
         id _findBarContainer;
         BOOL _incrementalSearchingEnabled;
         BOOL _dimContentView;
+        BOOL _findIndicatorNeedsUpdate;
     NS_EXTRA_IVARS_END(NSTextFinder)
 }
 
@@ -88,13 +89,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property(getter=isIncrementalSearchingEnabled) BOOL incrementalSearchingEnabled;
 @property BOOL incrementalSearchingShouldDimContentView;
 @property(readonly, copy) NSArray<NSValue *> *incrementalMatchRanges;
+// no find indicator is drawn: only remembered
+@property BOOL findIndicatorNeedsUpdate;
 
 + (void) drawIncrementalMatchHighlightInRect: (NSRect) rect;
 
 - (void) performAction: (NSTextFinderAction) op;
 - (BOOL) validateAction: (NSTextFinderAction) op;
 - (void) cancelFindIndicator;
-- (void) findIndicatorNeedsUpdate;
 - (void) noteClientStringWillChange;
 
 @end

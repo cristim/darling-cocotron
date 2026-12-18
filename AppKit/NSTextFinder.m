@@ -7,6 +7,7 @@
 @implementation NSTextFinder
 
 - (void) dealloc {
+    [_NSFindPanelController forgetTarget: self];
     NS_EXTRA_FREE(NSTextFinder, self);
     [super dealloc];
 }
@@ -43,6 +44,14 @@
     NS_EXTRA(NSTextFinder, self)->_dimContentView = dim;
 }
 
+- (BOOL) findIndicatorNeedsUpdate {
+    return NS_EXTRA(NSTextFinder, self)->_findIndicatorNeedsUpdate;
+}
+
+- (void) setFindIndicatorNeedsUpdate: (BOOL) needsUpdate {
+    NS_EXTRA(NSTextFinder, self)->_findIndicatorNeedsUpdate = needsUpdate;
+}
+
 - (NSArray *) incrementalMatchRanges {
     return [NSArray array];
 }
@@ -56,14 +65,21 @@
 
 // The client's selection: firstSelectedRange, else the first of selectedRanges, else an insertion point at 0.
 static NSRange clientSelection(id client) {
-    if ([client respondsToSelector: @selector(firstSelectedRange)])
-        return [client firstSelectedRange];
-    if ([client respondsToSelector: @selector(selectedRanges)]) {
+    NSRange range = NSMakeRange(0, 0);
+    if ([client respondsToSelector: @selector(firstSelectedRange)]) {
+        range = [client firstSelectedRange];
+    } else if ([client respondsToSelector: @selector(selectedRanges)]) {
         NSArray *ranges = [client selectedRanges];
         if ([ranges count] > 0)
-            return [[ranges objectAtIndex: 0] rangeValue];
+            range = [[ranges objectAtIndex: 0] rangeValue];
     }
-    return NSMakeRange(0, 0);
+    // a stale selection past the end of the string becomes an insertion point at the end
+    NSUInteger length = [client respondsToSelector: @selector(string)] ? [[client string] length] : 0;
+    if (range.location > length)
+        range = NSMakeRange(length, 0);
+    else if (NSMaxRange(range) > length)
+        range.length = length - range.location;
+    return range;
 }
 
 static void logOnce(BOOL *logged, NSString *what) {
@@ -114,9 +130,12 @@ static void findInDirection(id client, BOOL backwards) {
         }
         break;
     }
+    // Divergence: macOS shows a find bar in findBarContainer; Darling shows NSTextView's find panel, with or without a container.
     case NSTextFinderActionShowFindInterface:
+        [_NSFindPanelController showFindPanelForTarget: self];
+        break;
     case NSTextFinderActionHideFindInterface:
-        // the find panel is shown here in a later commit
+        [_NSFindPanelController hideFindPanelForTarget: self];
         break;
     default: {
         static BOOL logged;
@@ -142,11 +161,23 @@ static void findInDirection(id client, BOOL backwards) {
     }
 }
 
+// The panel's target protocol. NSFindPanelAction 1/2/3/7 equal NSTextFinderAction 1/2/3/7, so the tag passes through.
+- (NSString *) string {
+    id client = [self client];
+    return [client respondsToSelector: @selector(string)] ? [client string] : @"";
+}
+
+- (NSRange) selectedRange {
+    return clientSelection([self client]);
+}
+
+- (void) performFindPanelAction: (id) sender {
+    [self performAction: (NSTextFinderAction) [sender tag]];
+}
+
 - (void) cancelFindIndicator {
 }
 
-- (void) findIndicatorNeedsUpdate {
-}
 
 - (void) noteClientStringWillChange {
 }
