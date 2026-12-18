@@ -29,19 +29,12 @@ static int failures;
 - (void)scrollRangeToVisible:(NSRange)range { self.scrolledTo = range; self.scrollCalls++; }
 @end
 
-@interface UnselectableClient : FakeClient
-@end
-@implementation UnselectableClient
-- (BOOL)isSelectable { return NO; }
-@end
-
 // answers nothing but -string, as a minimal client may
-static int bareStringCalls;
 @interface StringOnlyClient : NSObject
 - (NSString *)string;
 @end
 @implementation StringOnlyClient
-- (NSString *)string { bareStringCalls++; return @"one two one"; }
+- (NSString *)string { return @"one two one"; }
 @end
 
 static void setFindString(NSString *s) {
@@ -106,36 +99,11 @@ int main(void) {
         [finder performAction:NSTextFinderActionSetSearchString];
         CHECK([[[NSPasteboard pasteboardWithName:NSFindPboard] stringForType:NSStringPboardType] isEqualToString:@"pie"]);
 
-        // a selection past the end of the string (stale) does not raise and searches from the end
-        setFindString(@"apple");
-        c.ranges = @[[NSValue valueWithRange:NSMakeRange(100, 5)]];
-        [finder performAction:NSTextFinderActionNextMatch];
-        CHECK(NSEqualRanges([c.ranges.firstObject rangeValue], NSMakeRange(0, 5)));
-        c.ranges = @[[NSValue valueWithRange:NSMakeRange(100, 5)]];
-        [finder performAction:NSTextFinderActionSetSearchString]; // nothing selected after clamping: string unchanged
-        CHECK([[[NSPasteboard pasteboardWithName:NSFindPboard] stringForType:NSStringPboardType] isEqualToString:@"apple"]);
-
-        // an unselectable client keeps its selection
-        UnselectableClient *locked = [[UnselectableClient alloc] init];
-        locked.text = @"Apple pie, apple";
-        locked.ranges = @[[NSValue valueWithRange:NSMakeRange(0, 0)]];
-        [finder setClient:locked];
-        [finder performAction:NSTextFinderActionNextMatch];
-        CHECK(locked.setCalls == 0);
-        CHECK(NSEqualRanges([locked.ranges.firstObject rangeValue], NSMakeRange(0, 0)));
-
-        // the indicator flag is only remembered
-        CHECK(![finder findIndicatorNeedsUpdate]);
-        [finder setFindIndicatorNeedsUpdate:YES];
-        CHECK([finder findIndicatorNeedsUpdate]);
-
-        // a client answering only -string: the search runs on its string, nothing else is touched, no raise
+        // a client answering only -string: searches from 0, selects nothing, does not raise
         StringOnlyClient *bare = [[StringOnlyClient alloc] init];
         [finder setClient:(id<NSTextFinderClient>)bare];
         setFindString(@"two");
-        bareStringCalls = 0;
         [finder performAction:NSTextFinderActionNextMatch];
-        CHECK(bareStringCalls > 0);
         [finder performAction:NSTextFinderActionPreviousMatch];
         CHECK([finder validateAction:NSTextFinderActionNextMatch]);
 

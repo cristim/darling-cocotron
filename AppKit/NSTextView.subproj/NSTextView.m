@@ -127,14 +127,20 @@ NSString *const NSTouchBarItemIdentifierTextList =
 - (void) _registerAttributesUndoForRange: (NSRange) range;
 @end
 
+@interface _NSFindPanelController : NSObject
++ (void) showFindPanelForTextView: (NSTextView *) textView;
++ (void) findNext: (id) sender;
++ (void) findPrevious: (id) sender;
+@end
+
 static NSPanel *s_findPanel = nil;
 static NSTextField *s_findField = nil;
-static id s_findTarget = nil;
+static NSTextView *s_targetTextView = nil;
 
 @implementation _NSFindPanelController
 
-+ (void) showFindPanelForTarget: (id) textView {
-    s_findTarget = textView;
++ (void) showFindPanelForTextView: (NSTextView *) textView {
+    s_targetTextView = textView;
     NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
 
     if (s_findPanel == nil) {
@@ -187,16 +193,6 @@ static id s_findTarget = nil;
     [s_findField selectText: nil];
 }
 
-+ (void) hideFindPanelForTarget: (id) target {
-    if (s_findTarget == target)
-        [s_findPanel orderOut: nil];
-}
-
-+ (void) forgetTarget: (id) target {
-    if (s_findTarget == target)
-        s_findTarget = nil;
-}
-
 + (void) findNext: (id) sender {
     NSString *text = [s_findField stringValue];
     if ([text length] > 0) {
@@ -206,7 +202,7 @@ static id s_findTarget = nil;
     }
     NSMenuItem *dummy = [[[NSMenuItem alloc] initWithTitle: @"" action: NULL keyEquivalent: @""] autorelease];
     [dummy setTag: NSFindPanelActionNext];
-    [s_findTarget performFindPanelAction: dummy];
+    [s_targetTextView performFindPanelAction: dummy];
 }
 
 + (void) findPrevious: (id) sender {
@@ -218,7 +214,7 @@ static id s_findTarget = nil;
     }
     NSMenuItem *dummy = [[[NSMenuItem alloc] initWithTitle: @"" action: NULL keyEquivalent: @""] autorelease];
     [dummy setTag: NSFindPanelActionPrevious];
-    [s_findTarget performFindPanelAction: dummy];
+    [s_targetTextView performFindPanelAction: dummy];
 }
 
 @end
@@ -4219,7 +4215,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
     }
 
     if (action == NSFindPanelActionShowFindPanel) {
-        [_NSFindPanelController showFindPanelForTarget: self];
+        [_NSFindPanelController showFindPanelForTextView: self];
         return;
     }
 
