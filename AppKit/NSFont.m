@@ -30,6 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Onyx2D/O2Font.h>
 #import <CoreText/KTFont.h>
+#import <AppKit/NSPrivateConstants.h>
 #import <CoreText/CTFontSPI.h>
 
 NSNotificationName NSFontSetChangedNotification =
@@ -410,6 +411,17 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
         weight = NSFontWeightRegular;
     }
     return [self systemFontOfSize: size weight: weight];
+}
+
+// GUESS, not in the public documentation: a private class method an app was seen to send; the signature is unverified.
+// Answered as the style's preferred font with the traits added to the ones it has, or that font if no such face exists.
++ (NSFont *) preferredFontForTextStyle: (NSFontTextStyle) style
+                  addingSymbolicTraits: (NSFontSymbolicTraits) traits {
+    NSFont *font = [self preferredFontForTextStyle: style options: nil];
+    NSFontDescriptor *descriptor = [[font fontDescriptor]
+            fontDescriptorWithSymbolicTraits: [[font fontDescriptor] symbolicTraits] | traits];
+    NSFont *result = [NSFont fontWithDescriptor: descriptor size: [font pointSize]];
+    return result != nil ? result : font;
 }
 
 // The title bar font is the window title UI font: regular, 13 points by default
