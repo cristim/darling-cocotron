@@ -2339,6 +2339,7 @@ static int setWindowDepth;
         [NSViewController _willPerformAppearanceTransitions: appearance];
         [self viewWillMoveToWindow: window];
 
+        [_window _forgetPendingCursorRectsForView: self];
         _window = window;
 
         if (NS_EXTRA(NSView, self)->_layerContext && _window == nil) {
