@@ -24,6 +24,19 @@ static int failures;
 - (void)setSelectedRanges:(NSArray *)ranges { self.ranges = ranges; }
 @end
 
+// Counts the panel's messages, so a message to a released target shows up as a count (or a crash) instead of silence.
+static int finderPanelCalls, viewPanelCalls;
+@interface CountingFinder : NSTextFinder
+@end
+@implementation CountingFinder
+- (void)performFindPanelAction:(id)sender { finderPanelCalls++; [super performFindPanelAction:sender]; }
+@end
+@interface CountingView : NSTextView
+@end
+@implementation CountingView
+- (void)performFindPanelAction:(id)sender { viewPanelCalls++; [super performFindPanelAction:sender]; }
+@end
+
 static NSPanel *findPanel(void) {
     for (NSWindow *w in [NSApp windows])
         if ([w isKindOfClass:[NSPanel class]] && [[w title] isEqualToString:@"Find"])
@@ -70,16 +83,37 @@ int main(void) {
         [finder performAction:NSTextFinderActionHideFindInterface];
         CHECK(![panel isVisible]);
 
-        // the panel must survive its target: Next after the finder is gone does nothing and does not crash
-        // the finder is created, used and released in its own pool, so it is really freed before the click
+        // the panel must survive its target: once the finder is freed (the weak reference clears, so -dealloc ran and
+        // forgot it) Next must not message it again. A message to freed memory is undefined, so this can only show up as a
+        // count or a crash, not be proved; the weak check makes the release itself certain.
+        __weak NSTextFinder *weakFinder = nil;
         @autoreleasepool {
-            NSTextFinder *temporary = [[NSTextFinder alloc] init];
+            NSTextFinder *temporary = [[CountingFinder alloc] init];
+            weakFinder = temporary;
             [temporary setClient:client];
             [temporary performAction:NSTextFinderActionShowFindInterface];
         }
+        CHECK(weakFinder == nil);
+        int before = finderPanelCalls;
         client.ranges = @[[NSValue valueWithRange:NSMakeRange(0, 0)]];
         [buttonTitled([panel contentView], @"Next") performClick:nil];
+        CHECK(finderPanelCalls == before);
         CHECK(NSEqualRanges([client.ranges.firstObject rangeValue], NSMakeRange(0, 0)));
+
+        // the same for a text view that is the panel's target
+        __weak NSTextView *weakView = nil;
+        @autoreleasepool {
+            NSTextView *view = [[CountingView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
+            weakView = view;
+            [view setString:@"alpha beta alpha"];
+            NSMenuItem *show = [[NSMenuItem alloc] initWithTitle:@"" action:NULL keyEquivalent:@""];
+            [show setTag:NSFindPanelActionShowFindPanel];
+            [view performFindPanelAction:show];
+        }
+        CHECK(weakView == nil);
+        int viewBefore = viewPanelCalls;
+        [buttonTitled([panel contentView], @"Next") performClick:nil];
+        CHECK(viewPanelCalls == viewBefore);
     }
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures != 0;

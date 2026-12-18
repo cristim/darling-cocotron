@@ -4,8 +4,7 @@
 @class NSString;
 
 // The find panel's Next/Previous: case-insensitive search for the string on NSFindPboard, starting after (before) `current` and
-// wrapping once. Selects nothing itself: returns YES and the match in *found, or beeps and returns NO. Shared by NSTextView and
-// NSTextFinder.
+// wrapping once. Selects nothing itself: returns YES and the match in *found, or beeps and returns NO. Used by NSTextView.
 BOOL _NSFindPanelSearch(NSString *text, NSRange current, BOOL backwards, NSRange *found);
 
 // NSTextView's find panel. The target is an NSTextView or an NSTextFinder: anything answering -string, -selectedRange and

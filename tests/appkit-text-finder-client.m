@@ -137,6 +137,18 @@ int main(void) {
         [finder performAction:NSTextFinderActionPreviousMatch];
         CHECK([finder validateAction:NSTextFinderActionNextMatch]);
 
+        // public stubs a caller may use: the indicator flag is only remembered, there are no incremental matches
+        CHECK(![finder findIndicatorNeedsUpdate]);
+        [finder setFindIndicatorNeedsUpdate:YES];
+        CHECK([finder findIndicatorNeedsUpdate]);
+        CHECK([[finder incrementalMatchRanges] count] == 0);
+        [NSTextFinder drawIncrementalMatchHighlightInRect:NSMakeRect(0, 0, 1, 1)];
+        // coding makes a plain finder
+        CHECK([finder conformsToProtocol:@protocol(NSCoding)]);
+        CHECK([finder respondsToSelector:@selector(encodeWithCoder:)]);
+        NSTextFinder *decoded = [[NSTextFinder alloc] initWithCoder:nil];
+        CHECK(decoded != nil && ![decoded findIndicatorNeedsUpdate]);
+
         [finder setClient:nil];
         CHECK(![finder validateAction:NSTextFinderActionNextMatch]);
     }
