@@ -26,6 +26,10 @@ static int failures;
 
 // Counts the panel's messages, so a message to a released target shows up as a count (or a crash) instead of silence.
 static int finderPanelCalls, viewPanelCalls;
+// NSTextFinder answers the find panel as its target when it has no find bar container; not in its public header.
+@interface NSTextFinder (FindPanelTarget)
+- (void)performFindPanelAction:(id)sender;
+@end
 @interface CountingFinder : NSTextFinder
 @end
 @implementation CountingFinder
