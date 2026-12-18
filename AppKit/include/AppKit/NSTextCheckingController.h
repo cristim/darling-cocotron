@@ -1,8 +1,6 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
-
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
  the Free Software Foundation, either version 3 of the License, or
@@ -28,7 +26,7 @@
 
 - (instancetype)initWithClient:(id)client;
 - (void)invalidate;   // a no-op: nothing is checked here
-// Not retained (Apple's is weak/unsafe): the text view owns the controller and outlives it.
+// Not retained: it dangles if the controller outlives its text view (the text view owns it).
 @property(readonly, assign) id client;
 
 @end
