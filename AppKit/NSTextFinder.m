@@ -1,5 +1,4 @@
 #import <AppKit/NSGraphics.h>
-#import <AppKit/NSMenuItem.h>
 #import <AppKit/NSPasteboard.h>
 #import <AppKit/NSTextFinder.h>
 #import <Foundation/NSObjCRuntime.h>
@@ -173,10 +172,7 @@ static void findInDirection(id client, BOOL backwards) {
 }
 
 - (void) performFindPanelAction: (id) sender {
-    NSTextFinderAction action = NSTextFinderActionShowFindInterface;
-    if ([sender respondsToSelector: @selector(tag)])
-        action = (NSTextFinderAction) [(NSMenuItem *) sender tag];
-    [self performAction: action];
+    [self performAction: (NSTextFinderAction) [sender tag]];
 }
 
 - (void) cancelFindIndicator {

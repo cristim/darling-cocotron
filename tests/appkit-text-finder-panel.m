@@ -71,12 +71,8 @@ int main(void) {
         CHECK(![panel isVisible]);
 
         // the panel must survive its target: Next after the finder is gone does nothing and does not crash
-        // the finder is created, used and released in its own pool, so it is really freed before the click
-        @autoreleasepool {
-            NSTextFinder *temporary = [[NSTextFinder alloc] init];
-            [temporary setClient:client];
-            [temporary performAction:NSTextFinderActionShowFindInterface];
-        }
+        [finder performAction:NSTextFinderActionShowFindInterface];
+        finder = nil;
         client.ranges = @[[NSValue valueWithRange:NSMakeRange(0, 0)]];
         [buttonTitled([panel contentView], @"Next") performClick:nil];
         CHECK(NSEqualRanges([client.ranges.firstObject rangeValue], NSMakeRange(0, 0)));

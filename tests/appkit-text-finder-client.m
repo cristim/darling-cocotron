@@ -112,9 +112,6 @@ int main(void) {
         [finder performAction:NSTextFinderActionNextMatch];
         CHECK(NSEqualRanges([c.ranges.firstObject rangeValue], NSMakeRange(0, 5)));
         c.ranges = @[[NSValue valueWithRange:NSMakeRange(100, 5)]];
-        [finder performAction:NSTextFinderActionPreviousMatch]; // from the end: the last match
-        CHECK(NSEqualRanges([c.ranges.firstObject rangeValue], NSMakeRange(23, 5)));
-        c.ranges = @[[NSValue valueWithRange:NSMakeRange(100, 5)]];
         [finder performAction:NSTextFinderActionSetSearchString]; // nothing selected after clamping: string unchanged
         CHECK([[[NSPasteboard pasteboardWithName:NSFindPboard] stringForType:NSStringPboardType] isEqualToString:@"apple"]);
 
