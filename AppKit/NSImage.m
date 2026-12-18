@@ -2591,14 +2591,6 @@ static NSUInteger scaledRepCacheBytes(NSArray *cache) {
     return image;
 }
 
-// Not in the public headers (GUESS from the name: the SF Symbols that are private to Apple's applications). There is no
-// symbol artwork for either set here, so it makes what the public name makes.
-+ (instancetype) imageWithPrivateSystemSymbolName: (NSString *) name
-                         accessibilityDescription: (NSString *) description
-{
-    return [self imageWithSystemSymbolName: name accessibilityDescription: description];
-}
-
 + (instancetype) imageWithSystemSymbolName: (NSString *) name
                              variableValue: (double) value
                   accessibilityDescription: (NSString *) description
