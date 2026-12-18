@@ -3834,5 +3834,15 @@ NSAboutPanelOptionKey const NSAboutPanelOptionApplicationVersion = @"Application
 NSString * const NSApplicationLaunchRemoteNotificationKey = @"NSApplicationLaunchRemoteNotificationKey";
 NSNotificationName const NSApplicationDidChangeOcclusionStateNotification = @"NSApplicationDidChangeOcclusionStateNotification";
 
+#import <AppKit/NSCalledStandins-Private.h>
+
+// Observed on macOS 26.1: called with a block, returns that same object, which did not fire within 0.5 s.
+// SwiftUI calls it with an observer object (SwiftUI.ScrollViewHelper, which does not implement copying), so the
+// argument is returned as is (+0), never copied. GUESS: the real semantics (idle-time callback, token for
+// _NSUpdateCycleUnregisterIdleObserver) are unknown, so nothing is scheduled or fired.
+id _NSUpdateCycleRegisterIdleObserver(id observer) {
+    return observer;
+}
+
 // Values observed on macOS 26.1 (black-box probe of the exported symbols).
 NSString *const NSApplicationDidChangeAccessibilityEnhancedUserInterfaceNotification = @"NSApplicationDidChangeAccessibilityEnhancedUserInterfaceNotification";

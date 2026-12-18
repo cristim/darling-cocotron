@@ -1370,7 +1370,10 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
             [self _recordPreferredLengthOfSubview: subview0];
             [self _recordPreferredLengthOfSubview: subview1];
         }
-        [self adjustSubviews];
+        [self _adjustSubviewLengths];
+        [self _recordArrangement];
+        [self setNeedsDisplay: YES];
+        [self _postNoteDidResize];
         return;
     }
 
@@ -1487,9 +1490,9 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
         resize1.size.height = newLength1;
     }
 
-    // QUIRK: setPosition:ofDividerAtIndex: never calls -adjustSubviews, even in a subclass that overrides it (Xcode's
-    // DVTSplitView does, and calls setPosition: from it, so calling it recurses until the stack overflows). When a
-    // every call posts one NSSplitViewWillResizeSubviewsNotification, after the delegate queries and before the frames
+    // QUIRK: setPosition:ofDividerAtIndex: never calls -adjustSubviews, even in a subclass that overrides it. A subclass
+    // whose -adjustSubviews calls setPosition:ofDividerAtIndex: would recurse until the stack overflows if it did.
+    // Every call posts one NSSplitViewWillResizeSubviewsNotification, after the delegate queries and before the frames
     // change, and one NSSplitViewDidResizeSubviewsNotification, both from inside the call: when a subview collapses or
     // comes back, when the divider moves, and when the position is the one it already has.
     // -mouseDown: therefore posts no pair of its own: each step of the drag is a setPosition call with its pair.
@@ -1499,8 +1502,9 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
     [self _postNoteWillResize];
 
     if (stateChanged) {
-        // A subview that comes back has the length it was given; record preferred lengths
-        // before adjustSubviews so holding-priority layout uses the newly uncollapsed size.
+        // A subview that comes back has the length it was given; the internal layout then lays everything out, dividers
+        // of collapsed subviews included. The preferred lengths are recorded first, so that holding-priority layout
+        // uses the newly uncollapsed size.
         [subview0 setHidden: hide0];
         [subview1 setHidden: hide1];
         if (!hide0)
@@ -1509,7 +1513,7 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
             [subview1 setFrame: resize1];
         if (recordLengths)
             [self _recordPreferredLengths];
-        [self adjustSubviews];
+        [self _adjustSubviewLengths];
     } else {
         if (!hide0) {
             [subview0 setFrame: resize0];
@@ -1522,6 +1526,7 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
         }
     }
 
+    [self _recordArrangement];
     if (recordLengths)
         [self _recordPreferredLengths];
     [self setNeedsDisplay: YES];

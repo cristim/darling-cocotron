@@ -236,6 +236,21 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
     return self;
 }
 
+- (void) encodeWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException format: @"%@ requires keyed coding", [self class]];
+
+    [coder encodeObject: _className forKey: @"NSClassNameForEntity"];
+    [coder encodeObject: _name forKey: @"NSEntityName"];
+    [coder encodeConditionalObject: _model forKey: @"NSManagedObjectModel"];
+    [coder encodeObject: _properties forKey: @"NSProperties"];
+    [coder encodeObject: _subentities forKey: @"NSSubentities"];
+    [coder encodeConditionalObject: _superentity forKey: @"NSSuperentity"];
+    [coder encodeObject: _userInfo forKey: @"NSUserInfo"];
+    [coder encodeObject: _versionHashModifier forKey: @"NSVersionHashModifier"];
+    [coder encodeBool: _isAbstract forKey: @"NSIsAbstract"];
+}
+
 - (void) dealloc {
     [_name release];
     [_className release];
