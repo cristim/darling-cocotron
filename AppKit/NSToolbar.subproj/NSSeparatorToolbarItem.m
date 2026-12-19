@@ -30,10 +30,8 @@
 @implementation NSSeparatorToolbarItem
 NS_STUB_FORWARDING
 
-// GUESS, not in the public documentation: a private class method an app was
-// seen to send this class. Answered as the public tracking separator item for
-// the same split view and divider (an NSToolbarItem, not an instance of this
-// class).
+// GUESS, not in the public documentation: a private class method a selector survey lists. Answered as the public
+// tracking separator item for the same split view and divider (an NSToolbarItem, not an instance of this class).
 + (NSToolbarItem *) separatorToolbarItemWithIdentifier: (NSToolbarItemIdentifier) identifier
                                   trackingSplitView: (NSSplitView *) splitView
                                        dividerIndex: (NSInteger) dividerIndex {
@@ -42,5 +40,4 @@ NS_STUB_FORWARDING
                                              splitView: splitView
                                           dividerIndex: dividerIndex];
 }
-
 @end

@@ -349,15 +349,14 @@ static NSView *copyToolbarItemView(NSView *view) {
     return NS_EXTRA(NSToolbarItem, self)->_menuFormRepresentation;
 }
 
-- (NSView *) view {
+// A private selector sent to toolbar items. Observed on macOS 26.7.3: an item created with an identifier answers nil until a view
+// is set, then that view.
+- (NSView *) _view {
     return NS_EXTRA(NSToolbarItem, self)->_view;
 }
 
-// GUESS, not in the public documentation: a private selector Notes sends an NSToolbarItem subclass; answered as the item's
-// view, or the view the toolbar shows it in when it has none.
-- (NSView *) _view {
-    NSView *view = NS_EXTRA(NSToolbarItem, self)->_view;
-    return view != nil ? view : (NSView *) NS_EXTRA(NSToolbarItem, self)->_enclosingView;
+- (NSView *) view {
+    return NS_EXTRA(NSToolbarItem, self)->_view;
 }
 
 // The view the toolbar shows, sizes and lays out for the item: the item's view. A subclass that draws its own view
