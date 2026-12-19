@@ -3326,7 +3326,9 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     if (viewsNeedDisplay && !NS_EXTRA(NSWindow, self)->_inDisplayCycle)
         NS_EXTRA(NSWindow, self)->_requestedOutsideCycle = YES;
     if (viewsNeedDisplay == NS_EXTRA(NSWindow, self)->_viewsNeedDisplay) {
-        // the desired state is already the active one; do nothing
+        // the desired state is already the active one; a request made inside a display cycle is kept for the cycle's end
+        if (viewsNeedDisplay && NS_EXTRA(NSWindow, self)->_inDisplayCycle)
+            NS_EXTRA(NSWindow, self)->_requestedInCycle = YES;
         return;
     } else if (!viewsNeedDisplay && NS_EXTRA(NSWindow, self)->_viewsNeedDisplay) {
         // if we're told we don't need to display, set that
@@ -3504,11 +3506,16 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 // a view whose needsLayout was set before then is laid out without another event or display request.
 // Test: tests/appkit-collection-view-scroll-position-none.m (a collection view set up before the window is ordered
 // front gets its content size).
+- (void) _deferredDisplayRequest {
+    [self setViewsNeedDisplay: YES];
+}
+
 - (void) _layoutAndDisplayIfNeeded {
     // Runs for a window that asked for a cycle (NSApplication calls this for every window at each wakeup); an app's own
     // setViewsNeedDisplay:NO means no cycle, layout included. The flag is cleared before the cycle so a request made during
     // it queues the next one (it was a no-op and then wiped). One chained cycle per outside request, as on macOS 26.1
-    // (X37); at the cap the flag stays set, so other views' requests made in that cycle are dropped until the next outside one.
+    // (X37); at the cap the flag stays set so that a request made in that cycle cannot chain another one at once, and the
+    // cycle ends by requesting display again one frame later when it saw such a request.
     if (![self isVisible] || [self isMiniaturized] || ![self viewsNeedDisplay] ||
         NS_EXTRA(NSWindow, self)->_inDisplayCycle)
         return;
@@ -3521,6 +3528,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     BOOL limited = *chained >= kMaxChainedCycles;
     BOOL completed = NO;
     NS_EXTRA(NSWindow, self)->_inDisplayCycle = YES;
+    NS_EXTRA(NSWindow, self)->_requestedInCycle = NO;
     if (!limited)
         [self setViewsNeedDisplay: NO];
     @try {
@@ -3536,6 +3544,13 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
                 [self setViewsNeedDisplay: YES];
         } else if (limited) {
             [self setViewsNeedDisplay: NO];
+            // A request made in the capped cycle is kept for the next frame rather than run at once, so an always-dirty
+            // view redraws at about the display rate, as on macOS, instead of every run-loop turn.
+            if (NS_EXTRA(NSWindow, self)->_requestedInCycle) {
+                [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(_deferredDisplayRequest) object: nil];
+                [self performSelector: @selector(_deferredDisplayRequest) withObject: nil afterDelay: 1.0 / 60
+                              inModes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+            }
         } else {
             if (!completed)
                 [self setViewsNeedDisplay: YES];
