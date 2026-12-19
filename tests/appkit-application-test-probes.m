@@ -1,5 +1,11 @@
-// Notes asks its NSApplication subclass isRunningTest and isLaunchedForTesting at launch. An app outside a test harness
-// answers NO to both (GUESS: nothing public documents either name); before this the calls were unrecognized selectors.
+// Copyright (C) 2026 Cristian Magherusan-Stanciu
+//
+// An application sends isRunningTest and isLaunchedForTesting to its NSApplication subclass at launch; before this commit both were
+// unrecognized selectors (launch log of the guest run). An app outside a test harness
+// answers NO to both (GUESS: nothing public documents either name). The test checks that a bare NSApplication subclass
+// responds to both and answers NO without raising.
+// Build: clang -fobjc-arc -framework AppKit appkit-application-test-probes.m
+// Not covered: a category that an application framework defines on NSApplication (it normally replaces these answers).
 #import <AppKit/AppKit.h>
 #include <stdlib.h>
 
