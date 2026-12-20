@@ -174,6 +174,7 @@ static StoredSize labelSize, buttonSize, systemSize, smallSystemSize;
 static CGFloat readStoredSize(StoredSize *size, NSString *property) {
     @synchronized([UIFont class]) {
         if (!size->isSet) {
+            size->isSet = YES;
             [NSException raise: NSInternalInconsistencyException
                         format: @"+[UIFont %@] was read before UIKit stored a size with its private setter", property];
         }
