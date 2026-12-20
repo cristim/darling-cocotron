@@ -1,0 +1,195 @@
+/* Copyright (c) 2006-2007 Christopher J. W. Lloyd
+                 2009 Markus Hitter <mah@jump-ing.de>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+
+#import <AppKit/NSImage.h>
+#import <AppKit/NSImageCell.h>
+#import <AppKit/NSImageView.h>
+#import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSRaise.h>
+
+@implementation NSImageView
+
++ (Class) cellClass {
+    return [NSImageCell class];
+}
+
+- (instancetype) initWithImage: (NSImage *) image {
+    if ((self = [super initWithFrame: NSMakeRect(0, 0, 0, 0)]) != nil)
+        [self setImage: image];
+    return self;
+}
+
++ (NSImageView *) imageViewWithImage: (NSImage *) image {
+    return [[[self alloc] initWithImage: image] autorelease];
+}
+
+- target {
+    return _target;
+}
+
+- (SEL) action {
+    return _action;
+}
+
+- (void) setTarget: target {
+    _target = target;
+}
+
+- (void) setAction: (SEL) action {
+    _action = action;
+}
+
+- (BOOL) allowsCutCopyPaste {
+    // Because cut, copy, paste isn't implemented yet ...
+    return NO;
+}
+
+- (BOOL) animates {
+    // Because animation isn't implemented yet ...
+    return NO;
+}
+
+- (NSImage *) image {
+    return [_cell image];
+}
+
+- (NSImageAlignment) imageAlignment {
+    return [_cell imageAlignment];
+}
+
+- (NSImageFrameStyle) imageFrameStyle {
+    return [_cell imageFrameStyle];
+}
+
+- (NSImageScaling) imageScaling {
+    return [_cell imageScaling];
+}
+
+- (BOOL) refusesFirstResponder {
+    // we don't have an NSCell
+    return YES;
+}
+
+- (BOOL) isEditable {
+    return [_cell isEditable];
+}
+
+- (void) setAllowsCutCopyPaste: (BOOL) allow {
+    if (allow != NO)
+        NSUnimplementedMethod();
+}
+
+- (void) setAnimates: (BOOL) flag {
+    if (flag != NO)
+        ; // NSUnimplementedMethod(); ignore until implemented
+}
+
+- (void) setEditable: (BOOL) flag {
+    [_cell setEditable: flag];
+}
+
+- (void) setImage: (NSImage *) image {
+    [_cell setImage: image];
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsDisplay: YES];
+}
+
+// The size of its image; a view without one asks for no size (the cell's own answer, 10000 by 10000, is not a size to lay out by).
+- (NSSize) intrinsicContentSize {
+    NSImage *image = [_cell image];
+    return image != nil ? [image size] : NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
+}
+
+- (void) setValuePath: (NSString *) path {
+    NSImage *image =
+            [[[NSImage alloc] initWithContentsOfFile: path] autorelease];
+    [_cell setImage: image];
+    [self setNeedsDisplay: YES];
+}
+
+- (void) setValueURL: (NSURL *) url {
+    NSImage *image = [[[NSImage alloc] initWithContentsOfURL: url] autorelease];
+    [_cell setImage: image];
+    [self setNeedsDisplay: YES];
+}
+
+- (void) setImageAlignment: (NSImageAlignment) alignment {
+    [_cell setImageAlignment: alignment];
+    [self setNeedsDisplay: YES];
+}
+
+- (void) setImageFrameStyle: (NSImageFrameStyle) frameStyle {
+    [_cell setImageFrameStyle: frameStyle];
+    [self setNeedsDisplay: YES];
+}
+
+- (void) setImageScaling: (NSImageScaling) scaling {
+    [_cell setImageScaling: scaling];
+    [self setNeedsDisplay: YES];
+}
+
+@end
+
+#import <objc/runtime.h>
+
+static char contentTintColorKey;
+static char symbolConfigurationKey;
+static char symbolScaleKey;
+static char symbolFontKey;
+
+@implementation NSImageView (NSImageViewTint)
+
+- (NSColor *) contentTintColor {
+    return objc_getAssociatedObject(self, &contentTintColorKey);
+}
+
+- (void) setContentTintColor: (NSColor *) color {
+    objc_setAssociatedObject(self, &contentTintColorKey, color, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSImageSymbolConfiguration *) symbolConfiguration {
+    return objc_getAssociatedObject(self, &symbolConfigurationKey);
+}
+
+- (void) setSymbolConfiguration: (NSImageSymbolConfiguration *) configuration {
+    objc_setAssociatedObject(self, &symbolConfigurationKey, configuration, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSInteger) symbolScale {
+    return [objc_getAssociatedObject(self, &symbolScaleKey) integerValue];
+}
+
+- (void) setSymbolScale: (NSInteger) scale {
+    objc_setAssociatedObject(self, &symbolScaleKey, [NSNumber numberWithInteger: scale], OBJC_ASSOCIATION_RETAIN);
+    [self setNeedsDisplay: YES];
+}
+
+- (NSFont *) symbolFont {
+    return objc_getAssociatedObject(self, &symbolFontKey);
+}
+
+- (void) setSymbolFont: (NSFont *) font {
+    objc_setAssociatedObject(self, &symbolFontKey, font, OBJC_ASSOCIATION_COPY);
+    [self setNeedsDisplay: YES];
+}
+
+@end

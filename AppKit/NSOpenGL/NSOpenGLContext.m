@@ -1,0 +1,322 @@
+/* Copyright (c) 2006-2007 Christopher J. W. Lloyd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#import "../CocotronThreadShared.h"
+#import <AppKit/NSGraphicsContext.h>
+#import <AppKit/NSOpenGLContext.h>
+#import <AppKit/NSOpenGLPixelFormat.h>
+#import <AppKit/NSRaise.h>
+#import <AppKit/NSView.h>
+#import <AppKit/NSWindow-Private.h>
+#import <OpenGL/OpenGL.h>
+
+@interface NSOpenGLContext (private)
+- (void) _clearCurrentContext;
+@end
+
+@implementation NSOpenGLContext
+
+static inline NSOpenGLContext *_currentContext() {
+    return (NSOpenGLContext *) CocotronThreadSharedObject(@"NSOpenGLContext", NO);
+}
+
+static void _setCurrentContext(NSOpenGLContext *context) {
+    CocotronThreadSetSharedObject(@"NSOpenGLContext", context);
+}
+
+static inline void _clearCurrentContext() {
+    [_currentContext() _clearCurrentContext];
+    _setCurrentContext(nil);
+}
+
++ (NSOpenGLContext *) currentContext {
+    return _currentContext();
+}
+
++ (void) clearCurrentContext {
+    _clearCurrentContext();
+}
+
+- initWithFormat: (NSOpenGLPixelFormat *) pixelFormat
+        shareContext: (NSOpenGLContext *) shareContext
+{
+    CGLError error;
+
+    if (_pixelFormat != nil) {
+        // Cocoa's NSOpenGLContext can withstand a double init and I know of at
+        // least one app that does it Maybe Cocoa just leaks, we don't
+        [_pixelFormat release];
+        _pixelFormat = nil;
+        CGLReleaseContext(_glContext);
+        _glContext = NULL;
+    }
+
+    _pixelFormat = [pixelFormat retain];
+    if ((error = CGLCreateContext(
+                 [_pixelFormat CGLPixelFormatObj], [shareContext CGLContextObj],
+                 (CGLContextObj *) &_glContext)) != kCGLNoError)
+        NSLog(@"CGLCreateContext failed with %d in %s %d", error, __FILE__,
+              __LINE__);
+
+    return self;
+}
+
+- (void) dealloc {
+    // FIXME: this doesn't actually work because if we are the current context
+    // we're retained by the thread shared object dict
+    if (_currentContext() == self)
+        _clearCurrentContext();
+    [_pixelFormat release];
+
+    if (_cglWindow != NULL) {
+        CGLDestroyWindow(_cglWindow);
+    }
+    [_subwindow release];
+    _view = nil;
+
+    CGLReleaseContext(_glContext);
+    [super dealloc];
+}
+
+- (NSView *) view {
+    return _view;
+}
+
+- (NSOpenGLPixelBuffer *) pixelBuffer {
+    NSUnimplementedMethod();
+    return nil;
+}
+
+- (unsigned long) pixelBufferCubeMapFace {
+    NSUnimplementedMethod();
+    return 0;
+}
+
+- (long) pixelBufferMipMapLevel {
+    NSUnimplementedMethod();
+    return 0;
+}
+
+- (void *) CGLContextObj {
+    return _glContext;
+}
+
+- (void) getValues: (GLint *) vals
+        forParameter: (NSOpenGLContextParameter) parameter
+{
+    CGLGetParameter(_glContext, parameter, vals);
+}
+
+- (void) setValues: (const GLint *) vals
+        forParameter: (NSOpenGLContextParameter) parameter
+{
+    CGLSetParameter(_glContext, parameter, vals);
+}
+
+- (void) updateViewParameters {
+    if (_view == nil || [_view window] == nil) return;
+    NSRect rect = [_view bounds];
+
+    if ([_view window] != nil)
+        rect = [_view convertRect: rect toView: nil];
+    if (_subwindow == nil) {
+        _subwindow = [[[_view window] _createSubWindowWithFrame: rect] retain];
+        _cglWindow = CGLGetWindowForContext(_glContext, [_subwindow nativeWindow]);
+    } else {
+        [_subwindow setFrame: rect];
+    }
+
+    if ([_view isHidden]) {
+        [_subwindow hide];
+    } else {
+        [_subwindow show];
+    }
+}
+
+- (void) setView: (NSView *) view {
+    if (_view == view)
+        return;
+
+    // Detach before native-window destruction; EGL can defer destroying a
+    // drawable that remains current. Keep self alive across the thread release.
+    [self retain];
+    if (CGLGetCurrentContext() == _glContext) {
+        if (CGLSetCurrentContext(NULL) != kCGLNoError) { [self release]; return; }
+        if (_currentContext() == self) _setCurrentContext(nil);
+    }
+    _hasPrepared = NO;
+    _drawableAttachmentSucceeded = NO;
+    _view = view;
+
+    if (_cglWindow != NULL) {
+        CGLDestroyWindow(_cglWindow);
+        _cglWindow = NULL;
+    }
+    [_subwindow release];
+    _subwindow = nil;
+
+    [self updateViewParameters];
+    [self release];
+}
+
+- (void) makeCurrentContext {
+    CGLError error;
+    _drawableAttachmentSucceeded = NO;
+
+    // Viewless contexts have no window geometry to update. In particular,
+    // background resource uploads must not wait for a main-thread run loop.
+    if (_subwindow == nil && _view != nil) {
+        if ([NSThread isMainThread]) {
+            [self updateViewParameters];
+        } else {
+            [self performSelectorOnMainThread: @selector(updateViewParameters)
+                                   withObject: nil
+                                waitUntilDone: YES];
+        }
+    }
+
+    if ([_subwindow respondsToSelector: @selector(requiresMainThreadPresentation)] &&
+        [_subwindow requiresMainThreadPresentation] && ![NSThread isMainThread]) {
+        NSLog(@"This window backend requires OpenGL rendering on the main thread");
+        return;
+    }
+    if (_cglWindow != NULL) {
+        if ((error = CGLContextMakeCurrentAndAttachToWindow(
+                     _glContext, _cglWindow)) != kCGLNoError) {
+            NSLog(@"CGLSetCurrentContext failed with %d in %s %d", error, __FILE__,
+                  __LINE__);
+            // A swap-interval error may occur after EGL successfully switched.
+            if (CGLGetCurrentContext() == _glContext) _setCurrentContext(self);
+            return;
+        }
+        _drawableAttachmentSucceeded = YES;
+    } else {
+        if ((error = CGLSetCurrentContext(_glContext)) != kCGLNoError) {
+            NSLog(@"CGLSetCurrentContext without window failed with %d in %s %d", error, __FILE__, __LINE__);
+            return;
+        }
+        _drawableAttachmentSucceeded = YES;
+    }
+
+    _setCurrentContext(self);
+
+    if (!_hasPrepared) {
+        _hasPrepared = YES;
+
+        // NSOpenGLContext will call prepareOpenGL on any view, not just
+        // NSOpenGLView
+        if ([_view respondsToSelector: @selector(prepareOpenGL)])
+            [_view performSelector: @selector(prepareOpenGL)];
+    }
+}
+
+- (void) _clearCurrentContext {
+    CGLError error;
+
+    if ((error = CGLSetCurrentContext(NULL)) != kCGLNoError)
+        NSLog(@"CGLSetCurrentContext failed with %d in %s %d", error, __FILE__,
+              __LINE__);
+}
+
+- (int) currentVirtualScreen {
+    NSUnimplementedMethod();
+    return 0;
+}
+
+- (void) setCurrentVirtualScreen: (int) screen {
+    NSUnimplementedMethod();
+}
+
+- (void) setFullScreen {
+    if (_view != nil)
+        NSLog(@"NSOpenGLContext has view, full-screen not allowed");
+
+    NSUnimplementedMethod();
+}
+
+- (void) setOffscreen: (void *) bytes
+                width: (long) width
+               height: (long) height
+             rowbytes: (long) rowbytes
+{
+    NSUnimplementedMethod();
+}
+
+- (void) setPixelBuffer: (NSOpenGLPixelBuffer *) pixelBuffer
+                 cubeMapFace: (unsigned long) cubeMapFace
+                  mipMapLeve: (long) mipMapLevel
+        currentVirtualScreen: (int) screen
+{
+    NSUnimplementedMethod();
+}
+
+- (void) setTextureImageToPixelBuffer: (NSOpenGLPixelBuffer *) pixelBuffer
+                          colorBuffer: (unsigned long) source
+{
+    NSUnimplementedMethod();
+}
+
+- (BOOL) _drawableAttachmentSucceeded { return _drawableAttachmentSucceeded; }
+
+// Do not create a drawable just to answer a backing-coordinate query.
+- (NSSize) _drawablePixelSize {
+    return [_subwindow respondsToSelector: @selector(drawablePixelSize)]
+        ? [_subwindow drawablePixelSize] : NSZeroSize;
+}
+
+- (void) update {
+    [self updateViewParameters];
+}
+
+- (void) clearDrawable {
+    [self setView: nil];
+}
+
+- (void) copyAttributesFromContext: (NSOpenGLContext *) context
+                          withMask: (unsigned long) mask
+{
+    NSUnimplementedMethod();
+}
+
+- (void) createTexture: (unsigned long) identifier
+              fromView: (NSView *) view
+        internalFormat: (unsigned long) internalFormat
+{
+    NSUnimplementedMethod();
+}
+
+- (void) flushBuffer {
+    // Wayland geometry, EGL swap and parent commit must be one UI-thread
+    // transaction. Do not swap first then dispatch only presentation to main.
+    if ([_subwindow respondsToSelector: @selector(requiresMainThreadPresentation)] &&
+        [_subwindow requiresMainThreadPresentation] && ![NSThread isMainThread]) {
+        static int warned;
+        if (!__sync_lock_test_and_set(&warned, 1))
+            NSLog(@"This window backend requires OpenGL presentation on the main thread");
+        return;
+    }
+    // Older subwindow implementations lack refreshMillihertz.
+    CGLSetDrawableRefreshRate(_glContext,
+        [_subwindow respondsToSelector: @selector(refreshMillihertz)]
+        ? [_subwindow refreshMillihertz] : 0);
+    if (CGLFlushDrawable(_glContext) == kCGLNoError &&
+        [_subwindow respondsToSelector: @selector(flush)])
+        [_subwindow flush];
+}
+
+@end

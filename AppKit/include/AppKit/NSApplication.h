@@ -1,0 +1,396 @@
+/* Copyright (c) 2006-2007 Christopher J. W. Lloyd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+
+#import <AppKit/AppKitExport.h>
+#import <AppKit/NSGraphics.h>
+#import <AppKit/NSResponder.h>
+#import <AppKit/NSUserInterfaceLayout.h>
+#import <AppKit/NSRunningApplication.h>
+#import <AppKit/NSAlert.h>
+#import <AppKit/NSAppearance.h>
+#import <AppKit/NSUserInterfaceLayoutDirection.h>
+#import <Foundation/NSNotification.h>
+#import <Foundation/NSRunLoop.h>
+
+@class NSWindow, NSImage, NSMenu, NSMenuItem, NSPasteboard, NSDisplay, NSDockTile;
+@protocol NSApplicationDelegate;
+
+APPKIT_EXPORT const NSRunLoopMode NSModalPanelRunLoopMode;
+APPKIT_EXPORT const NSRunLoopMode NSEventTrackingRunLoopMode;
+
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationWillFinishLaunchingNotification;
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationDidFinishLaunchingNotification;
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationDidFinishRestoringWindowsNotification;
+
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationWillBecomeActiveNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationDidBecomeActiveNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationDidChangeOcclusionStateNotification;
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationWillResignActiveNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationDidResignActiveNotification;
+
+APPKIT_EXPORT const NSNotificationName NSApplicationWillUpdateNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationDidUpdateNotification;
+
+APPKIT_EXPORT const NSNotificationName NSApplicationWillHideNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationDidHideNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationWillUnhideNotification;
+APPKIT_EXPORT const NSNotificationName NSApplicationDidUnhideNotification;
+
+APPKIT_EXPORT const NSNotificationName NSApplicationWillTerminateNotification;
+
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationDidChangeScreenParametersNotification;
+
+APPKIT_EXPORT NSString *const NSApplicationLaunchIsDefaultLaunchKey;
+APPKIT_EXPORT NSString *const NSApplicationLaunchUserNotificationKey;
+
+typedef double NSAppKitVersion;
+APPKIT_EXPORT const NSAppKitVersion NSAppKitVersionNumber;
+
+typedef id NSModalSession;
+
+enum {
+    NSRunStoppedResponse = -1000,
+    NSRunAbortedResponse = -1001,
+    NSRunContinuesResponse = -1002
+};
+
+typedef enum {
+    NSTerminateCancel,
+    NSTerminateNow,
+    NSTerminateLater,
+} NSApplicationTerminateReply;
+
+typedef enum {
+    NSCriticalRequest,
+    NSInformationalRequest,
+} NSRequestUserAttentionType;
+
+typedef enum {
+    NSApplicationDelegateReplySuccess,
+    NSApplicationDelegateReplyCancel,
+    NSApplicationDelegateReplyFailure,
+} NSApplicationDelegateReply;
+
+typedef enum {
+    NSPrintingCancelled,
+    NSPrintingSuccess,
+    NSPrintingReplyLater,
+    NSPrintingFailure,
+} NSApplicationPrintReply;
+
+typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
+    NSApplicationPresentationDefault = 0,
+    NSApplicationPresentationAutoHideDock = 1 << 0,
+    NSApplicationPresentationHideDock = 1 << 1,
+    NSApplicationPresentationAutoHideMenuBar = 1 << 2,
+    NSApplicationPresentationHideMenuBar = 1 << 3,
+    NSApplicationPresentationDisableAppleMenu = 1 << 4,
+    NSApplicationPresentationDisableProcessSwitching = 1 << 5,
+    NSApplicationPresentationDisableForceQuit = 1 << 6,
+    NSApplicationPresentationDisableSessionTermination = 1 << 7,
+    NSApplicationPresentationDisableHideApplication = 1 << 8,
+    NSApplicationPresentationDisableMenuBarTransparency = 1 << 9,
+    NSApplicationPresentationFullScreen = 1 << 10,
+    NSApplicationPresentationAutoHideToolbar = 1 << 11,
+    NSApplicationPresentationDisableCursorLocationAssistance = 1 << 12,
+};
+
+// Values from Apple's public documentation (deprecated there, still imported by apps).
+typedef NS_OPTIONS(NSUInteger, NSRemoteNotificationType) {
+    NSRemoteNotificationTypeNone = 0,
+    NSRemoteNotificationTypeBadge = 1 << 0,
+    NSRemoteNotificationTypeSound = 1 << 1,
+    NSRemoteNotificationTypeAlert = 1 << 2,
+};
+
+typedef NS_OPTIONS(NSInteger, NSWindowListOptions) {
+    NSWindowListOrderedFrontToBack = (1 << 0),
+};
+
+@interface NSApplication : NSResponder {
+@public
+    id _eventDelegate;
+    NSDisplay *_display;
+    NSAppearance *_appearance;
+    id _delegate;
+    NSMutableArray *_windows;
+    NSWindow *_keyWindow;
+    NSWindow *_mainWindow;
+    NSMenu *_mainMenu;
+    NSMenu *_windowsMenu;
+    NSMenu *_servicesMenu;
+    NSMenu *_helpMenu;
+    NSMenu *_dockMenu;
+
+    NSImage *_applicationIconImage;
+
+    BOOL _isRunning;
+    BOOL _isActive;
+    BOOL _isHidden;
+    BOOL _windowsNeedUpdate;
+    NSEvent *_currentEvent;
+    NSDockTile *_dockTile;
+
+    NSMutableArray *_modalStack;
+    void *_lock;
+    NSMutableArray *_orderedWindows; // get rid of
+    NSTimer *_attentionTimer;
+    NSApplicationPresentationOptions _presentationOptions;
+    BOOL _automaticCustomizeTouchBarMenuItemEnabled;
+    BOOL _defaultHelpBookSearchEnabled;
+}
+
+@property(readonly) NSUserInterfaceLayoutDirection userInterfaceLayoutDirection;
+
+// The window server connection id, as passed to CGS* calls. Terminal's menu
+// tracking asks the application for it.
+- (NSInteger) contextID;
+
+@property(strong) NSMenu *helpMenu;
+@property(readonly) NSApplicationPresentationOptions currentSystemPresentationOptions;
+@property NSApplicationPresentationOptions presentationOptions;
+@property(strong) NSAppearance *appearance;
+@property(readonly, strong) NSAppearance *effectiveAppearance;
+@property(getter=isAutomaticCustomizeTouchBarMenuItemEnabled)
+        BOOL automaticCustomizeTouchBarMenuItemEnabled;
+// Private AppKit flag for the help-viewer's find bar.
+@property(getter=isDefaultHelpBookSearchEnabled) BOOL defaultHelpBookSearchEnabled;
+
+@property (class, readonly, retain) NSApplication *sharedApplication;
+
++ (void) detachDrawingThread: (SEL) selector
+                    toTarget: target
+                  withObject: object;
+
+- init;
+
+- (NSGraphicsContext *) context;
+
+@property(assign) id<NSApplicationDelegate> delegate;
+- (NSArray *) windows;
+- (NSWindow *) windowWithWindowNumber: (NSInteger) number;
+
+- (NSMenu *) mainMenu;
+- (NSMenu *) dockMenu;
+- (void) setDockMenu: (NSMenu *) menu;
+- (NSMenu *) windowsMenu;
+- (NSWindow *) mainWindow;
+- (NSWindow *) keyWindow;
+- (NSImage *) applicationIconImage;
+- (BOOL) isActive;
+@property (readonly) BOOL isHidden;
+- (BOOL) isRunning;
+
+- (NSWindow *) makeWindowsPerform: (SEL) selector inOrder: (BOOL) inOrder;
+- (void) miniaturizeAll: sender;
+
+- (NSArray *) orderedDocuments;
+- (NSArray *) orderedWindows;
+- (void) preventWindowOrdering;
+
+- (void) setMainMenu: (NSMenu *) menu;
+- (void) setApplicationIconImage: (NSImage *) image;
+
+- (NSApplicationActivationPolicy) activationPolicy;
+- (BOOL) setActivationPolicy: (NSApplicationActivationPolicy) activationPolicy;
+
+- (void) setWindowsMenu: (NSMenu *) menu;
+- (void) addWindowsItem: (NSWindow *) window
+                  title: (NSString *) title
+               filename: (BOOL) filename;
+- (void) changeWindowsItem: (NSWindow *) window
+                     title: (NSString *) title
+                  filename: (BOOL) filename;
+- (void) removeWindowsItem: (NSWindow *) window;
+- (void) updateWindowsItem: (NSWindow *) window;
+
+- (void) finishLaunching;
+- (BOOL) shouldRestoreStateOnNextLaunch;
+- (void) run;
+
+- (void) sendEvent: (NSEvent *) event;
+- (BOOL) _handleKeyEquivalent: (NSEvent *) event;
+- (BOOL) _handleKeyEquivalent: (NSEvent *) event;
+
+- (NSEvent *) nextEventMatchingMask: (NSEventMask) mask
+                          untilDate: (NSDate *) untilDate
+                             inMode: (NSRunLoopMode) mode
+                            dequeue: (BOOL) dequeue;
+- (NSEvent *) currentEvent;
+- (void) discardEventsMatchingMask: (NSEventMask) mask
+                       beforeEvent: (NSEvent *) event;
+- (void) postEvent: (NSEvent *) event atStart: (BOOL) atStart;
+
+- targetForAction: (SEL) action;
+- targetForAction: (SEL) action to: target from: sender;
+- (BOOL) sendAction: (SEL) action to: target from: sender;
+- (BOOL) tryToPerform: (SEL) selector with: object;
+
+- (void) setWindowsNeedUpdate: (BOOL) value;
+- (void) updateWindows;
+
+- (void) activateIgnoringOtherApps: (BOOL) flag;
+- (void) activate;
+- (void) deactivate;
+
+- (NSWindow *) modalWindow;
+- (NSModalSession) beginModalSessionForWindow: (NSWindow *) window;
+- (NSModalResponse) runModalSession: (NSModalSession) session;
+- (void) endModalSession: (NSModalSession) session;
+- (void) stopModalWithCode: (NSModalResponse) code;
+
+- (NSModalResponse) runModalForWindow: (NSWindow *) window;
+- (void) stopModal;
+- (void) abortModal;
+
+- (void) beginSheet: (NSWindow *) sheet
+        modalForWindow: (NSWindow *) window
+         modalDelegate: (id) modalDelegate
+        didEndSelector: (SEL) didEndSelector
+           contextInfo: (void *) contextInfo;
+
+- (void) endSheet: (NSWindow *) sheet returnCode: (NSModalResponse) returnCode;
+- (void) endSheet: (NSWindow *) sheet;
+
+- (void) reportException: (NSException *) exception;
+
+- (int) requestUserAttention: (NSRequestUserAttentionType) attentionType;
+- (void) cancelUserAttentionRequest: (int) requestNumber;
+
+- (void) runPageLayout: sender;
+- (void) orderFrontColorPanel: sender;
+- (void) orderFrontCharacterPalette: sender;
+
+- (void) registerForRemoteNotifications;
+- (void) unregisterForRemoteNotifications;
+- (BOOL) isRegisteredForRemoteNotifications;
+- (void) registerForRemoteNotificationTypes: (NSRemoteNotificationType) types;
+- (NSRemoteNotificationType) enabledRemoteNotificationTypes;
+
+- (void) hide: sender;
+- (void) hideOtherApplications: sender;
+- (void) unhide: sender;
+- (void) unhideAllApplications: sender;
+- (void) unhideWithoutActivation;
+- (void) stop: sender;
+- (void) terminate: sender;
+
+- (void) replyToApplicationShouldTerminate: (BOOL) terminate;
+- (void) replyToOpenOrPrint: (NSApplicationDelegateReply) reply;
+
+- (void) arrangeInFront: sender;
+- (BOOL) validateMenuItem: (NSMenuItem *) item;
+
+- (NSMenu *) servicesMenu;
+- (void) setServicesMenu: (NSMenu *) menu;
+- servicesProvider;
+- (void) setServicesProvider: provider;
+- (void) registerServicesMenuSendTypes: (NSArray *) sendTypes
+                           returnTypes: (NSArray *) returnTypes;
+- validRequestorForSendType: (NSString *) sendType
+                 returnType: (NSString *) returnType;
+
+- (void) orderFrontStandardAboutPanel: sender;
+- (void) orderFrontStandardAboutPanelWithOptions: (NSDictionary *) options;
+- (void) activateContextHelpMode: sender;
+- (void) showHelp: sender;
+
+- (NSDockTile *) dockTile;
+
+- (void) disableRelaunchOnLogin;
+- (void) enableRelaunchOnLogin;
+
+// private
+- (void) _addWindow: (NSWindow *) window;
+
+- (void) _windowWillBecomeActive: (NSWindow *) window;
+- (void) _windowDidBecomeActive: (NSWindow *) window;
+- (void) _windowWillBecomeDeactive: (NSWindow *) window;
+- (void) _windowDidBecomeDeactive: (NSWindow *) window;
+
+@end
+
+APPKIT_EXPORT __kindof NSApplication *NSApp;
+
+@interface NSObject (NSApplication_serviceRequest)
+- (BOOL) writeSelectionToPasteboard: (NSPasteboard *) pasteboard
+                              types: (NSArray *) types;
+@end
+
+@protocol NSApplicationDelegate <NSObject>
+@optional
+
+- (BOOL) application: (NSApplication *) theApplication
+            openFile: (NSString *) filename;
+- (void) application: (NSApplication *) sender openFiles: (NSArray *) filenames;
+- (BOOL) application: (id) sender openFileWithoutUI: (NSString *) filename;
+- (BOOL) application: (NSApplication *) theApplication
+        openTempFile: (NSString *) filename;
+- (BOOL) application: (NSApplication *) theApplication
+           printFile: (NSString *) filename;
+- (NSApplicationPrintReply) application: (NSApplication *) application
+                             printFiles: (NSArray *) fileNames
+                           withSettings: (NSDictionary *) printSettings
+                        showPrintPanels: (BOOL) showPrintPanels;
+- (NSError *) application: (NSApplication *) application
+         willPresentError: (NSError *) error;
+- (void) applicationDidBecomeActive: (NSNotification *) aNotification;
+- (void) applicationDidChangeScreenParameters: (NSNotification *) aNotification;
+- (void) applicationDidFinishLaunching: (NSNotification *) aNotification;
+- (void) applicationDidHide: (NSNotification *) aNotification;
+- (void) applicationDidResignActive: (NSNotification *) aNotification;
+- (void) applicationDidUnhide: (NSNotification *) aNotification;
+- (void) applicationDidUpdate: (NSNotification *) aNotification;
+- (NSMenu *) applicationDockMenu: (NSApplication *) sender;
+- (BOOL) application: (NSApplication *) sender delegateHandlesKey: (NSString *) key;
+- (BOOL) applicationOpenUntitledFile: (NSApplication *) theApplication;
+- (BOOL) applicationShouldHandleReopen: (NSApplication *) theApplication
+                     hasVisibleWindows: (BOOL) flag;
+- (BOOL) applicationShouldOpenUntitledFile: (NSApplication *) sender;
+- (NSApplicationTerminateReply) applicationShouldTerminate:
+        (NSApplication *) sender;
+- (BOOL) applicationShouldTerminateAfterLastWindowClosed:
+        (NSApplication *) theApplication;
+- (void) applicationWillBecomeActive: (NSNotification *) aNotification;
+- (void) applicationWillFinishLaunching: (NSNotification *) aNotification;
+- (void) applicationWillHide: (NSNotification *) aNotification;
+- (void) applicationWillResignActive: (NSNotification *) aNotification;
+- (void) applicationWillTerminate: (NSNotification *) aNotification;
+- (void) applicationWillUnhide: (NSNotification *) aNotification;
+- (void) applicationWillUpdate: (NSNotification *) aNotification;
+
+@end
+
+APPKIT_EXPORT int NSApplicationMain(int argc, const char *argv[]);
+APPKIT_EXPORT BOOL NSApplicationLoad(void);
+
+APPKIT_EXPORT void NSUpdateDynamicServices(void);
+APPKIT_EXPORT BOOL NSPerformService(NSString *itemName,
+                                    NSPasteboard *pasteboard);
+
+@interface NSApplication (NSWindowEnumeration)
+- (void) enumerateWindowsWithOptions: (NSWindowListOptions) options
+                                usingBlock: (void (^)(NSWindow *window, BOOL *stop)) block;
+@end

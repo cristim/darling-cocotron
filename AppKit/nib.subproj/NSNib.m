@@ -1,0 +1,411 @@
+/* Copyright (c) 2006-2007 Christopher J. W. Lloyd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+
+#import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSView.h>
+#import "NSCustomObject.h"
+#import "NSIBObjectData.h"
+#import "NSNibArchive.h"
+#import "NSNibHelpConnector.h"
+#import <AppKit/NSApplication.h>
+#import <AppKit/NSMenu.h>
+#import <AppKit/NSNib.h>
+#import <AppKit/NSWindow.h>
+#import <AppKit/NSPanel.h>
+#import <AppKit/NSNibLoading.h>
+#import <AppKit/NSRaise.h>
+#import <AppKit/NSTableCornerView.h>
+#import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSURL.h>
+
+NSString *const NSNibOwner = @"NSOwner";
+NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
+
+@interface NSObject (NSNibConstraintOwner)
+- (id) nsli_superitem;
+@end
+
+// The view that owns a constraint: the closest view that is, or contains, both of its items.
+static id owningItem(NSLayoutConstraint *constraint) {
+    id owner = [constraint firstItem];
+    if ([constraint secondItem] == nil)
+        return owner;
+    for (; owner != nil; owner = [owner nsli_superitem]) {
+        id other = [constraint secondItem];
+        for (; other != nil && other != owner; other = [other nsli_superitem]) {}
+        if (other == owner)
+            return owner;
+    }
+    return nil;
+}
+
+// The views a nib's constraints place are archived by Interface Builder with their autoresizing mask not translated into
+// constraints; the key that says so is not read (GUESS, rung 6), so a view is taken to be one of them when a constraint names it
+// and is owned by a view above it. The owning view is not (a nib's root view is sized from outside), nor is a view that is in
+// no hierarchy yet. A view whose only constraint is on its own size therefore keeps translating its mask, and the solver drops
+// that size constraint as contradicting the frame (seen only for views that also have a sibling constraint, which flips them).
+static void releaseViewsPlacedBy(NSLayoutConstraint *constraint) {
+    id owner = owningItem(constraint);
+    for (id item in [NSArray arrayWithObjects: [constraint firstItem], [constraint secondItem], nil]) {
+        if ([item isKindOfClass: [NSView class]] && item != owner && [item superview] != nil)
+            [item setTranslatesAutoresizingMaskIntoConstraints: NO];
+    }
+}
+
+@implementation NSNib
+
+- initWithCoder: (NSCoder *) coder {
+    if ([coder allowsKeyedCoding]) {
+        _data = [[coder decodeObjectForKey: @"NSNibFileData"] retain];
+
+        // TODO: NSNibFileIsKeyed
+        // NSNibFileUseParentBundle
+        // NSNibFileBundleName
+        // NSNibFileImages
+        // NSNibFileSounds
+    } else {
+        NSString *bundleIdentifier;
+        short isKeyed = 0;
+        NSArray *imageBlobs, *soundBlobs;
+        NSArray *images, *sounds;
+
+        [coder decodeValuesOfObjCTypes: "@s@@@@@", &_data, &isKeyed,
+                                        &bundleIdentifier, &images, &imageBlobs,
+                                        &sounds, &soundBlobs];
+
+        // TODO
+        [bundleIdentifier release];
+        [imageBlobs release];
+        [images release];
+        [soundBlobs release];
+        [sounds release];
+    }
+
+    return self;
+}
+
+- initWithContentsOfFile: (NSString *) path {
+
+    NIBDEBUG(@"initWithContentsOfFile: %@", path);
+
+    NSString *objects = path;
+    BOOL isDirectory = NO;
+
+    if (![[NSFileManager defaultManager] fileExistsAtPath: path
+                                              isDirectory: &isDirectory]) {
+        [self release];
+        return nil;
+    }
+    if (isDirectory) {
+        objects = [[path stringByAppendingPathComponent: @"keyedobjects"]
+                stringByAppendingPathExtension: @"nib"];
+
+        if ([[NSFileManager defaultManager] fileExistsAtPath: objects])
+            _flags._isKeyed = TRUE;
+        else
+            objects = [[path stringByAppendingPathComponent: @"objects"]
+                    stringByAppendingPathExtension: @"nib"];
+    } else {
+        // FIXME: Should we try to infer keyed-ness form the file itself in this
+        // case?
+        _flags._isKeyed = TRUE;
+    }
+
+    if (!objects && !isDirectory) {
+        objects = path; // assume new-style compiled xib
+        _flags._isKeyed = TRUE;
+    }
+
+    if ((_data = [[NSData alloc] initWithContentsOfFile: objects]) == nil) {
+        [self release];
+        return nil;
+    }
+
+    // Nibs compiled for current SDKs use the binary NIBArchive format; convert them into the
+    // keyed archive that the rest of NSNib expects.
+    if (NSNibArchiveDataIsNibArchive(_data)) {
+        NSData *keyed = NSKeyedArchiveDataFromNibArchiveData(_data);
+        if (keyed == nil) {
+            NSLog(@"%s: unable to read NIBArchive nib %@", __PRETTY_FUNCTION__, objects);
+            [self release];
+            return nil;
+        }
+        [_data release];
+        _data = [keyed retain];
+        _flags._isKeyed = TRUE;
+    }
+
+    _allObjects = [NSMutableArray new];
+
+    return self;
+}
+
+- initWithContentsOfURL: (NSURL *) url {
+
+    NIBDEBUG(@"initWithContentsOfURL: %@", url);
+
+    if (![url isFileURL]) {
+        [self release];
+        return nil;
+    }
+
+    return [self initWithContentsOfFile: [url path]];
+}
+
+- initWithNibNamed: (NSString *) name bundle: (NSBundle *) bundle {
+
+    NIBDEBUG(@"initWithNibNamed: %@ bundle: %@", name, bundle);
+
+    if (bundle == nil)
+        bundle = [NSBundle mainBundle];
+
+    NSString *path = [bundle pathForResource: name ofType: @"nib"];
+
+    if (path == nil) {
+        NSLog(@"%s: unable to init nib with name '%@'", __PRETTY_FUNCTION__,
+              name);
+        [self release];
+        return nil;
+    }
+
+    return [self initWithContentsOfFile: path];
+}
+
+- (void) dealloc {
+    [_data release];
+    [_allObjects release];
+    [super dealloc];
+}
+
+- unarchiver: (NSKeyedUnarchiver *) unarchiver didDecodeObject: object {
+    if (object != nil)
+        [_allObjects addObject: object];
+    return object;
+}
+
+- (void) _replaceDecodedObject: object withObject: replacement {
+    if (object != nil && replacement != nil) {
+        NSUInteger index = [_allObjects indexOfObjectIdenticalTo: object];
+        if (index != NSNotFound)
+            [_allObjects replaceObjectAtIndex: index withObject: replacement];
+    }
+}
+
+- (void) unarchiver: (NSKeyedUnarchiver *) unarchiver
+        willReplaceObject: object
+               withObject: replacement
+{
+    [self _replaceDecodedObject: object withObject: replacement];
+}
+
+- (NSDictionary *) externalNameTable {
+    return _nameTable;
+}
+
+- (BOOL) instantiateNibWithExternalNameTable: (NSDictionary *) nameTable {
+
+    NIBDEBUG(@"instantiateNibWithExternalNameTable: %@", nameTable);
+
+    _nameTable = [nameTable retain];
+    @try {
+        return [self _instantiateWithNameTable];
+    } @finally {
+        [_nameTable release];
+        _nameTable = nil;
+    }
+}
+
+- (BOOL) _instantiateWithNameTable {
+    NSIBObjectData *objectData;
+    @autoreleasepool {
+        NSCoder *unarchiver;
+        int i, count, first;
+        NSMenu *menu;
+        NSArray *topLevelObjects;
+
+        // _allObjects keeps what every earlier instantiation decoded; this one handles only its own.
+        first = (int) [_allObjects count];
+
+        if (_flags._isKeyed) {
+            NSKeyedUnarchiver *keyed;
+            unarchiver = keyed = [[[NSKeyedUnarchiver alloc]
+                    initForReadingWithData: _data] autorelease];
+            [keyed setDelegate: self];
+
+            /*
+            TO DO:
+            - utf8 in the multinational panel
+            - misaligned objects in boxes everywhere
+            */
+            [keyed setClass: [NSTableCornerView class]
+                    forClassName: @"_NSCornerView"];
+            [keyed setClass: [NSNibHelpConnector class]
+                    forClassName: @"NSIBHelpConnector"];
+
+            objectData = [keyed decodeObjectForKey: @"IB.objectdata"];
+        } else {
+            NSUnarchiver *unkeyed;
+            unarchiver = unkeyed = [[[NSUnarchiver alloc]
+                    initForReadingWithData: _data] autorelease];
+
+            [unkeyed decodeClassName: @"_NSCornerView"
+                         asClassName: @"NSTableCornerView"];
+            [unkeyed decodeClassName: @"NSIBHelpConnector"
+                         asClassName: @"NSNibHelpConnector"];
+
+            objectData = [unkeyed decodeObject];
+        }
+
+        [objectData buildConnectionsWithNameTable: _nameTable];
+        if ((menu = [objectData mainMenu]) != nil) {
+            // Rename the first item to have the application name.
+            if ([menu numberOfItems] > 0) {
+                NSMenuItem *firstItem = [menu itemAtIndex: 0];
+                NSString *appName = [[NSBundle mainBundle]
+                        objectForInfoDictionaryKey: (NSString *)
+                                                            kCFBundleNameKey];
+                [firstItem setTitle: appName];
+            }
+            [NSApp setMainMenu: menu];
+        }
+
+        topLevelObjects = [objectData topLevelObjects];
+        // Objects the caller passed in stand for nib placeholders; like File's Owner they
+        // aren't top-level objects of the nib.
+        NSArray *externalObjects = [_nameTable allValues];
+        NSMutableArray *nibTopLevelObjects = [NSMutableArray array];
+        for (id object in topLevelObjects)
+            if ([externalObjects indexOfObjectIdenticalTo: object] == NSNotFound)
+                [nibTopLevelObjects addObject: object];
+        topLevelObjects = nibTopLevelObjects;
+
+        // Top-level objects are always retained - this echoes observed Cocoa
+        // behaviour
+        [topLevelObjects makeObjectsPerformSelector: @selector(retain)];
+
+        // if external table contains a mutable array for key
+        // NSNibTopLevelObjects, then this array also retains all top-level
+        // objects,
+        if ([_nameTable objectForKey: NSNibTopLevelObjects]) {
+            [[_nameTable objectForKey: NSNibTopLevelObjects]
+                    setArray: topLevelObjects];
+        }
+
+        // We do not need to add the objects from nameTable to allObjects as
+        // they get put into the uid->object table already Do we send
+        // awakeFromNib to objects in the nameTable *not* present in the nib ?
+
+        if ([_allObjects count] == first && objectData != nil) {
+            NSArray *keys = NSAllMapTableKeys([objectData objectTable]);
+            if (keys)
+                [_allObjects addObjectsFromArray: keys];
+        }
+
+        count = [_allObjects count];
+        for (i = first; i < count; i++) {
+            id object = [_allObjects objectAtIndex: i];
+            if ([object isKindOfClass: [NSCustomObject class]]) {
+                id repl = [object createCustomInstance];
+                if (repl != nil) {
+                    [objectData replaceObject: object withObject: repl];
+                    [_allObjects replaceObjectAtIndex: i withObject: repl];
+                    [repl release];
+                }
+            }
+        }
+
+        // A decoded constraint is installed on no view; Cocoa installs them before -awakeFromNib. They
+        // are taken from the nib's object list, not from the views' archived lists: Notes' nibs archive most of their constraints
+        // only in the object list (the lists held 0 of 11, 3 of 26 and 4 of 4 in three of them).
+        for (i = first; i < count; i++) {
+            id object = [_allObjects objectAtIndex: i];
+
+            if ([object isKindOfClass: [NSLayoutConstraint class]]) {
+                releaseViewsPlacedBy(object);
+                // A constraint between items that share no ancestor yet must not abort the whole nib load.
+                @try {
+                    [object setActive: NO];
+                    [object setActive: YES];
+                } @catch (NSException *exception) {
+                    NSLog(@"NSNib: constraint not installed: %@ (%@)", object, exception);
+                }
+            }
+        }
+
+        for (i = first; i < count; i++) {
+            id object = [_allObjects objectAtIndex: i];
+
+            if ([object respondsToSelector: @selector(awakeFromNib)]) {
+                @try {
+                    [object awakeFromNib];
+                } @catch (NSException *e) {
+                    NSLog(@"EXCEPTION in awakeFromNib for %@: %@: %@\n%@", [object class], [e name], [e reason], [e callStackSymbols]);
+                    @throw;
+                }
+            }
+        }
+
+        for (i = first; i < count; i++) {
+            id object = [_allObjects objectAtIndex: i];
+
+            if ([object respondsToSelector: @selector(postAwakeFromNib)])
+                [object performSelector: @selector(postAwakeFromNib)];
+        }
+
+        if ([[objectData visibleWindows] count] > 0) {
+            [[objectData visibleWindows]
+                    makeObjectsPerformSelector: @selector(makeKeyAndOrderFront:)
+                                    withObject: nil];
+        }
+    }
+
+    return (objectData != nil);
+}
+
+- (BOOL) instantiateNibWithOwner: owner topLevelObjects: (NSArray **) objects {
+
+    NIBDEBUG(@"instantiateNibWithOwner: %@ topLevelObjects: ", owner);
+
+    NSMutableArray *topLevelObjects = [[NSMutableArray alloc] init];
+    // The owner goes last so a nil owner doesn't drop the array from the table.
+    NSDictionary *nameTable = [NSDictionary
+            dictionaryWithObjectsAndKeys: topLevelObjects, NSNibTopLevelObjects,
+                                          owner, NSNibOwner, nil];
+    BOOL result = [self instantiateNibWithExternalNameTable: nameTable];
+
+    if (objects != NULL && result)
+        *objects = [NSArray arrayWithArray: topLevelObjects];
+    [topLevelObjects release];
+
+    return result;
+}
+
+- (BOOL) instantiateWithOwner: (id) owner topLevelObjects: (NSArray **) objects {
+    NSArray *topLevelObjects = nil;
+    if (![self instantiateNibWithOwner: owner topLevelObjects: &topLevelObjects])
+        return NO;
+
+    // Unlike instantiateNibWithOwner:, the caller doesn't own the top-level objects.
+    [topLevelObjects makeObjectsPerformSelector: @selector(autorelease)];
+    if (objects != NULL)
+        *objects = topLevelObjects;
+    return YES;
+}
+
+@end
