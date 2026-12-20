@@ -20,12 +20,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/AppKitExport.h>
 #import <AppKit/NSGraphics.h>
 #import <AppKit/NSResponder.h>
+#import <AppKit/NSUserInterfaceLayout.h>
 #import <AppKit/NSRunningApplication.h>
 #import <AppKit/NSAlert.h>
+#import <AppKit/NSAppearance.h>
+#import <AppKit/NSUserInterfaceLayoutDirection.h>
 #import <Foundation/NSNotification.h>
 #import <Foundation/NSRunLoop.h>
 
 @class NSWindow, NSImage, NSMenu, NSPasteboard, NSDisplay, NSDockTile;
+@protocol NSApplicationDelegate;
 
 APPKIT_EXPORT const NSRunLoopMode NSModalPanelRunLoopMode;
 APPKIT_EXPORT const NSRunLoopMode NSEventTrackingRunLoopMode;
@@ -34,6 +38,8 @@ APPKIT_EXPORT const NSNotificationName
         NSApplicationWillFinishLaunchingNotification;
 APPKIT_EXPORT const NSNotificationName
         NSApplicationDidFinishLaunchingNotification;
+APPKIT_EXPORT const NSNotificationName
+        NSApplicationDidFinishRestoringWindowsNotification;
 
 APPKIT_EXPORT const NSNotificationName
         NSApplicationWillBecomeActiveNotification;
@@ -93,11 +99,6 @@ typedef enum {
     NSPrintingFailure,
 } NSApplicationPrintReply;
 
-typedef NS_ENUM(NSInteger, NSUserInterfaceLayoutDirection) {
-    NSUserInterfaceLayoutDirectionLeftToRight = 0,
-    NSUserInterfaceLayoutDirectionRightToLeft = 1,
-};
-
 typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
     NSApplicationPresentationDefault = 0,
     NSApplicationPresentationAutoHideDock = 1 << 0,
@@ -115,8 +116,13 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
     NSApplicationPresentationDisableCursorLocationAssistance = 1 << 12,
 };
 
+typedef NS_OPTIONS(NSInteger, NSWindowListOptions) {
+    NSWindowListOrderedFrontToBack = (1 << 0),
+};
+
 @interface NSApplication : NSResponder {
     NSDisplay *_display;
+    NSAppearance *_appearance;
     id _delegate;
     NSMutableArray *_windows;
     NSWindow *_keyWindow;
@@ -140,13 +146,27 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
     NSMutableArray *_orderedWindows; // get rid of
     NSTimer *_attentionTimer;
     NSApplicationPresentationOptions _presentationOptions;
+    BOOL _automaticCustomizeTouchBarMenuItemEnabled;
+    BOOL _defaultHelpBookSearchEnabled;
 }
+
+@property(readonly) NSUserInterfaceLayoutDirection userInterfaceLayoutDirection;
+
+// The window server connection id, as passed to CGS* calls. Terminal's menu
+// tracking asks the application for it.
+- (NSInteger) contextID;
 
 @property(strong) NSMenu *helpMenu;
 @property(readonly) NSApplicationPresentationOptions currentSystemPresentationOptions;
 @property NSApplicationPresentationOptions presentationOptions;
+@property(strong) NSAppearance *appearance;
+@property(readonly, strong) NSAppearance *effectiveAppearance;
+@property(getter=isAutomaticCustomizeTouchBarMenuItemEnabled)
+        BOOL automaticCustomizeTouchBarMenuItemEnabled;
+// Private AppKit flag for the help-viewer's find bar.
+@property(getter=isDefaultHelpBookSearchEnabled) BOOL defaultHelpBookSearchEnabled;
 
-+ (NSApplication *) sharedApplication;
+@property (class, readonly, retain) NSApplication *sharedApplication;
 
 + (void) detachDrawingThread: (SEL) selector
                     toTarget: target
@@ -156,7 +176,7 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
 
 - (NSGraphicsContext *) context;
 
-- delegate;
+@property(assign) id<NSApplicationDelegate> delegate;
 - (NSArray *) windows;
 - (NSWindow *) windowWithWindowNumber: (NSInteger) number;
 
@@ -166,7 +186,7 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
 - (NSWindow *) keyWindow;
 - (NSImage *) applicationIconImage;
 - (BOOL) isActive;
-- (BOOL) isHidden;
+@property (readonly) BOOL isHidden;
 - (BOOL) isRunning;
 
 - (NSWindow *) makeWindowsPerform: (SEL) selector inOrder: (BOOL) inOrder;
@@ -176,7 +196,6 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
 - (NSArray *) orderedWindows;
 - (void) preventWindowOrdering;
 
-- (void) setDelegate: delegate;
 - (void) setMainMenu: (NSMenu *) menu;
 - (void) setApplicationIconImage: (NSImage *) image;
 
@@ -194,6 +213,7 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
 - (void) updateWindowsItem: (NSWindow *) window;
 
 - (void) finishLaunching;
+- (BOOL) shouldRestoreStateOnNextLaunch;
 - (void) run;
 
 - (void) sendEvent: (NSEvent *) event;
@@ -216,6 +236,7 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
 - (void) updateWindows;
 
 - (void) activateIgnoringOtherApps: (BOOL) flag;
+- (void) activate;
 - (void) deactivate;
 
 - (NSWindow *) modalWindow;
@@ -275,6 +296,9 @@ typedef NS_OPTIONS(NSUInteger, NSApplicationPresentationOptions) {
 
 - (NSDockTile *) dockTile;
 
+- (void) disableRelaunchOnLogin;
+- (void) enableRelaunchOnLogin;
+
 // private
 - (void) _addWindow: (NSWindow *) window;
 
@@ -292,66 +316,8 @@ APPKIT_EXPORT __kindof NSApplication *NSApp;
                               types: (NSArray *) types;
 @end
 
-@interface NSObject (NSApplication_notifications)
-- (void) applicationWillFinishLaunching: (NSNotification *) note;
-- (void) applicationDidFinishLaunching: (NSNotification *) note;
-
-- (void) applicationWillBecomeActive: (NSNotification *) note;
-- (void) applicationDidBecomeActive: (NSNotification *) note;
-- (void) applicationWillResignActive: (NSNotification *) note;
-- (void) applicationDidResignActive: (NSNotification *) note;
-
-- (void) applicationWillUpdate: (NSNotification *) note;
-- (void) applicationDidUpdate: (NSNotification *) note;
-
-- (void) applicationWillHide: (NSNotification *) note;
-- (void) applicationDidHide: (NSNotification *) note;
-- (void) applicationWillUnhide: (NSNotification *) note;
-- (void) applicationDidUnhide: (NSNotification *) note;
-
-- (void) applicationWillTerminate: (NSNotification *) note;
-
-- (void) applicationDidChangeScreenParameters: (NSNotification *) note;
-@end
-
-@interface NSObject (NSApplication_delegate)
-- (BOOL) applicationShouldOpenUntitledFile: (NSApplication *) application;
-- (BOOL) applicationOpenUntitledFile: (NSApplication *) application;
-- (BOOL) application: (NSApplication *) application openFile: (NSString *) path;
-- (void) application: (NSApplication *) application
-           openFiles: (NSArray *) pathArray;
-- (BOOL) application: (NSApplication *) application
-        openFileWithoutUI: (NSString *) path;
-- (BOOL) application: (NSApplication *) applicationsender
-        openTempFile: (NSString *) path;
-- (BOOL) applicationShouldHandleReopen: (NSApplication *) application
-                     hasVisibleWindows: (BOOL) visible;
-
-- (BOOL) application: (NSApplication *) application
-           printFile: (NSString *) path;
-- (NSApplicationPrintReply) application: (NSApplication *) application
-                             printFiles: (NSArray *) pathArray
-                           withSettings: (NSDictionary *) settings
-                        showPrintPanels: (BOOL) showPanel;
-
-- (NSMenu *) applicationDockMenu: (NSApplication *) application;
-- (BOOL) application: (NSApplication *) application
-        delegateHandlesKey: (NSString *) key;
-
-- (NSError *) application: (NSApplication *) application
-         willPresentError: (NSError *) error;
-
-- (BOOL) applicationShouldTerminateAfterLastWindowClosed:
-        (NSApplication *) application;
-- (NSApplicationTerminateReply) applicationShouldTerminate:
-        (NSApplication *) application;
-
-@end
-
-@protocol NSApplicationDelegate
-
-// FIXME: @optional is broken in compiler
-//@optional
+@protocol NSApplicationDelegate <NSObject>
+@optional
 
 - (BOOL) application: (NSApplication *) theApplication
             openFile: (NSString *) filename;
@@ -375,6 +341,7 @@ APPKIT_EXPORT __kindof NSApplication *NSApp;
 - (void) applicationDidUnhide: (NSNotification *) aNotification;
 - (void) applicationDidUpdate: (NSNotification *) aNotification;
 - (NSMenu *) applicationDockMenu: (NSApplication *) sender;
+- (BOOL) application: (NSApplication *) sender delegateHandlesKey: (NSString *) key;
 - (BOOL) applicationOpenUntitledFile: (NSApplication *) theApplication;
 - (BOOL) applicationShouldHandleReopen: (NSApplication *) theApplication
                      hasVisibleWindows: (BOOL) flag;
@@ -398,3 +365,8 @@ APPKIT_EXPORT int NSApplicationMain(int argc, const char *argv[]);
 APPKIT_EXPORT void NSUpdateDynamicServices(void);
 APPKIT_EXPORT BOOL NSPerformService(NSString *itemName,
                                     NSPasteboard *pasteboard);
+
+@interface NSApplication (NSWindowEnumeration)
+- (void) enumerateWindowsWithOptions: (NSWindowListOptions) options
+                                usingBlock: (void (^)(NSWindow *window, BOOL *stop)) block;
+@end

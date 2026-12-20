@@ -97,6 +97,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _tableView;
 }
 
+- (NSString *) title {
+    return [_headerCell stringValue];
+}
+
 - (id) headerCell {
     return _headerCell;
 }
@@ -137,6 +141,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _tableView = tableView;
 }
 
+- (void) setTitle: (NSString *) title {
+    [_headerCell setStringValue: title ?: @""];
+}
+
 - (void) setHeaderCell: (NSCell *) cell {
     cell = [cell retain];
     [_headerCell release];
@@ -162,6 +170,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         width = _minWidth;
 
     _width = width;
+}
+
+// Terminal's inspector asks each column whether it is shown. Cocotron's
+// table column has no column-hiding state, so the flag is stored and read back.
+- (BOOL) isHidden {
+    return _hidden;
+}
+
+- (void) setHidden: (BOOL) hidden {
+    _hidden = hidden;
 }
 
 - (void) setMinWidth: (CGFloat) width {

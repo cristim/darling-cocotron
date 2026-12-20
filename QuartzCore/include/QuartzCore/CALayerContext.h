@@ -17,6 +17,8 @@
     NSTimer *_timer;
     CGSubWindow* _subwindow;
     void* _cglWindow;
+    BOOL _rendered;
+    BOOL _renderRequested;
 }
 
 @property(readonly) CGLContextObj glContext;
@@ -25,6 +27,7 @@
 
 - (void) setFrame: (CGRect) value;
 - (void) setLayer: (CALayer *) layer;
+- (void) setHidden: (BOOL) hidden;
 - (void) setSubwindow: (CGSubWindow*) subwindow;
 
 - (void) invalidate;
