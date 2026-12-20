@@ -21,7 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/AppKitExport.h>
 #import <Foundation/Foundation.h>
 
-@class NSWindow, NSGraphicsContext, NSTrackingArea;
+@class NSEvent, NSWindow, NSGraphicsContext, NSTrackingArea, NSView, NSSet;
 
 typedef NS_ENUM(NSUInteger, NSEventType) {
     NSEventTypeLeftMouseDown = 1,
@@ -75,6 +75,8 @@ typedef NS_ENUM(NSUInteger, NSEventType) {
     NSEventTypeCursorUpdate = 17,
     NSCursorUpdate = 17,
 
+    NSEventTypeRotate = 18,
+
     NSEventTypeScrollWheel = 22,
     NSScrollWheel = 22,
 
@@ -84,46 +86,103 @@ typedef NS_ENUM(NSUInteger, NSEventType) {
     NSEventTypeOtherMouseUp = 26,
     NSOtherMouseUp = 26,
 
+    NSEventTypeOtherMouseDragged = 27,
+    NSOtherMouseDragged = 27,
+
+    NSEventTypeMagnify = 30,
+
     NSAppKitSystem = 100,
 
-    NSPlatformSpecific = 29,
-    NSPlatformSpecificDisplayEvent = 30
+    // Cocotron-private; numbered where AppKit defines no event type.
+    NSPlatformSpecific = 21,
+    NSPlatformSpecificDisplayEvent = 28
 };
 
 typedef NS_OPTIONS(unsigned long long, NSEventMask) {
-    NSLeftMouseDownMask = 1 << NSLeftMouseDown,
-    NSLeftMouseUpMask = 1 << NSLeftMouseUp,
-    NSRightMouseDownMask = 1 << NSRightMouseDown,
-    NSRightMouseUpMask = 1 << NSRightMouseUp,
-    NSMouseMovedMask = 1 << NSMouseMoved,
-    NSLeftMouseDraggedMask = 1 << NSLeftMouseDragged,
-    NSRightMouseDraggedMask = 1 << NSRightMouseDragged,
-    NSMouseEnteredMask = 1 << NSMouseEntered,
-    NSMouseExitedMask = 1 << NSMouseExited,
-    NSKeyDownMask = 1 << NSKeyDown,
-    NSKeyUpMask = 1 << NSKeyUp,
-    NSFlagsChangedMask = 1 << NSFlagsChanged,
-    NSPeriodicMask = 1 << NSPeriodic,
-    NSCursorUpdateMask = 1 << NSCursorUpdate,
-    NSScrollWheelMask = 1 << NSScrollWheel,
-    NSApplicationDefinedMask = 1 << NSApplicationDefined,
-    NSAppKitDefinedMask = 1 << NSAppKitDefined,
-    NSAnyEventMask = 0xffffffff,
-
-    NSPlatformSpecificDisplayMask = 1 << NSPlatformSpecificDisplayEvent,
+    NSEventMaskLeftMouseDown = 1ULL << NSEventTypeLeftMouseDown,
+    NSEventMaskLeftMouseUp = 1ULL << NSEventTypeLeftMouseUp,
+    NSEventMaskRightMouseDown = 1ULL << NSEventTypeRightMouseDown,
+    NSEventMaskRightMouseUp = 1ULL << NSEventTypeRightMouseUp,
+    NSEventMaskMouseMoved = 1ULL << NSEventTypeMouseMoved,
+    NSEventMaskLeftMouseDragged = 1ULL << NSEventTypeLeftMouseDragged,
+    NSEventMaskRightMouseDragged = 1ULL << NSEventTypeRightMouseDragged,
+    NSEventMaskMouseEntered = 1ULL << NSEventTypeMouseEntered,
+    NSEventMaskMouseExited = 1ULL << NSEventTypeMouseExited,
+    NSEventMaskKeyDown = 1ULL << NSEventTypeKeyDown,
+    NSEventMaskKeyUp = 1ULL << NSEventTypeKeyUp,
+    NSEventMaskFlagsChanged = 1ULL << NSEventTypeFlagsChanged,
+    NSEventMaskPeriodic = 1ULL << NSEventTypePeriodic,
+    NSEventMaskCursorUpdate = 1ULL << NSEventTypeCursorUpdate,
+    NSEventMaskScrollWheel = 1ULL << NSEventTypeScrollWheel,
+    NSEventMaskApplicationDefined = 1ULL << NSEventTypeApplicationDefined,
+    NSEventMaskAppKitDefined = 1ULL << NSEventTypeAppKitDefined,
+    NSEventMaskOtherMouseDown = 1ULL << NSEventTypeOtherMouseDown,
+    NSEventMaskOtherMouseUp = 1ULL << NSEventTypeOtherMouseUp,
+    NSEventMaskOtherMouseDragged = 1ULL << NSEventTypeOtherMouseDragged,
+    NSEventMaskRotate = 1ULL << NSEventTypeRotate,
+    NSEventMaskMagnify = 1ULL << NSEventTypeMagnify,
 };
+
+// Pre-10.12 spellings.  NSAnyEventMask keeps Cocotron's 32-bit value rather
+// than AppKit's NSEventMaskAny (NSUIntegerMax); widening it is a behaviour
+// change and is left alone here.
+static const NSEventMask NSLeftMouseDownMask = NSEventMaskLeftMouseDown;
+static const NSEventMask NSLeftMouseUpMask = NSEventMaskLeftMouseUp;
+static const NSEventMask NSRightMouseDownMask = NSEventMaskRightMouseDown;
+static const NSEventMask NSRightMouseUpMask = NSEventMaskRightMouseUp;
+static const NSEventMask NSMouseMovedMask = NSEventMaskMouseMoved;
+static const NSEventMask NSLeftMouseDraggedMask = NSEventMaskLeftMouseDragged;
+static const NSEventMask NSRightMouseDraggedMask = NSEventMaskRightMouseDragged;
+static const NSEventMask NSMouseEnteredMask = NSEventMaskMouseEntered;
+static const NSEventMask NSMouseExitedMask = NSEventMaskMouseExited;
+static const NSEventMask NSKeyDownMask = NSEventMaskKeyDown;
+static const NSEventMask NSKeyUpMask = NSEventMaskKeyUp;
+static const NSEventMask NSFlagsChangedMask = NSEventMaskFlagsChanged;
+static const NSEventMask NSPeriodicMask = NSEventMaskPeriodic;
+static const NSEventMask NSCursorUpdateMask = NSEventMaskCursorUpdate;
+static const NSEventMask NSScrollWheelMask = NSEventMaskScrollWheel;
+static const NSEventMask NSOtherMouseDownMask = NSEventMaskOtherMouseDown;
+static const NSEventMask NSOtherMouseUpMask = NSEventMaskOtherMouseUp;
+static const NSEventMask NSOtherMouseDraggedMask = NSEventMaskOtherMouseDragged;
+static const NSEventMask NSApplicationDefinedMask = NSEventMaskApplicationDefined;
+static const NSEventMask NSAppKitDefinedMask = NSEventMaskAppKitDefined;
+static const NSEventMask NSAnyEventMask = 0xffffffff;
+static const NSEventMask NSPlatformSpecificDisplayMask =
+        1ULL << NSPlatformSpecificDisplayEvent;
 
 typedef NS_OPTIONS(NSUInteger, NSEventModifierFlags) {
-    NSAlphaShiftKeyMask = 1 << 16,
-    NSShiftKeyMask = 1 << 17,
-    NSControlKeyMask = 1 << 18,
-    NSAlternateKeyMask = 1 << 19,
-    NSCommandKeyMask = 1 << 20,
-    NSNumericPadKeyMask = 1 << 21,
-    NSHelpKeyMask = 1 << 22,
-    NSFunctionKeyMask = 1 << 23,
-    NSDeviceIndependentModifierFlagsMask = 0xffff0000UL
-};
+    NSEventModifierFlagCapsLock = 1 << 16,
+    NSEventModifierFlagShift = 1 << 17,
+    NSEventModifierFlagControl = 1 << 18,
+    NSEventModifierFlagOption = 1 << 19,
+    NSEventModifierFlagCommand = 1 << 20,
+    NSEventModifierFlagNumericPad = 1 << 21,
+    NSEventModifierFlagHelp = 1 << 22,
+    NSEventModifierFlagFunction = 1 << 23,
+    NSEventModifierFlagDeviceIndependentFlagsMask = 0xffff0000UL
+} NS_SWIFT_NAME(NSEvent.ModifierFlags);
+
+typedef NS_OPTIONS(NSUInteger, NSEventPhase) {
+    NSEventPhaseNone = 0,
+    NSEventPhaseBegan = 0x1 << 0,
+    NSEventPhaseStationary = 0x1 << 1,
+    NSEventPhaseChanged = 0x1 << 2,
+    NSEventPhaseEnded = 0x1 << 3,
+    NSEventPhaseCancelled = 0x1 << 4,
+    NSEventPhaseMayBegin = 0x1 << 5,
+} NS_SWIFT_NAME(NSEvent.Phase);
+
+// Pre-10.12 spellings.
+static const NSEventModifierFlags NSAlphaShiftKeyMask = NSEventModifierFlagCapsLock;
+static const NSEventModifierFlags NSShiftKeyMask = NSEventModifierFlagShift;
+static const NSEventModifierFlags NSControlKeyMask = NSEventModifierFlagControl;
+static const NSEventModifierFlags NSAlternateKeyMask = NSEventModifierFlagOption;
+static const NSEventModifierFlags NSCommandKeyMask = NSEventModifierFlagCommand;
+static const NSEventModifierFlags NSNumericPadKeyMask = NSEventModifierFlagNumericPad;
+static const NSEventModifierFlags NSHelpKeyMask = NSEventModifierFlagHelp;
+static const NSEventModifierFlags NSFunctionKeyMask = NSEventModifierFlagFunction;
+static const NSEventModifierFlags NSDeviceIndependentModifierFlagsMask =
+        NSEventModifierFlagDeviceIndependentFlagsMask;
 
 enum : unsigned int {
     NSUpArrowFunctionKey = 0xF700,
@@ -211,7 +270,11 @@ enum { NSApplicationActivated = 0, NSApplicationDeactivated = 1 };
 }
 
 + (NSPoint) mouseLocation;
-+ (NSEventModifierFlags) modifierFlags;
++ (NSUInteger) pressedMouseButtons;
+@property (class, readonly) NSEventModifierFlags modifierFlags;
++ (void) setMouseCoalescingEnabled: (BOOL) flag;
++ (BOOL) isMouseCoalescingEnabled;
+- (NSSet *) touchesMatchingPhase: (NSUInteger) phase inView: (NSView *) view;
 
 - (instancetype) initWithType: (NSEventType) type
                      location: (NSPoint) location
@@ -276,16 +339,27 @@ enum { NSApplicationActivated = 0, NSApplicationDeactivated = 1 };
                            data2: (NSInteger) data2;
 
 - (NSEventType) type;
-- (NSTimeInterval) timestamp;
-- (NSPoint) locationInWindow;
-- (NSEventModifierFlags) modifierFlags;
-- (NSWindow *) window;
+@property (readonly) NSTimeInterval timestamp;
+@property (readonly) NSPoint locationInWindow;
+@property (readonly) NSEventModifierFlags modifierFlags;
+@property (readonly, weak) NSWindow *window;
 - (NSInteger) windowNumber;
 
-- (NSInteger) clickCount;
+@property (readonly) NSInteger clickCount;
+@property (readonly) NSInteger eventNumber;
 - (CGFloat) deltaX;
 - (CGFloat) deltaY;
 - (CGFloat) deltaZ;
+- (CGFloat) scrollingDeltaX;
+- (CGFloat) scrollingDeltaY;
+- (BOOL) hasPreciseScrollingDeltas;
++ (BOOL) isSwipeTrackingFromScrollEventsEnabled;
+
+// Set on magnify and rotate events; NSEventPhaseNone, 0 and 0 on every other event.
+@property (readonly) NSEventPhase phase;
+@property (readonly) NSEventPhase momentumPhase;
+@property (readonly) CGFloat magnification;
+@property (readonly) float rotation;
 
 - (NSString *) characters;
 - (NSString *) charactersIgnoringModifiers;
@@ -306,6 +380,12 @@ enum { NSApplicationActivated = 0, NSApplicationDeactivated = 1 };
 - (BOOL) isARepeat;
 @property(readonly) NSInteger buttonNumber;
 - (NSInteger) buttonNumber;
+
++ (id) addLocalMonitorForEventsMatchingMask: (NSEventMask) mask
+                                    handler: (NSEvent *_Nullable (^)(
+                                                     NSEvent *_Nonnull event))
+                                                     block;
++ (void) removeMonitor: (id) eventMonitor;
 
 @end
 

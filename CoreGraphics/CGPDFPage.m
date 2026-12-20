@@ -29,6 +29,10 @@ void CGPDFPageRelease(CGPDFPageRef self) {
     [self release];
 }
 
+size_t CGPDFPageGetPageNumber(CGPDFPageRef self) {
+    return self ? (size_t)[self pageNumber] + 1 : 0;
+}
+
 CGRect CGPDFPageGetBoxRect(CGPDFPageRef self, CGPDFBox box) {
     CGRect result;
 
@@ -45,4 +49,8 @@ CGAffineTransform CGPDFPageGetDrawingTransform(CGPDFPageRef self, CGPDFBox box,
 {
     return CGAffineTransformFromO2(O2PDFPageGetDrawingTransform(
             (O2PDFPageRef)self, box, rect, clockwiseDegrees, preserveAspectRatio));
+}
+
+int CGPDFPageGetRotationAngle(CGPDFPageRef self) {
+    return [(O2PDFPage *)self rotationAngle];
 }
