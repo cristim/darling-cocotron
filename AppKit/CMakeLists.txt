@@ -303,8 +303,6 @@ set(AppKit_sources
 	NSPrintProgressPanelController.m
 	NSHelpManager.m
 	UIFont.m
-	UIFontDesignNames.m
-	UIFontNames.m
 	NSProgressIndicator.m
 	NSFontCollection.m
 	NSFontDescriptor.m
