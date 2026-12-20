@@ -78,12 +78,27 @@ typedef enum {
 } NSCellState;
 
 typedef NS_ENUM(NSUInteger, NSControlSize) {
-    NSRegularControlSize,
-    NSSmallControlSize,
-    NSMiniControlSize
-};
+    NSControlSizeRegular = 0,
+    NSControlSizeSmall = 1,
+    NSControlSizeMini = 2,
+    NSControlSizeLarge = 3,
+    NSControlSizeExtraLarge = 4
+} NS_SWIFT_NAME(NSControl.ControlSize);
 
-typedef NSUInteger NSControlTint;
+// Macros rather than constants so they still work as case labels.
+#define NSRegularControlSize NSControlSizeRegular
+#define NSSmallControlSize NSControlSizeSmall
+#define NSMiniControlSize NSControlSizeMini
+
+#ifndef _NSCONTROLTINT_DEFINED
+#define _NSCONTROLTINT_DEFINED
+typedef NS_ENUM(NSUInteger, NSControlTint) {
+    NSDefaultControlTint = 0,
+    NSBlueControlTint = 1,
+    NSGraphiteControlTint = 6,
+    NSClearControlTint = 7
+};
+#endif
 
 typedef NS_ENUM(NSInteger, NSBackgroundStyle) {
     NSBackgroundStyleLight = 0,
@@ -136,14 +151,21 @@ APPKIT_EXPORT NSNotificationName NSControlTintDidChangeNotification;
     BOOL _sendsActionOnEndEditing;
     BOOL _hasValidObjectValue;
     BOOL _usesSingleLineMode;
+    NSInteger _sendActionOnMask;
     BOOL _truncatesLastVisibleLine;
     BOOL _allowsUndo;
+    BOOL _allowsDefaultTighteningForTruncation;
     NSUserInterfaceLayoutDirection _userInterfaceLayoutDirection;
+    NSMenu *_cellMenu;
 }
 
 @property BOOL truncatesLastVisibleLine;
 @property BOOL allowsUndo;
 @property NSUserInterfaceLayoutDirection userInterfaceLayoutDirection;
+
+// The cell's contextual menu.
+- (NSMenu *) menu;
+- (void) setMenu: (NSMenu *) menu;
 
 #pragma mark -
 #pragma mark Class Methods
@@ -159,21 +181,22 @@ APPKIT_EXPORT NSNotificationName NSControlTintDidChangeNotification;
 
 - (NSView *) controlView;
 - (NSCellType) type;
-- (NSControlStateValue) state;
+@property NSControlStateValue state;
 
 - target;
 - (SEL) action;
 - (NSInteger) tag;
 - (NSInteger) entryType;
 - (id) formatter;
-- (NSFont *) font;
+@property (retain) NSFont *font;
 - (NSImage *) image;
 - (NSTextAlignment) alignment;
-- (NSLineBreakMode) lineBreakMode;
+@property NSLineBreakMode lineBreakMode;
 - (BOOL) usesSingleLineMode;
-- (NSWritingDirection) baseWritingDirection;
+@property NSWritingDirection baseWritingDirection;
 - (BOOL) wraps;
 - (NSString *) title;
+- (NSInteger) sendActionOn: (NSInteger) mask;
 
 - (BOOL) isEnabled;
 - (BOOL) isEditable;
@@ -185,24 +208,31 @@ APPKIT_EXPORT NSNotificationName NSControlTintDidChangeNotification;
 - (BOOL) showsFirstResponder;
 - (BOOL) refusesFirstResponder;
 - (BOOL) isHighlighted;
+- (NSInteger) cellAttribute: (NSUInteger) attribute;
+- (void) setCellAttribute: (NSUInteger) attribute to: (NSInteger) value;
 
 - (BOOL) hasValidObjectValue;
 - objectValue;
 - (NSString *) stringValue;
 - (int) intValue;
 - (float) floatValue;
-- (double) doubleValue;
+@property double doubleValue;
 - (NSInteger) integerValue;
 - (NSAttributedString *) attributedStringValue;
 - (id) representedObject;
-- (NSControlSize) controlSize;
+@property NSControlSize controlSize;
 - (NSFocusRingType) focusRingType;
 - (NSBackgroundStyle) backgroundStyle;
+
+// Private AppKit spelling used by the settings cells of Terminal's inspector.
+// It is the cell's own background style, distinct from the drawing
+// background the cell paints behind its contents.
+- (NSBackgroundStyle) interiorBackgroundStyle;
+- (void) setInteriorBackgroundStyle: (NSBackgroundStyle) value;
 
 - (void) setControlView: (NSView *) view;
 - (void) setType: (NSCellType) type;
 
-- (void) setState: (NSControlStateValue) value;
 - (NSControlStateValue) nextState;
 - (void) setNextState;
 - (BOOL) allowsMixedState;
@@ -215,12 +245,9 @@ APPKIT_EXPORT NSNotificationName NSControlTintDidChangeNotification;
 - (void) setTag: (NSInteger) tag;
 - (void) setEntryType: (NSInteger) type;
 - (void) setFormatter: (NSFormatter *) formatter;
-- (void) setFont: (NSFont *) font;
 - (void) setImage: (NSImage *) image;
 - (void) setAlignment: (NSTextAlignment) alignment;
-- (void) setLineBreakMode: (NSLineBreakMode) value;
 - (void) setUsesSingleLineMode: (BOOL) flag;
-- (void) setBaseWritingDirection: (NSWritingDirection) value;
 - (void) setWraps: (BOOL) wraps;
 - (void) setTitle: (NSString *) title;
 
@@ -243,11 +270,9 @@ APPKIT_EXPORT NSNotificationName NSControlTintDidChangeNotification;
 - (void) setStringValue: (NSString *) value;
 - (void) setIntValue: (int) value;
 - (void) setFloatValue: (float) value;
-- (void) setDoubleValue: (double) value;
 - (void) setIntegerValue: (NSInteger) value;
 - (void) setAttributedStringValue: (NSAttributedString *) value;
 - (void) setRepresentedObject: (id) object;
-- (void) setControlSize: (NSControlSize) size;
 - (void) setFocusRingType: (NSFocusRingType) focusRingType;
 - (void) setBackgroundStyle: (NSBackgroundStyle) value;
 
@@ -304,6 +329,13 @@ APPKIT_EXPORT NSNotificationName NSControlTintDidChangeNotification;
 
 - (void) setSendsActionOnEndEditing: (BOOL) flag;
 - (BOOL) sendsActionOnEndEditing;
+
+@property BOOL allowsDefaultTighteningForTruncation;
+
+// The cell's menu, whatever the event and position.
+- (NSMenu *) menuForEvent: (NSEvent *) event
+                   inRect: (NSRect) rect
+                   ofView: (NSView *) view;
 
 @end
 

@@ -17,7 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "CGSConnectionX11.h"
+#import "CGSWindowX11.h"
 #import <CoreGraphics/CGSKeyboardLayout.h>
+#import <CoreGraphics/CGSScreen.h>
 #include "CarbonKeys.h"
 #import "X11KeySymToUCS.h"
 #import <Foundation/NSDebug.h>
@@ -28,6 +30,8 @@
 #import <X11/extensions/Xrandr.h>
 #import <X11/XKBlib.h>
 #import <X11/extensions/XKBrules.h>
+// The main-monitor model and conversions shared with AppKit's X11 backend.
+#import "../../AppKit/X11.backend/X11Monitors.h"
 
 // TODO: Use XInput2:
 // https://stackoverflow.com/questions/44095001/getting-double-rawkeypress-events-using-xinput2
@@ -50,8 +54,24 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
     [self processPendingEvents];
 }
 
+// A RandR screen change arrives as a plain event, but everything the extension added in
+// version 1.2 (a CRTC or output reconfiguration, a changed output property) is sent as
+// event code base + RRNotify with a sub-code, and those come through the Generic Extension:
+// Xlib reports their X event type as GenericEvent and the RandR code in xgeneric.evtype.
+// Testing event->type against base + RRNotify therefore never matches one of them, which is
+// why re-plugging a monitor or switching a mode did not drop the screen cache.
+static BOOL isRandREvent(int xrrEventBase, XEvent* event)
+{
+	if (event->type == xrrEventBase + RRScreenChangeNotify)
+		return YES;
+
+	return event->type == GenericEvent &&
+		event->xgeneric.evtype == xrrEventBase + RRNotify;
+}
+
 -(instancetype) initWithConnectionID:(CGSConnectionID)connId
 {
+	XInitThreads();
 	_display = XOpenDisplay(NULL);
 	if (!_display)
 		_display = XOpenDisplay(":0");
@@ -107,6 +127,13 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
 
 -(void) dealloc
 {
+	// The windows destroy X11 windows on our display, so they have to go first.
+	// -[CGSConnection dealloc] would only release _windows after this body.
+	@synchronized (_windows)
+	{
+		[_windows removeAllObjects];
+	}
+
 	if (_display)
 		XCloseDisplay(_display);
 
@@ -118,6 +145,7 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
 		CFRelease(_cfSocket);
 
 	[_keyboardLayout release];
+	[_screens release];
 
 	[super dealloc];
 }
@@ -258,6 +286,46 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
 	_keyboardLayoutGroup = state.group;
 }
 
+-(void*) nativeDisplay
+{
+	// EGLNativeDisplayType on X11 is the Display itself.
+	return _display;
+}
+
+// The main monitor's rectangle in root coordinates (device pixels) and the backing
+// scale. Without RandR, or with no active output, the root window stands in, as in
+// AppKit's X11 backend.
+-(void) _getPrimaryRoot:(X11Frame*)primary scale:(double*)scale
+{
+	@synchronized (self)
+	{
+		if (!_primaryRootValid)
+		{
+			int screen = DefaultScreen(_display);
+			_primaryRoot = (X11Frame){0, 0, DisplayWidth(_display, screen), DisplayHeight(_display, screen)};
+
+			int count, mainIndex;
+			X11Monitor* monitors = X11MonitorsCopy(_display, &count, &mainIndex);
+			if (monitors != NULL && mainIndex >= 0)
+				_primaryRoot = (X11Frame){monitors[mainIndex].x, monitors[mainIndex].y,
+					monitors[mainIndex].width, monitors[mainIndex].height};
+			free(monitors);
+
+			const char* source;
+			_backingScale = X11ScaleFromEnvironment(&source);
+			_primaryRootValid = YES;
+		}
+		*primary = _primaryRoot;
+		*scale = _backingScale;
+	}
+}
+
+// CoreGraphics' global space: points, origin at the main monitor's top-left corner, y
+// down. It is the space of CGDisplayBounds() and CGWarpMouseCursorPosition(), so the
+// pointer at a monitor's corner equals that corner of its bounds. X11 reports the pointer
+// in device pixels from the top-left of the root window; the main monitor's rectangle
+// and the backing scale, which AppKit's X11 backend also reads, turn that into this
+// space without using AppKit's Xlib connection from another thread.
 -(CGPoint) mouseLocation
 {
 	Window child, root = DefaultRootWindow(_display);
@@ -267,7 +335,12 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
     unsigned int mask;
 
     XQueryPointer(_display, root, &root, &child, &root_x, &root_y, &win_x, &win_y, &mask);
-	return CGPointMake(root_x, root_y);
+
+	X11Frame primary;
+	double scale;
+	[self _getPrimaryRoot: &primary scale: &scale];
+	X11Point point = X11CGPointFromRoot(primary, (X11Point){root_x, root_y});
+	return CGPointMake(point.x / scale, point.y / scale);
 }
 
 -(void) processXEvent:(XEvent*) event
@@ -325,16 +398,17 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
 
 			break;
 		}
-		else if (event->type == _xrrEventBase + RRScreenChangeNotify || event->type == _xrrEventBase + RRNotify)
+		else if (isRandREvent(_xrrEventBase, event))
 		{
+			// Nothing is posted to the procs CGSRegisterNotifyProc() collected:
+			// they live in g_cgsNotifyProc, which CGS.m keeps hidden, so a backend
+			// bundle cannot reach them.
 			// Invalidate cached information
-			if (_screens)
+			@synchronized (self)
 			{
-				@synchronized (self)
-				{
-					[_screens release];
-					_screens = nil;
-				}
+				[_screens release];
+				_screens = nil;
+				_primaryRootValid = NO;
 			}
 		}
 	}
@@ -351,9 +425,50 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
 	}
 }
 
+// One CGSScreen per X11 screen. The one reader of this array,
+// CGEventGetUnflippedLocation(), flips the y of -mouseLocation (CoreGraphics' global
+// space, y down from the main monitor's top) against the first screen's height, so the
+// default screen is described by the main monitor, in points, and the others by their
+// root window. The mode list is not rebuilt from RandR, because CGDisplayModeGet* reads
+// AppKit's, which already walks it.
 -(void) _doGetScreenInformation
 {
+	NSMutableArray* screens = [NSMutableArray array];
 
+	for (int i = 0; i < ScreenCount(_display); i++)
+	{
+		Screen* screen = XScreenOfDisplay(_display, i);
+
+		NSNumber* width = @(WidthOfScreen(screen));
+		NSNumber* height = @(HeightOfScreen(screen));
+		if (i == DefaultScreen(_display))
+		{
+			X11Frame primary;
+			double scale;
+			[self _getPrimaryRoot: &primary scale: &scale];
+			width = @(lround(primary.width / scale));
+			height = @(lround(primary.height / scale));
+		}
+
+		CGSScreen* cgScreen = [CGSScreen new];
+		cgScreen.modes = @[ @{
+			@"Width": width,
+			@"Height": height,
+			@"Depth": @(DefaultDepthOfScreen(screen)),
+			// Each X11 screen has a root window of its own, all at the origin of the
+			// coordinate space -mouseLocation works in.
+			@"OriginX": @0,
+			@"OriginY": @0,
+		}];
+		cgScreen.currentMode = 0;
+		[screens addObject: cgScreen];
+		[cgScreen release];
+	}
+
+	// CGEventGetUnflippedLocation() reads screens[0] without checking, so an empty
+	// array is worse than the nil it takes for "no answer".
+	if ([screens count] > 0)
+		_screens = [screens copy];
 }
 
 -(NSArray<CGSScreen*>*) createScreens
@@ -368,7 +483,21 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type, CFDataRef a
 
 -(CGSWindow*) newWindow:(CGSRegionRef)region
 {
+	CGSWindowID windowID = _nextWindowId++;
+	CGSWindowX11* window = [[CGSWindowX11 alloc] initWithRegion: region
+		connection: self
+		windowID: windowID];
+	// A window that could not be created is reported by -[CGSWindowX11 init...];
+	// CGSNewWindow() turns the nil into kCGErrorIllegalArgument.
+	if (window == nil)
+		return nil;
 
+	@synchronized (_windows)
+	{
+		[_windows setObject: window forKey: [NSNumber numberWithInt: windowID]];
+	}
+	[window release];
+	return window;
 }
 
 +(BOOL) isAvailable

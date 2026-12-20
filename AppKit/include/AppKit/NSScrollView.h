@@ -29,8 +29,16 @@ APPKIT_EXPORT NSString *const NSScrollViewDidEndLiveScrollNotification;
 APPKIT_EXPORT NSString *const NSScrollViewWillStartLiveScrollNotification;
 APPKIT_EXPORT NSString *const NSScrollViewDidLiveScrollNotification;
 
+typedef NS_ENUM(NSInteger, NSScrollElasticity) {
+    NSScrollElasticityAutomatic = 0,
+    NSScrollElasticityNone = 1,
+    NSScrollElasticityAllowed = 2,
+};
+
 @interface NSScrollView : NSView {
-    NSClipView *_clipView;
+@public
+    NSClipView *_contentView;
+#define _clipView _contentView
     NSClipView *_headerClipView;
     NSView *_cornerView;
     NSScroller *_verticalScroller;
@@ -56,7 +64,19 @@ APPKIT_EXPORT NSString *const NSScrollViewDidLiveScrollNotification;
     CGFloat _magnification;
     CGFloat _minMagnification;
     CGFloat _maxMagnification;
+    NSScrollElasticity _horizontalScrollElasticity;
+    NSScrollElasticity _verticalScrollElasticity;
+    NSScrollerStyle _scrollerStyle;
+    NSScrollerKnobStyle _scrollerKnobStyle;
 }
+
+@property NSScrollerStyle scrollerStyle;
+@property NSScrollerKnobStyle scrollerKnobStyle;
+@property NSScrollElasticity horizontalScrollElasticity;
+@property NSScrollElasticity verticalScrollElasticity;
+
+@property BOOL automaticallyAdjustsContentInsets;
+@property NSEdgeInsets contentInsets;
 
 + (NSSize) frameSizeForContentSize: (NSSize) contentSize
              hasHorizontalScroller: (BOOL) hasHorizontalScroller
@@ -111,6 +131,11 @@ APPKIT_EXPORT NSString *const NSScrollViewDidLiveScrollNotification;
 - (BOOL) scrollsDynamically;
 - (BOOL) autohidesScrollers;
 
+- (NSScrollElasticity) horizontalScrollElasticity;
+- (NSScrollElasticity) verticalScrollElasticity;
+- (void) setHorizontalScrollElasticity: (NSScrollElasticity) elasticity;
+- (void) setVerticalScrollElasticity: (NSScrollElasticity) elasticity;
+
 - (NSCursor *) documentCursor;
 - (CGFloat) magnification;
 - (CGFloat) minMagnification;
@@ -124,6 +149,10 @@ APPKIT_EXPORT NSString *const NSScrollViewDidLiveScrollNotification;
 - (void) setBorderType: (NSBorderType) borderType;
 - (void) setVerticalScroller: (NSScroller *) scroller;
 - (void) setHorizontalScroller: (NSScroller *) scroller;
+- (NSScrollerStyle) scrollerStyle;
+- (void) setScrollerStyle: (NSScrollerStyle) scrollerStyle;
+- (NSScrollerKnobStyle) scrollerKnobStyle;
+- (void) setScrollerKnobStyle: (NSScrollerKnobStyle) knobStyle;
 - (void) setHasVerticalScroller: (BOOL) flag;
 - (void) setHasHorizontalScroller: (BOOL) flag;
 - (void) setHasVerticalRuler: (BOOL) flag;

@@ -1,6 +1,10 @@
+#ifndef CGDIRECTDISPLAY_H
+#define CGDIRECTDISPLAY_H
+
 
 #import <CoreGraphics/CGError.h>
 #import <CoreGraphics/CGGeometry.h>
+#import <CoreGraphics/CGColorSpace.h>
 #import <CoreGraphics/CoreGraphicsExport.h>
 #import <mach/boolean.h>
 
@@ -19,6 +23,8 @@ typedef double CGRefreshRate;
 #define kCGNullDirectDisplay 0
 
 typedef CFTypeRef CGDisplayModeRef;
+
+COREGRAPHICS_EXPORT const CFStringRef kCGDisplayShowDuplicateLowResolutionModes;
 
 COREGRAPHICS_EXPORT CGError CGCaptureAllDisplays(void);
 COREGRAPHICS_EXPORT CGError CGReleaseAllDisplays(void);
@@ -53,6 +59,8 @@ COREGRAPHICS_EXPORT size_t CGDisplayPixelsWide(CGDirectDisplayID display);
 
 COREGRAPHICS_EXPORT boolean_t CGDisplayIsInMirrorSet(CGDirectDisplayID display);
 COREGRAPHICS_EXPORT Boolean CGDisplayIsMain(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT uint32_t CGDisplayUnitNumber(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT boolean_t CGDisplayUsesOpenGLAcceleration(CGDirectDisplayID display);
 COREGRAPHICS_EXPORT CGDirectDisplayID
 CGDisplayMirrorsDisplay(CGDirectDisplayID display);
 
@@ -68,9 +76,26 @@ COREGRAPHICS_EXPORT CFDictionaryRef
 CGDisplayCurrentMode(CGDirectDisplayID display);
 COREGRAPHICS_EXPORT void CGDisplayModeRelease(CGDisplayModeRef mode);
 COREGRAPHICS_EXPORT CGDisplayModeRef CGDisplayModeRetain(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT size_t CGDisplayModeGetWidth(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT size_t CGDisplayModeGetHeight(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT CFStringRef CGDisplayModeCopyPixelEncoding(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT CFArrayRef CGDisplayCopyAllDisplayModes(CGDirectDisplayID display, CFDictionaryRef options);
 COREGRAPHICS_EXPORT boolean_t CGDisplayIsCaptured(CGDirectDisplayID display);
 COREGRAPHICS_EXPORT double CGDisplayModeGetRefreshRate(CGDisplayModeRef mode);
 COREGRAPHICS_EXPORT CGError CGDisplaySwitchToMode(CGDirectDisplayID display,
                                                   CFDictionaryRef mode);
 COREGRAPHICS_EXPORT size_t CGDisplayModeGetPixelWidth(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT size_t CGDisplayModeGetPixelHeight(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT uint32_t CGDisplayModeGetIOFlags(CGDisplayModeRef mode);
+COREGRAPHICS_EXPORT boolean_t CGDisplayModeIsUsableForDesktopGUI(CGDisplayModeRef mode);
 COREGRAPHICS_EXPORT CGSize CGDisplayScreenSize(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT CFUUIDRef CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT CGDirectDisplayID CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid);
+COREGRAPHICS_EXPORT boolean_t CGDisplayIsActive(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT boolean_t CGDisplayIsBuiltin(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT boolean_t CGDisplayIsAsleep(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT int32_t CGDisplayRotation(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT CGColorSpaceRef CGDisplayCopyColorSpace(CGDirectDisplayID display);
+
+
+#endif /* CGDIRECTDISPLAY_H */

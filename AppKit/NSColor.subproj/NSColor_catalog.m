@@ -33,6 +33,10 @@ NSColor *NSColorGetCatalogColor(NSColorListName catalogName,
 
 @implementation NSColor_catalog
 
+- (NSColorType) type {
+    return NSColorTypeCatalog;
+}
+
 - initWithCatalogName: (NSColorListName) catalogName
             colorName: (NSColorName) colorName
                 color: (NSColor *) color
@@ -128,9 +132,10 @@ NSColor *NSColorGetCatalogColor(NSColorListName catalogName,
     if ([colorSpace isEqualToString: [self colorSpaceName]])
         return self;
 
-    _color = [_color colorUsingColorSpaceName: colorSpace device: device];
-
-    return _color;
+    // Return the converted color without replacing _color: the result is
+    // autoreleased, so storing it would leave this color with a dangling
+    // backing color once the pool drains.
+    return [_color colorUsingColorSpaceName: colorSpace device: device];
 }
 
 - (CGColorRef) CGColorRef {
@@ -146,13 +151,7 @@ NSColor *NSColorGetCatalogColor(NSColorListName catalogName,
 }
 
 - (NSColor *) highlightWithLevel: (CGFloat) level {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-
     level = MIN(1.0, MAX(0.0, level));
-
-    // TODO: verify if it is a use of blendedColorWithFraction:ofColor:
-    // that use highlightColor
-    // NSLog(@"Level %f", level);
 
     return self;
 }

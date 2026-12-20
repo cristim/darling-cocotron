@@ -24,12 +24,14 @@ include_directories(
 set(QuartzCore_sources
 	CAAnimationGroup.m
 	CAAnimation.m
+	CADisplayLink.m
 	CABase.m
 	CABasicAnimation.m
 	CAContext.m
 	CAEmitterCell.m
 	CAEmitterLayer.m
 	CALayerContext.m
+	CACoding.m
 	CALayer.m
 	CALayerHost.m
 	CATextLayer.m
@@ -100,6 +102,7 @@ add_framework(QuartzCore
 		Onyx2D
 		OpenGL
 		CoreGraphics
+		CoreText
 		Metal_private
 		${QUARTZCORE_LINK_INDIUM_PRIVATE}
 		cxx
