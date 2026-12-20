@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSCustomView.h"
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSString.h>
+#import <objc/runtime.h>
 
 @implementation NSCustomView
 
@@ -27,9 +28,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         NSString *className = [(NSKeyedUnarchiver *) coder
                 decodeObjectForKey: @"NSClassName"];
         Class class = NSClassFromString(className);
-        if (class == nil) {
-            NSLog(@"NSCustomView unknown class %@", className);
-            return self;
+        if (class == nil || ![class isSubclassOfClass: [NSView class]]) {
+            NSLog(@"NSCustomView: %@ is not a known NSView subclass, using NSView",
+                  className);
+            object_setClass(self, [NSView class]);
+            return [super initWithCoder: coder];
         } else {
             NSRect frame = NSZeroRect;
             if ([coder containsValueForKey: @"NSFrame"])
@@ -38,6 +41,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 frame.size = [coder decodeSizeForKey: @"NSFrameSize"];
 
             NSView *newView = [[class alloc] initWithFrame: frame];
+            if (newView == nil) {
+                NSLog(@"NSCustomView: -[%@ initWithFrame:] returned nil, using NSView",
+                      className);
+                object_setClass(self, [NSView class]);
+                return [super initWithCoder: coder];
+            }
+            // Subviews' NSNextKeyView references to this view must resolve to newView.
+            [(id) coder replaceObject: self withObject: newView];
             if ([coder containsValueForKey: @"NSvFlags"]) {
                 unsigned vFlags = [coder decodeIntForKey: @"NSvFlags"];
 
@@ -76,9 +87,25 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             return (NSCustomView*)newView;
         }
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] does not handle %@", [self class],
-                            sel_getName(_cmd), [coder class]];
+        self = [super initWithCoder: coder];
+        if (self) {
+            NSString *className = nil;
+            id extension = nil;
+            @try {
+                [coder decodeValuesOfObjCTypes: "@@", &className, &extension];
+            } @catch (id ex) {
+                @try {
+                    [coder decodeValuesOfObjCTypes: "@", &className];
+                } @catch (id ex2) {
+                }
+            }
+            if (className) {
+                Class class = NSClassFromString(className);
+                if (class != Nil && [class isSubclassOfClass: [NSView class]]) {
+                    object_setClass(self, class);
+                }
+            }
+        }
         return self;
     }
 }

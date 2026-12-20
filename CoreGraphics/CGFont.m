@@ -18,10 +18,30 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CGFont.h>
+#import <CoreGraphics/CoreGraphicsPrivate.h>
 #import <Onyx2D/O2Font.h>
+
+CFTypeID CGFontGetTypeID(void) {
+    return (CFTypeID)[O2Font self];
+}
 
 CGFontRef CGFontCreateWithFontName(CFStringRef name) {
     return (CGFontRef)O2FontCreateWithFontName((NSString *) name);
+}
+
+// In legacy Mac OS X, platformFontReference is an opaque pointer holding an ATSFontRef
+// (or QuickDraw font handle). Because Darling does not implement the legacy ATS server
+// and subsystem, we gracefully resolve this to a standard default font (Helvetica/sans-serif)
+// via Onyx2D and fontconfig, avoiding crashes in clients such as cairo-quartz.
+CGFontRef CGFontCreateWithPlatformFont(void *platformFontReference) {
+    if (platformFontReference == NULL) {
+        return NULL;
+    }
+    CGFontRef font = CGFontCreateWithFontName(CFSTR("Helvetica"));
+    if (!font) {
+        font = CGFontCreateWithFontName(CFSTR(""));
+    }
+    return font;
 }
 
 CGFontRef CGFontRetain(CGFontRef self) {
@@ -34,6 +54,10 @@ void CGFontRelease(CGFontRef self) {
 
 CFStringRef CGFontCopyFullName(CGFontRef self) {
     return (CFStringRef) O2FontCopyFullName((O2FontRef)self);
+}
+
+CFStringRef CGFontCopyPostScriptName(CGFontRef self) {
+    return (CFStringRef) O2FontCopyPostScriptName((O2FontRef)self);
 }
 
 int CGFontGetUnitsPerEm(CGFontRef self) {
@@ -96,11 +120,50 @@ CFDataRef CGFontCopyTableForTag(CGFontRef self, uint32_t tag) {
 
 CGFontRef _Nullable CGFontCreateWithDataProvider(CGDataProviderRef _Nullable provider)
 {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-    return nil;
+    if (provider == NULL)
+        return NULL;
+    return (CGFontRef)O2FontCreateWithDataProvider((O2DataProviderRef)provider);
 }
 
 CFStringRef const kCGFontVariationAxisName = CFSTR("kCGFontVariationAxisName");
 CFStringRef const kCGFontVariationAxisMinValue = CFSTR("kCGFontVariationAxisMinValue");
 CFStringRef const kCGFontVariationAxisDefaultValue = CFSTR("kCGFontVariationAxisDefaultValue");
 CFStringRef const kCGFontVariationAxisMaxValue = CFSTR("kCGFontVariationAxisMaxValue");
+
+CFArrayRef CGFontCopyTableTags(CGFontRef font) {
+    return font ? O2FontCopyTableTags((O2FontRef)font) : NULL;
+}
+
+CGFontRef CGFontCreateCopyWithVariations(CGFontRef self, CFDictionaryRef variations) {
+    return CGFontRetain(self);
+}
+
+CFDictionaryRef CGFontCopyVariations(CGFontRef self) {
+    return NULL;
+}
+
+CFArrayRef CGFontCopyVariationAxes(CGFontRef self) {
+    return NULL;
+}
+
+// TODO: Implement precise per-glyph bounding box calculation using FreeType/O2Font outline
+// metrics. Returning the overall font bounding box for all glyphs is an approximation
+// sufficient for basic bounds queries, but may lead to imprecise layout in advanced text engines.
+bool CGFontGetGlyphBBoxes(CGFontRef self, const CGGlyph *glyphs, size_t count, CGRect *bboxes) {
+    if (!bboxes || !glyphs) return false;
+    for (size_t i = 0; i < count; i++) {
+        bboxes[i] = CGFontGetFontBBox(self);
+    }
+    return true;
+}
+
+/* Whether the user turned off font smoothing: the AppleFontSmoothing global default, where 0
+ * means smoothing is disabled. `defaults write -g AppleFontSmoothing 0` stores a string and
+ * `-int 0` a number; both are read. An absent or unparsable value leaves smoothing enabled.
+ * Specification: client usage (WebKit declares this SPI) and the user-default convention. */
+bool CGFontRenderingGetFontSmoothingDisabled(void) {
+    Boolean valid = false;
+    CFIndex smoothing = CFPreferencesGetAppIntegerValue(CFSTR("AppleFontSmoothing"),
+                                                        kCFPreferencesAnyApplication, &valid);
+    return valid && smoothing == 0;
+}
