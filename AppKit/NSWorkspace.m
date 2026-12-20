@@ -93,6 +93,7 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
 - (BOOL) accessibilityDisplayShouldReduceTransparency { return NO; }
 - (BOOL) accessibilityDisplayShouldInvertColors { return NO; }
 - (BOOL) accessibilityDisplayShouldReduceMotion { return NO; }
+- (BOOL) accessibilityDisplayShouldUseGrayscale { return NO; }
 
 // No assistive-technology client exists on this platform, so VoiceOver and Switch Control are never running.
 - (BOOL) isVoiceOverEnabled { return NO; }
