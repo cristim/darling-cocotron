@@ -70,6 +70,22 @@ enum {
 };
 typedef NSInteger NSTableViewSelectionHighlightStyle;
 
+typedef NS_ENUM(NSInteger, NSTableViewRowSizeStyle) {
+    NSTableViewRowSizeStyleDefault = -1,
+    NSTableViewRowSizeStyleCustom = 0,
+    NSTableViewRowSizeStyleSmall = 1,
+    NSTableViewRowSizeStyleMedium = 2,
+    NSTableViewRowSizeStyleLarge = 3,
+};
+
+typedef NS_ENUM(NSInteger, NSTableViewStyle) {
+    NSTableViewStyleAutomatic = 0,
+    NSTableViewStyleFullWidth = 1,
+    NSTableViewStyleInset = 2,
+    NSTableViewStyleSourceList = 3,
+    NSTableViewStylePlain = 4,
+};
+
 typedef enum {
     NSTableViewDropOn,
     NSTableViewDropAbove
@@ -98,11 +114,16 @@ typedef enum {
     BOOL _allowsMultipleSelection;
     BOOL _allowsEmptySelection;
     BOOL _allowsColumnSelection;
+    BOOL _allowsTypeSelect;
     NSSize _intercellSpacing;
 
     BOOL _alternatingRowBackground;
     unsigned int _gridStyleMask;
     NSTableViewSelectionHighlightStyle _selectionHighlightStyle;
+    BOOL _floatsGroupRows;
+    NSTableViewRowSizeStyle _rowSizeStyle;
+    CGFloat _styledRowHeight;
+    NSTableViewStyle _style;
 
     // temp ivars
     NSMutableArray *_selectedColumns;
@@ -115,6 +136,8 @@ typedef enum {
     NSArray *_sortDescriptors;
 
     NSInteger _draggingRow;
+    NSDragOperation _draggingSourceMaskLocal;
+    NSDragOperation _draggingSourceMaskNonLocal;
 }
 
 - (SEL) doubleAction;
@@ -138,11 +161,16 @@ typedef enum {
 - (BOOL) allowsMultipleSelection;
 - (BOOL) allowsEmptySelection;
 - (BOOL) allowsColumnSelection;
+- (BOOL) allowsTypeSelect;
 - (BOOL) autosaveTableColumns;
 
 - (BOOL) usesAlternatingRowBackgroundColors;
 - (unsigned int) gridStyleMask;
 - (NSTableViewSelectionHighlightStyle) selectionHighlightStyle;
+// Floating applies to view-based tables only; Cocotron's tables are cell-based.
+- (BOOL) floatsGroupRows;
+- (NSTableViewRowSizeStyle) rowSizeStyle;
+- (NSTableViewRowSizeStyle) effectiveRowSizeStyle;
 
 - (NSInteger) numberOfRows;
 - (NSUInteger) numberOfColumns;
@@ -179,11 +207,19 @@ typedef enum {
 - (void) setAllowsMultipleSelection: (BOOL) flag;
 - (void) setAllowsEmptySelection: (BOOL) flag;
 - (void) setAllowsColumnSelection: (BOOL) flag;
+- (void) setAllowsTypeSelect: (BOOL) flag;
+- (void) setDraggingSourceOperationMask: (NSDragOperation) mask
+                               forLocal: (BOOL) isLocal;
+- (NSDragOperation) draggingSourceOperationMaskForLocal: (BOOL) isLocal;
 - (void) setAutosaveTableColumns: (BOOL) flag;
 
 - (void) setUsesAlternatingRowBackgroundColors: (BOOL) flag;
 - (void) setGridStyleMask: (unsigned int) gridStyle;
 - (void) setSelectionHighlightStyle: (NSTableViewSelectionHighlightStyle) value;
+- (void) setFloatsGroupRows: (BOOL) flag;
+- (void) setRowSizeStyle: (NSTableViewRowSizeStyle) style;
+- (NSTableViewStyle) style;
+- (void) setStyle: (NSTableViewStyle) style;
 
 - (void) addTableColumn: (NSTableColumn *) column;
 - (void) removeTableColumn: (NSTableColumn *) column;
@@ -212,6 +248,9 @@ typedef enum {
 - (void) selectColumn: (NSInteger) column byExtendingSelection: (BOOL) extend;
 - (void) deselectRow: (NSInteger) row;
 - (void) deselectColumn: (NSInteger) column;
+- (void) selectColumnIndexes: (NSIndexSet *) indexes
+        byExtendingSelection: (BOOL) extend;
+- (NSIndexSet *) columnIndexesInRect: (NSRect) rect;
 
 - (void) selectAll: sender;
 - (void) deselectAll: sender;

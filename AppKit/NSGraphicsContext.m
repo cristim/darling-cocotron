@@ -19,14 +19,25 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSBitmapImageRep-Private.h>
 #import <AppKit/NSCachedImageRep.h>
 #import <AppKit/NSGraphicsContext.h>
+#import <CoreGraphics/CoreGraphicsPrivate.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSWindow-Private.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <QuartzCore/CIContext.h>
+#import <Onyx2D/O2Context.h>
 
 @class NSColor;
 
+NSString *const NSGraphicsContextDestinationAttributeName = @"NSGraphicsContextDestinationAttributeName";
+NSString *const NSGraphicsContextRepresentationFormatAttributeName = @"NSGraphicsContextRepresentationFormatAttributeName";
+NSString *const NSGraphicsContextPSFormat = @"NSGraphicsContextPSFormat";
+NSString *const NSGraphicsContextPDFFormat = @"NSGraphicsContextPDFFormat";
+
 @implementation NSGraphicsContext
+
+- (NSInteger) contextID {
+    return CGSMainConnectionID();
+}
 
 + (void) initialize {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -129,6 +140,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                        flipped: flipped] autorelease];
 }
 
++ (NSGraphicsContext *) graphicsContextWithAttributes: (NSDictionary *) attributes {
+    id dest = [attributes objectForKey: NSGraphicsContextDestinationAttributeName];
+    if ([dest isKindOfClass: [NSWindow class]]) {
+        return [self graphicsContextWithWindow: (NSWindow *) dest];
+    }
+    if ([dest isKindOfClass: [NSBitmapImageRep class]]) {
+        return [self graphicsContextWithBitmapImageRep: (NSBitmapImageRep *) dest];
+    }
+    if ([dest isKindOfClass: [O2Context class]]) {
+        return [self graphicsContextWithCGContext: (CGContextRef) dest flipped: NO];
+    }
+    return [self currentContext];
+}
+
 static NSMutableArray *_contextStack() {
     NSMutableDictionary *shared = [NSCurrentThread() sharedDictionary];
     NSMutableArray *stack = [shared objectForKey: @"NSGraphicsContext.stack"];
@@ -205,6 +230,10 @@ NSMutableArray *NSCurrentFocusStack() {
 
 - (CGContextRef) graphicsPort {
     return _graphicsPort;
+}
+
+- (CGContextRef) CGContext {
+    return [self graphicsPort];
 }
 
 - (NSMutableArray *) focusStack {
