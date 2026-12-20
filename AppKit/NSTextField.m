@@ -41,6 +41,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @synthesize preferredMaxLayoutWidth = _preferredMaxLayoutWidth;
 
++ (instancetype)labelWithString:(NSString *)stringValue {
+    NSTextField *field = [[[self alloc] initWithFrame:NSZeroRect] autorelease];
+    [field setStringValue:stringValue];
+    [field setEditable:NO];
+    [field setSelectable:NO];
+    [field setBezeled:NO];
+    [field setBordered:NO];
+    [field setDrawsBackground:NO];
+    [field setLineBreakMode:NSLineBreakByClipping];
+    [field sizeToFit];
+    return field;
+}
+
 + (Class) cellClass {
     return [NSTextFieldCell class];
 }
@@ -57,6 +70,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [super initWithCoder: coder];
     [self registerForDraggedTypes:
                     [NSArray arrayWithObject: NSStringPboardType]];
+    _automaticTextCompletionEnabled = YES;
 
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -104,6 +118,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_cell setEditable: YES];
     [_cell setSelectable: YES];
     [_cell setBezeled: YES];
+    _automaticTextCompletionEnabled = YES;
     [self registerForDraggedTypes:
                     [NSArray arrayWithObject: NSStringPboardType]];
     return self;
@@ -111,6 +126,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (BOOL) isFlipped {
     return YES;
+}
+
+// Stored only: field editing offers no completions yet.
+- (BOOL) isAutomaticTextCompletionEnabled {
+    return _automaticTextCompletionEnabled;
+}
+
+- (void) setAutomaticTextCompletionEnabled: (BOOL) value {
+    _automaticTextCompletionEnabled = value;
 }
 
 - (BOOL) isOpaque {
@@ -180,6 +204,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self setNeedsDisplay: YES];
 }
 
+- (NSTextFieldBezelStyle) bezelStyle {
+    return [_cell bezelStyle];
+}
+
+- (void) setBezelStyle: (NSTextFieldBezelStyle) style {
+    [_cell setBezelStyle: style];
+    [self setNeedsDisplay: YES];
+}
+
 - (NSString *) placeholderString {
     return [_cell placeholderString];
 }
@@ -219,7 +252,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) needsPanelToBecomeKey {
-    return YES;
+    return NO;
 }
 
 - (BOOL) becomeFirstResponder {
@@ -477,6 +510,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_cell setRefusesFirstResponder: flag];
 }
 
+- (BOOL) textView: (NSTextView *) textView doCommandBySelector: (SEL) selector {
+    if ([_delegate respondsToSelector: @selector(control:textView:doCommandBySelector:)]) {
+        return [_delegate control: self
+                         textView: textView
+              doCommandBySelector: selector];
+    }
+    return NO;
+}
+
 - (void) doCommandBySelector: (SEL) selector {
     BOOL didSelector = NO;
 
@@ -492,6 +534,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setTitleWithMnemonic: (NSString *) value {
     [self setStringValue: value];
+}
+
+- (BOOL) allowsDefaultTighteningForTruncation {
+    return [(NSTextFieldCell *) _cell allowsDefaultTighteningForTruncation];
+}
+
+- (void) setAllowsDefaultTighteningForTruncation: (BOOL) flag {
+    [(NSTextFieldCell *) _cell setAllowsDefaultTighteningForTruncation: flag];
 }
 
 @end
