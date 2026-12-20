@@ -182,6 +182,7 @@ static CGFloat readStoredSize(StoredSize *size, NSString *property) {
 }
 
 static void storeSize(StoredSize *size, CGFloat value) {
+    if (size == &buttonSize && ![NSThread isMainThread]) { return; }
     @synchronized([UIFont class]) {
         size->value = value;
         size->isSet = YES;
