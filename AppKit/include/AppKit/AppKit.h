@@ -23,9 +23,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSAccessibility.h>
 #import <AppKit/NSAccessibilityElement.h>
 #import <AppKit/NSActionCell.h>
+#import <AppKit/NSAdaptiveImageGlyph.h>
 #import <AppKit/NSAffineTransform.h>
 #import <AppKit/NSAlert.h>
 #import <AppKit/NSAnimation.h>
+#import <AppKit/NSAnimationContext.h>
 #import <AppKit/NSAppearance.h>
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSArrayController.h>
@@ -50,6 +52,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSColorList.h>
 #import <AppKit/NSColorPanel.h>
 #import <AppKit/NSColorPicker.h>
+#import <AppKit/NSColorSampler.h>
 #import <AppKit/NSColorSpace.h>
 #import <AppKit/NSColorWell.h>
 #import <AppKit/NSComboBox.h>
@@ -85,6 +88,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSGraphics.h>
 #import <AppKit/NSGraphicsContext.h>
 #import <AppKit/NSGroupTouchBarItem.h>
+#import <AppKit/NSHaptics.h>
 #import <AppKit/NSHelpManager.h>
 #import <AppKit/NSImage.h>
 #import <AppKit/NSImageCell.h>
@@ -141,11 +145,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSSavePanel.h>
 #import <AppKit/NSScreen.h>
 #import <AppKit/NSScrollView.h>
+#import <AppKit/NSScrollEdgeEffectStyle.h>
 #import <AppKit/NSScroller.h>
 #import <AppKit/NSScrubber.h>
 #import <AppKit/NSScrubberItemView.h>
 #import <AppKit/NSSearchField.h>
 #import <AppKit/NSSearchFieldCell.h>
+#import <AppKit/NSSearchToolbarItem.h>
 #import <AppKit/NSSecureTextField.h>
 #import <AppKit/NSSecureTextFieldCell.h>
 #import <AppKit/NSSegmentedCell.h>
@@ -160,12 +166,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSSpeechSynthesizer.h>
 #import <AppKit/NSSpellChecker.h>
 #import <AppKit/NSSplitView.h>
+#import <AppKit/NSSplitViewController.h>
+#import <AppKit/NSSplitViewItem.h>
 #import <AppKit/NSStackView.h>
 #import <AppKit/NSStatusBar.h>
 #import <AppKit/NSStatusItem.h>
 #import <AppKit/NSStepper.h>
 #import <AppKit/NSStepperCell.h>
+#import <AppKit/NSStoryboard.h>
 #import <AppKit/NSStringDrawing.h>
+#import <AppKit/NSSwitch.h>
 #import <AppKit/NSTabView.h>
 #import <AppKit/NSTabViewItem.h>
 #import <AppKit/NSTableCellView.h>
@@ -184,6 +194,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextFinder.h>
 #import <AppKit/NSTextList.h>
 #import <AppKit/NSTextStorage.h>
+#import <AppKit/NSTextRange.h>
+#import <AppKit/NSTextContentManager.h>
+#import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTextTable.h>
 #import <AppKit/NSTextTableBlock.h>
@@ -194,6 +207,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSToolbar.h>
 #import <AppKit/NSToolbarItem.h>
 #import <AppKit/NSToolbarItemGroup.h>
+#import <AppKit/NSMenuToolbarItem.h>
 #import <AppKit/NSTouchBar.h>
 #import <AppKit/NSTouchBarItem.h>
 #import <AppKit/NSTrackingArea.h>

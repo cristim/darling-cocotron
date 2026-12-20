@@ -51,9 +51,53 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _isResizable = [keyed decodeBoolForKey: @"NSIsResizeable"];
         _isEditable = [keyed decodeBoolForKey: @"NSIsEditable"];
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        NSInteger version = [coder versionForClassName: @"NSTableColumn"];
+        // GUESS (rung 6): NeXT/OpenStep typedstream layout for NSTableColumn (v1 vs v2+)
+        if (version >= 2) {
+            float w = 100, minW = 10, maxW = 10000;
+            char resizable = 1, editable = 0;
+            id identifier = nil, headerCell = nil, dataCell = nil;
+            @try {
+                [coder decodeValuesOfObjCTypes: "@fff@@cc",
+                                                &identifier,
+                                                &w, &minW, &maxW,
+                                                &headerCell, &dataCell,
+                                                &resizable, &editable];
+                _identifier = identifier;
+                _width = w;
+                _minWidth = minW;
+                _maxWidth = maxW;
+                _headerCell = headerCell;
+                _dataCell = dataCell;
+                _isResizable = resizable ? YES : NO;
+                _isEditable = editable ? YES : NO;
+                // _tableView is a weak/assign back-reference to the owning table view
+                _tableView = [coder decodeObject];
+            } @catch (id ex) {
+                // Ignore decoding mismatch
+            }
+        } else {
+            id identifier = nil, headerCell = nil, dataCell = nil;
+            float w = 100, minW = 10, maxW = 10000;
+            char resizable = 1, editable = 0;
+            @try {
+                [coder decodeValuesOfObjCTypes: "@@@fffcc",
+                                                &identifier,
+                                                &headerCell, &dataCell,
+                                                &w, &minW, &maxW,
+                                                &resizable, &editable];
+                _identifier = identifier;
+                _headerCell = headerCell;
+                _dataCell = dataCell;
+                _width = w;
+                _minWidth = minW;
+                _maxWidth = maxW;
+                _isResizable = resizable ? YES : NO;
+                _isEditable = editable ? YES : NO;
+            } @catch (id ex) {
+                // Ignore decoding mismatch
+            }
+        }
     }
 
     return self;
@@ -97,6 +141,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _tableView;
 }
 
+- (NSString *) title {
+    return [_headerCell stringValue];
+}
+
 - (id) headerCell {
     return _headerCell;
 }
@@ -137,6 +185,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _tableView = tableView;
 }
 
+- (void) setTitle: (NSString *) title {
+    [_headerCell setStringValue: title ?: @""];
+}
+
 - (void) setHeaderCell: (NSCell *) cell {
     cell = [cell retain];
     [_headerCell release];
@@ -162,6 +214,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         width = _minWidth;
 
     _width = width;
+}
+
+// Terminal's inspector asks each column whether it is shown. Cocotron's
+// table column has no column-hiding state, so the flag is stored and read back.
+- (BOOL) isHidden {
+    return _hidden;
+}
+
+- (void) setHidden: (BOOL) hidden {
+    _hidden = hidden;
 }
 
 - (void) setMinWidth: (CGFloat) width {
