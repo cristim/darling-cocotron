@@ -236,6 +236,18 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
     return self;
 }
 
+- (void) dealloc {
+    [_name release];
+    [_className release];
+    [_properties release];
+    [_subentities release];
+    [_subentityOrder release];
+    [_userInfo release];
+    [_versionHashModifier release];
+    [_selectorPropertyMap release];
+    [super dealloc];
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     if (![coder allowsKeyedCoding])
         [NSException raise: NSInvalidArgumentException format: @"%@ requires keyed coding", [self class]];
@@ -249,18 +261,6 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
     [coder encodeObject: _userInfo forKey: @"NSUserInfo"];
     [coder encodeObject: _versionHashModifier forKey: @"NSVersionHashModifier"];
     [coder encodeBool: _isAbstract forKey: @"NSIsAbstract"];
-}
-
-- (void) dealloc {
-    [_name release];
-    [_className release];
-    [_properties release];
-    [_subentities release];
-    [_subentityOrder release];
-    [_userInfo release];
-    [_versionHashModifier release];
-    [_selectorPropertyMap release];
-    [super dealloc];
 }
 
 - copyWithZone: (NSZone *) zone {

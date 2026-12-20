@@ -28,6 +28,12 @@ NSTextContentType const NSTextContentTypeUsername = @"username";
 NSTextContentType const NSTextContentTypePassword = @"password";
 NSTextContentType const NSTextContentTypeOneTimeCode = @"one-time-code";
 
+// Values observed on macOS 26.1 (black-box probe of the exported symbols).
+NSString *const NSTextContentTypeTelephoneAreaCode = @"tel-area-code";
+NSString *const NSTextContentTypeTelephoneCountryCode = @"tel-country-code";
+NSString *const NSTextContentTypeTelephoneExtension = @"tel-extension";
+NSString *const NSTextContentTypeTelephoneLocalNumber = @"tel-local";
+NSString *const NSTextContentTypeTelephoneNationalNumber = @"tel-national";
 // Values observed on macOS 26.1 (black-box probe of the public constants).
 NSTextContentType const NSTextContentTypeAddressCity = @"address-level2";
 NSTextContentType const NSTextContentTypeAddressCityAndState = @"address-level1+2";
@@ -67,10 +73,3 @@ NSTextContentType const NSTextContentTypeStreetAddressLine2 = @"address-line2";
 NSTextContentType const NSTextContentTypeSublocality = @"address-level3";
 NSTextContentType const NSTextContentTypeTelephoneNumber = @"tel";
 NSTextContentType const NSTextContentTypeURL = @"url";
-
-// Values observed on macOS 26.1 (black-box probe of the exported symbols).
-NSString *const NSTextContentTypeTelephoneAreaCode = @"tel-area-code";
-NSString *const NSTextContentTypeTelephoneCountryCode = @"tel-country-code";
-NSString *const NSTextContentTypeTelephoneExtension = @"tel-extension";
-NSString *const NSTextContentTypeTelephoneLocalNumber = @"tel-local";
-NSString *const NSTextContentTypeTelephoneNationalNumber = @"tel-national";
