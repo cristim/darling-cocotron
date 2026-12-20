@@ -66,7 +66,7 @@
 - (instancetype) initWithItem: (id) item title: (NSString *) title image: (NSImage *) image icon: (NSImage *) icon {
     if ((self = [self initWithItem: item title: title imageProvider: nil iconProvider: nil])) {
         _image = [image retain];
-        _icon = [icon retain];
+        _icon = [image retain];
     }
     return self;
 }
