@@ -1,6 +1,6 @@
 #import <Foundation/NSString.h>
 
-typedef NSString* NSUserInterfaceItemIdentifier;
+typedef NSString *NSUserInterfaceItemIdentifier NS_TYPED_EXTENSIBLE_ENUM;
 
 @protocol NSUserInterfaceItemIdentification
 
@@ -11,5 +11,10 @@ typedef NSString* NSUserInterfaceItemIdentifier;
 @interface NSObject (NSUserInterfaceItemIdentification)
 
 @property(copy) NSUserInterfaceItemIdentifier userInterfaceItemIdentifier;
+
+- (void) registerUserInterfaceItemSearch: (id) search;
+- (void) unregisterUserInterfaceItemSearch: (id) search;
+- (void) registerUserInterfaceItemSearchHandler: (id) handler;
+- (void) unregisterUserInterfaceItemSearchHandler: (id) handler;
 
 @end

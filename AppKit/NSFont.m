@@ -28,6 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSByteOrder.h>
 #import <Foundation/NSKeyedArchiver.h>
 
+#import <CoreText/KTFont.h>
 #import <Onyx2D/O2Font.h>
 
 NSNotificationName NSFontSetChangedNotification =
@@ -187,7 +188,7 @@ static NSLock *_cacheLock = nil;
     NSUInteger i = [self _cacheIndexOfFontWithName: [font fontName]
                                               size: [font pointSize]];
 
-    if (i != NSNotFound)
+    if (i != NSNotFound && _fontCache[i] == font)
         _fontCache[i] = nil;
     [_cacheLock unlock];
 }
@@ -288,6 +289,35 @@ static NSLock *_cacheLock = nil;
     return [self messageFontOfSize: size];
 }
 
++ (NSFont *) systemFontOfSize: (CGFloat) size weight: (CGFloat) weight {
+    if (weight > 0.2) {
+        return [self boldSystemFontOfSize: size];
+    }
+    return [self systemFontOfSize: size];
+}
+
++ (NSFont *) monospacedSystemFontOfSize: (CGFloat) size weight: (CGFloat) weight {
+    CGFloat actualSize = (size == 0) ? 12.0 : size;
+    NSFont *font = [self userFixedPitchFontOfSize: actualSize];
+    if (font == nil) {
+        font = [self fontWithName: @"Courier" size: actualSize];
+    }
+    if (font == nil) {
+        font = [self systemFontOfSize: actualSize];
+    }
+    if (weight > 0.2) {
+        NSFont *boldFont = [[NSFontManager sharedFontManager] convertFont: font toHaveTrait: NSBoldFontMask];
+        if (boldFont != nil) {
+            return boldFont;
+        }
+    }
+    return font;
+}
+
++ (NSFont *) monospacedDigitSystemFontOfSize: (CGFloat) size weight: (CGFloat) weight {
+    return [self monospacedSystemFontOfSize: size weight: weight];
+}
+
 + (NSFont *) titleBarFontOfSize: (CGFloat) size {
     return [self boldSystemFontOfSize: size];
 }
@@ -326,6 +356,10 @@ static NSLock *_cacheLock = nil;
     [O2Font setPreferredFontNames: fontNames];
 }
 
++ (BOOL) supportsSecureCoding {
+    return YES;
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
 #ifndef DARLING
@@ -349,7 +383,7 @@ static NSLock *_cacheLock = nil;
 
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
-        NSString *fontName = [keyed decodeObjectForKey: @"NSName"];
+        NSString *fontName = [keyed decodeObjectOfClass: [NSString class] forKey: @"NSName"];
 #ifndef DARLING
         name = [[NSFont nibFontTranslator] translateFromNibFontName: fontName];
 #else
@@ -446,7 +480,13 @@ static NSLock *_cacheLock = nil;
     return realFont;
 }
 
-- initWithName: (NSString *) name size: (CGFloat) size {
+// Every CoreText font is an NSFont while AppKit is loaded, so CTFontRef and
+// NSFont are the same objects in both directions.
++ (void) load {
+    _CTFontSetConcreteClass(self);
+}
+
+- (void) _setName: (NSString *) name size: (CGFloat) size {
     _name = [name copy];
     _pointSize = size;
     _matrix[0] = _pointSize;
@@ -460,12 +500,24 @@ static NSLock *_cacheLock = nil;
         _encoding = NSSymbolStringEncoding;
     else
         _encoding = NSUnicodeStringEncoding;
+}
 
+// The initializer CoreText uses for the fonts it creates. They are not cached:
+// the cache holds the fonts +fontWithName:size: returns.
+- initWithFont: (CGFontRef) font size: (CGFloat) size {
+    NSString *name = (NSString *) CGFontCopyPostScriptName(font);
+    [self _setName: name size: size];
+    [name release];
+    _cgFont = CGFontRetain(font);
+    return self;
+}
+
+- initWithName: (NSString *) name size: (CGFloat) size {
+    [self _setName: name size: size];
     _cgFont = CGFontCreateWithFontName((CFStringRef) _name);
     if (_cgFont) {
-        _ctFont = CTFontCreateWithGraphicsFont(_cgFont, _pointSize, NULL, NULL);
         [[self class] addFontToCache: self];
-        O2FontLog(@"name: %@ _cgFont: %@ _ctFont: %@", name, _cgFont, _ctFont);
+        O2FontLog(@"name: %@ _cgFont: %@", name, _cgFont);
     } else {
         [self release];
         self = nil;
@@ -478,7 +530,6 @@ static NSLock *_cacheLock = nil;
 
     [_name release];
     CGFontRelease(_cgFont);
-    [_ctFont release];
     [super dealloc];
 }
 
@@ -571,6 +622,11 @@ static NSLock *_cacheLock = nil;
 
 - (NSString *) fontName {
     return _name;
+}
+
+// Lets CoreText draw an NSFont passed as a CTFontRef.
+- (CGFontRef) cgFont {
+    return _cgFont;
 }
 
 - (const CGFloat *) matrix {
@@ -695,7 +751,7 @@ static NSLock *_cacheLock = nil;
 }
 
 - (NSRect) boundingRectForFont {
-    return CTFontGetBoundingBox(_ctFont);
+    return CTFontGetBoundingBox((CTFontRef) self);
 }
 
 - (NSRect) boundingRectForGlyph: (NSGlyph) glyph {
@@ -708,7 +764,7 @@ static NSLock *_cacheLock = nil;
 }
 
 - (NSUInteger) numberOfGlyphs {
-    return CTFontGetGlyphCount(_ctFont);
+    return CTFontGetGlyphCount((CTFontRef) self);
 }
 
 - (NSGlyph) glyphWithName: (NSString *) name {
@@ -717,28 +773,28 @@ static NSLock *_cacheLock = nil;
 }
 
 - (BOOL) glyphIsEncoded: (NSGlyph) glyph {
-    return (glyph < CTFontGetGlyphCount(_ctFont)) ? YES : NO;
+    return (glyph < CTFontGetGlyphCount((CTFontRef) self)) ? YES : NO;
 }
 
 - (NSSize) advancementForGlyph: (NSGlyph) glyph {
     CGSize cgSize;
     CGGlyph cgGlyphs[1] = {glyph};
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, cgGlyphs, &cgSize, 1);
+    CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, cgGlyphs, &cgSize, 1);
 
     return NSMakeSize(cgSize.width, cgSize.height);
 }
 
 - (NSSize) maximumAdvancement {
     CGSize max = CGSizeZero;
-    NSInteger glyph, glyphCount = CTFontGetGlyphCount(_ctFont);
+    NSInteger glyph, glyphCount = CTFontGetGlyphCount((CTFontRef) self);
     CGGlyph glyphs[glyphCount];
     CGSize advances[glyphCount];
 
     for (glyph = 0; glyph < glyphCount; glyph++)
         glyphs[glyph] = glyph;
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, glyphs, advances, glyphCount);
+    CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, glyphs, advances, glyphCount);
 
     for (glyph = 0; glyph < glyphCount; glyph++) {
         max.width = MAX(max.width, advances[glyph].width);
@@ -749,41 +805,41 @@ static NSLock *_cacheLock = nil;
 }
 
 - (CGFloat) underlinePosition {
-    return CTFontGetUnderlinePosition(_ctFont);
+    return CTFontGetUnderlinePosition((CTFontRef) self);
 }
 
 - (CGFloat) underlineThickness {
-    return CTFontGetUnderlineThickness(_ctFont);
+    return CTFontGetUnderlineThickness((CTFontRef) self);
 }
 
 - (CGFloat) ascender {
-    return CTFontGetAscent(_ctFont);
+    return CTFontGetAscent((CTFontRef) self);
 }
 
 // CT & NS descender value have opposite value on Cocoa
 - (CGFloat) descender {
-    return -CTFontGetDescent(_ctFont);
+    return -CTFontGetDescent((CTFontRef) self);
 }
 
 - (CGFloat) leading {
-    return CTFontGetLeading(_ctFont);
+    return CTFontGetLeading((CTFontRef) self);
 }
 
 - (CGFloat) defaultLineHeightForFont {
-    return roundf(CTFontGetAscent(_ctFont) + CTFontGetDescent(_ctFont) +
-                  CTFontGetLeading(_ctFont));
+    return roundf(CTFontGetAscent((CTFontRef) self) + CTFontGetDescent((CTFontRef) self) +
+                  CTFontGetLeading((CTFontRef) self));
 }
 
 - (BOOL) isFixedPitch {
     CGSize current;
-    NSInteger glyph, glyphCount = CTFontGetGlyphCount(_ctFont);
+    NSInteger glyph, glyphCount = CTFontGetGlyphCount((CTFontRef) self);
     CGGlyph glyphs[glyphCount];
     CGSize advances[glyphCount];
 
     for (glyph = 0; glyph < glyphCount; glyph++)
         glyphs[glyph] = glyph;
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, glyphs, advances, glyphCount);
+    CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, glyphs, advances, glyphCount);
     current = advances[0];
 
     for (glyph = 1; glyph < glyphCount; glyph++) {
@@ -796,15 +852,15 @@ static NSLock *_cacheLock = nil;
 }
 
 - (CGFloat) italicAngle {
-    return CTFontGetSlantAngle(_ctFont);
+    return CTFontGetSlantAngle((CTFontRef) self);
 }
 
 - (CGFloat) xHeight {
-    return CTFontGetXHeight(_ctFont);
+    return CTFontGetXHeight((CTFontRef) self);
 }
 
 - (CGFloat) capHeight {
-    return CTFontGetCapHeight(_ctFont);
+    return CTFontGetCapHeight((CTFontRef) self);
 }
 
 - (void) setInContext: (NSGraphicsContext *) context {
@@ -832,9 +888,13 @@ static NSLock *_cacheLock = nil;
             precededByGlyph: (NSGlyph) previous
                   isNominal: (BOOL *) isNominalp
 {
-    return [_ctFont positionOfGlyph: current
-                    precededByGlyph: previous
-                          isNominal: isNominalp];
+    *isNominalp = YES;
+    if (current == NSNullGlyph)
+        return NSZeroPoint;
+    CGGlyph glyph = current;
+    CGSize advance;
+    CTFontGetAdvancesForGlyphs((CTFontRef) self, kCTFontOrientationDefault, &glyph, &advance, 1);
+    return NSMakePoint(advance.width, advance.height);
 }
 
 - (void) getAdvancements: (NSSize *) advancements
@@ -847,14 +907,14 @@ static NSLock *_cacheLock = nil;
     for (i = 0; i < count; i++)
         cgGlyphs[i] = glyphs[i];
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, cgGlyphs, advancements, count);
+    CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, cgGlyphs, advancements, count);
 }
 
 - (void) getAdvancements: (NSSize *) advancements
          forPackedGlyphs: (const void *) packed
                   length: (NSUInteger) length
 {
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, packed, advancements, length);
+    CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, packed, advancements, length);
 }
 
 - (void) getBoundingRects: (NSRect *) rects
@@ -871,7 +931,7 @@ static NSLock *_cacheLock = nil;
     CGGlyph cgGlyphs[length];
     NSInteger i;
 
-    CTFontGetGlyphsForCharacters(_ctFont, characters, cgGlyphs, length);
+    CTFontGetGlyphsForCharacters((CTFontRef) self, characters, cgGlyphs, length);
 
     for (i = 0; i < length; i++) {
         unichar check = characters[i];
@@ -884,6 +944,14 @@ static NSLock *_cacheLock = nil;
     }
 
     return length;
+}
+
+// Private AppKit method that apps call: the glyph the font maps a
+// character to, or 0 (.notdef) when it has none.
+- (NSGlyph) _defaultGlyphForChar: (unichar) character {
+    CGGlyph glyph = 0;
+    CTFontGetGlyphsForCharacters((CTFontRef) self, &character, &glyph, 1);
+    return glyph;
 }
 
 - (NSString *) description {
@@ -930,3 +998,117 @@ NSInteger NSConvertGlyphsToPackedGlyphs(NSGlyph *glyphs, NSInteger length,
 
 @end
 #endif
+
+// CoreText creates every CTFontRef as a KTFont (CoreText/CTFont.m createFont() uses
+// `fontClass ?: [KTFont class]`), and +[NSFont load]'s registration of NSFont as that
+// class loses the race whenever CoreText makes a font first. An app that stores a
+// CTFontRef in an NSFontAttributeName slot and casts it back to NSFont* - safe on macOS
+// because the two are toll-free bridged - therefore gets a KTFont, and AppKit's text
+// layout then calls NSFont glyph methods that KTFont does not have.
+//
+// These are the same bodies NSFont uses. They are safe to share because each one only
+// forwards to a CoreText C function taking `self` as a CTFontRef, so none of them reads
+// NSFont's ivars.
+@interface KTFont (NSLayoutGlyphs)
+@end
+
+@implementation KTFont (NSLayoutGlyphs)
+
+- (NSRect) boundingRectForGlyph: (NSGlyph) glyph {
+	// Matches -[NSFont boundingRectForGlyph:], which is also unimplemented; going
+	// through CTFontGetBoundsForGlyphs would need a symbol AppKit does not link.
+	return NSMakeRect(0, 0, 0, 0);
+}
+
+- (NSMultibyteGlyphPacking) glyphPacking {
+	return NSNativeShortGlyphPacking;
+}
+
+- (NSUInteger) numberOfGlyphs {
+	return CTFontGetGlyphCount((CTFontRef) self);
+}
+
+- (NSGlyph) glyphWithName: (NSString *) name {
+	NSUnimplementedMethod();
+	return 0;
+}
+
+- (BOOL) glyphIsEncoded: (NSGlyph) glyph {
+	return (glyph < CTFontGetGlyphCount((CTFontRef) self)) ? YES : NO;
+}
+
+- (NSSize) advancementForGlyph: (NSGlyph) glyph {
+	CGSize cgSize;
+	CGGlyph cgGlyphs[1] = {(CGGlyph)glyph};
+	CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, cgGlyphs, &cgSize, 1);
+	return NSMakeSize(cgSize.width, cgSize.height);
+}
+
+- (NSSize) maximumAdvancement {
+	CGSize max = CGSizeZero;
+	NSInteger glyphCount = CTFontGetGlyphCount((CTFontRef) self);
+	const NSInteger kBatchSize = 256;
+	CGGlyph glyphs[kBatchSize];
+	CGSize advances[kBatchSize];
+
+	for (NSInteger offset = 0; offset < glyphCount; offset += kBatchSize) {
+		NSInteger currentBatch = MIN(kBatchSize, glyphCount - offset);
+		for (NSInteger i = 0; i < currentBatch; i++)
+			glyphs[i] = (CGGlyph)(offset + i);
+
+		CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, glyphs, advances, currentBatch);
+
+		for (NSInteger i = 0; i < currentBatch; i++) {
+			max.width = MAX(max.width, advances[i].width);
+			max.height = MAX(max.height, advances[i].height);
+		}
+	}
+
+	return max;
+}
+
+- (NSPoint) positionOfGlyph: (NSGlyph) current
+	      precededByGlyph: (NSGlyph) previous
+		    isNominal: (BOOL *) isNominalp {
+	*isNominalp = YES;
+	if (current == NSNullGlyph)
+		return NSZeroPoint;
+	CGGlyph glyph = (CGGlyph)current;
+	CGSize advance;
+	CTFontGetAdvancesForGlyphs((CTFontRef) self, kCTFontOrientationDefault, &glyph, &advance, 1);
+	return NSMakePoint(advance.width, advance.height);
+}
+
+- (void) getAdvancements: (NSSize *) advancements
+		 forGlyphs: (const NSGlyph *) glyphs
+		     count: (NSUInteger) count {
+	const NSUInteger kStackMax = 256;
+	CGGlyph stackGlyphs[kStackMax];
+	CGGlyph *cgGlyphs = stackGlyphs;
+	if (count > kStackMax) {
+		cgGlyphs = (CGGlyph *)malloc(count * sizeof(CGGlyph));
+	}
+	if (!cgGlyphs) return;
+
+	for (NSUInteger i = 0; i < count; i++)
+		cgGlyphs[i] = (CGGlyph)glyphs[i];
+
+	CTFontGetAdvancesForGlyphs((CTFontRef) self, 0, cgGlyphs, advancements, count);
+	if (cgGlyphs != stackGlyphs) {
+		free(cgGlyphs);
+	}
+}
+
+- (CGFloat) underlinePosition {
+	return CTFontGetUnderlinePosition((CTFontRef) self);
+}
+
+- (CGFloat) underlineThickness {
+	return CTFontGetUnderlineThickness((CTFontRef) self);
+}
+
+- (CGFloat) leading {
+	return CTFontGetLeading((CTFontRef) self);
+}
+
+@end

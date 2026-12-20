@@ -20,13 +20,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/AppKitExport.h>
 #import <Foundation/Foundation.h>
 
-@class NSImage, NSView;
+@class NSImage, NSView, NSRunningApplication, NSWorkspaceOpenConfiguration;
 
 APPKIT_EXPORT NSString *const NSWorkspaceApplicationKey;
 
 APPKIT_EXPORT NSString *const NSWorkspaceWillPowerOffNotification;
 
 APPKIT_EXPORT NSString *const NSWorkspaceRecycleOperation;
+APPKIT_EXPORT NSString *const NSWorkspaceDuplicateOperation;
 
 APPKIT_EXPORT NSString *const NSWorkspaceLaunchConfigurationAppleEvent;
 APPKIT_EXPORT NSString *const NSWorkspaceLaunchConfigurationArguments;
@@ -54,9 +55,15 @@ typedef NSUInteger NSWorkspaceIconCreationOptions;
     NSNotificationCenter *_notificationCenter;
 }
 
-+ (NSWorkspace *) sharedWorkspace;
+@property (class, readonly, retain) NSWorkspace *sharedWorkspace;
 
 - (NSNotificationCenter *) notificationCenter;
+
+@property(readonly) BOOL accessibilityDisplayShouldDifferentiateWithoutColor;
+@property(readonly) BOOL accessibilityDisplayShouldIncreaseContrast;
+@property(readonly) BOOL accessibilityDisplayShouldReduceTransparency;
+@property(readonly) BOOL accessibilityDisplayShouldInvertColors;
+@property(readonly) BOOL accessibilityDisplayShouldReduceMotion;
 
 - (NSImage *) iconForFile: (NSString *) path;
 - (NSImage *) iconForFiles: (NSArray *) array;
@@ -79,6 +86,9 @@ typedef NSUInteger NSWorkspaceIconCreationOptions;
         withApplication: (NSString *) application
           andDeactivate: (BOOL) deactivate;
 - (BOOL) openURL: (NSURL *) url;
+- (void) openURL: (NSURL *) url
+        configuration: (NSWorkspaceOpenConfiguration *) configuration
+    completionHandler: (void (^)(NSRunningApplication *app, NSError *error)) completionHandler;
 
 - (BOOL) selectFile: (NSString *) path
         inFileViewerRootedAtPath: (NSString *) rootedAtPath;
@@ -119,6 +129,8 @@ typedef NSUInteger NSWorkspaceIconCreationOptions;
 - (NSString *) pathForApplication: (NSString *) application;
 - (NSArray *) launchedApplications;
 - (NSArray *) runningApplications;
+@property(readonly, retain) NSRunningApplication *frontmostApplication;
+- (NSRunningApplication *) frontmostApplication;
 - (BOOL) launchApplication: (NSString *) application;
 - (BOOL) launchApplication: (NSString *) application
                   showIcon: (BOOL) showIcon
@@ -166,4 +178,20 @@ typedef NSUInteger NSWorkspaceIconCreationOptions;
 @property (copy) NSDictionary<NSString *, NSString *> *environment;
 @property cpu_type_t architecture;
 
+@end
+
+@class NSRunningApplication;
+
+@interface NSWorkspace (NSOpenURLsWithApplication)
+- (NSRunningApplication *) openURLs: (NSArray<NSURL *> *) urls
+               withApplicationAtURL: (NSURL *) applicationURL
+                            options: (NSUInteger) options
+                      configuration: (NSDictionary *) configuration
+                              error: (NSError **) error;
+// Launches the application with -launchApplication: (options and configuration
+// are ignored). Returns nil with an error if it couldn't be launched.
+- (NSRunningApplication *) launchApplicationAtURL: (NSURL *) url
+                                          options: (NSUInteger) options
+                                    configuration: (NSDictionary *) configuration
+                                            error: (NSError **) error;
 @end
