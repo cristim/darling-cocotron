@@ -41,6 +41,15 @@ typedef enum {
     NSColorRenderingIntentSaturation = kCGRenderingIntentSaturation,
 } NSColorRenderingIntent;
 
+typedef NSString *NSGraphicsContextAttributeKey NS_TYPED_ENUM;
+typedef NSString *NSGraphicsContextRepresentationFormatAttributeKey NS_TYPED_ENUM;
+
+APPKIT_EXPORT NSGraphicsContextAttributeKey const NSGraphicsContextDestinationAttributeName;
+APPKIT_EXPORT NSGraphicsContextAttributeKey const NSGraphicsContextRepresentationFormatAttributeName;
+
+APPKIT_EXPORT NSGraphicsContextRepresentationFormatAttributeKey const NSGraphicsContextPSFormat;
+APPKIT_EXPORT NSGraphicsContextRepresentationFormatAttributeKey const NSGraphicsContextPDFFormat;
+
 @interface NSGraphicsContext : NSObject {
     CGContextRef _graphicsPort;
     CIContext *_ciContext;
@@ -62,8 +71,9 @@ typedef enum {
         (NSBitmapImageRep *) imageRep;
 + (NSGraphicsContext *) graphicsContextWithCGContext: (CGContextRef) context
                                              flipped: (BOOL) flipped;
++ (NSGraphicsContext *) graphicsContextWithAttributes: (NSDictionary *) attributes;
 
-+ (NSGraphicsContext *) currentContext;
+@property (class, readonly, retain) NSGraphicsContext *currentContext;
 + (void) setCurrentContext: (NSGraphicsContext *) context;
 
 + (void) saveGraphicsState;
@@ -72,10 +82,11 @@ typedef enum {
 + (BOOL) currentContextDrawingToScreen;
 
 - (CGContextRef) graphicsPort;
+@property (readonly) CGContextRef CGContext;
 - (NSMutableArray *) focusStack;
 
-- (BOOL) isDrawingToScreen;
-- (BOOL) isFlipped;
+@property (readonly) BOOL isDrawingToScreen;
+@property (readonly) BOOL isFlipped;
 
 - (void) setShouldAntialias: (BOOL) value;
 - (void) setImageInterpolation: (NSImageInterpolation) value;
@@ -95,6 +106,10 @@ typedef enum {
 - (void) restoreGraphicsState;
 
 - (void) flushGraphics;
+
+// The window server connection id for this context, as passed to CGS* calls.
+// All windows belong to the process's main connection.
+- (NSInteger) contextID;
 
 @end
 

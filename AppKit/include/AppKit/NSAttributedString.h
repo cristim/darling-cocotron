@@ -22,7 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/Foundation.h>
 
 @class NSFont, NSColor, NSParagraphStyle, NSTextAttachment, NSFileWrapper,
-        NSTextList, NSTextBlock, NSTextTable;
+        NSTextList, NSTextBlock, NSTextTable, NSPasteboard, NSStringDrawingContext;
 
 typedef NSString *NSAttributedStringDocumentReadingOptionKey;
 typedef NSString *NSAttributedStringDocumentAttributeKey;
@@ -53,9 +53,15 @@ APPKIT_EXPORT NSAttributedStringKey NSExpansionAttributeName;
 APPKIT_EXPORT NSAttributedStringKey NSCursorAttributeName;
 APPKIT_EXPORT NSAttributedStringKey NSMarkedClauseSegmentAttributeName;
 APPKIT_EXPORT NSAttributedStringKey NSToolTipAttributeName;
+APPKIT_EXPORT NSAttributedStringKey NSGlyphInfoAttributeName;
+APPKIT_EXPORT NSAttributedStringKey NSVerticalGlyphFormAttributeName;
+APPKIT_EXPORT NSAttributedStringKey NSTextAlternativesAttributeName;
 
 // The following constant is *not* declared as `const` in Apple's AppKit (they are located in __data)
 APPKIT_EXPORT NSAttributedStringKey NSSpellingStateAttributeName;
+
+// TextKit 2 era reading option (macOS 13): list marker format compatible with TextKit 1.
+APPKIT_EXPORT NSAttributedStringDocumentReadingOptionKey const NSTextKit1ListMarkerFormatDocumentOption;
 
 // The following constants are *not* declared as `const` in Apple's AppKit (they are located in __data)
 APPKIT_EXPORT NSAttributedStringDocumentAttributeKey NSDocumentTypeDocumentAttribute;
@@ -162,6 +168,9 @@ enum {
 
 @interface NSAttributedString (NSAttributedString_AppKit)
 
+- (NSRange) superscriptRange: (NSRange) range;
+- (NSRange) subscriptRange: (NSRange) range;
+
 #pragma mark -
 #pragma mark Creating an NSAttributedString
 
@@ -249,6 +258,9 @@ enum {
 - (void) drawAtPoint: (NSPoint) point;
 - (void) drawInRect: (NSRect) rect;
 - (void) drawWithRect: (NSRect) rect options: (NSStringDrawingOptions) options;
+- (void) drawWithRect: (NSRect) rect
+              options: (NSStringDrawingOptions) options
+              context: (NSStringDrawingContext * _Nullable) context;
 - (NSSize) size;
 
 #pragma mark -
@@ -278,6 +290,12 @@ enum {
 
 + (NSArray *) textUnfilteredFileTypes;
 + (NSArray *) textUnfilteredPasteboardTypes;
+
+#pragma mark -
+#pragma mark NSPasteboardReading
+
+// RTFD, RTF and plain string types.
++ (NSArray *) readableTypesForPasteboard: (NSPasteboard *) pasteboard;
 
 @end
 

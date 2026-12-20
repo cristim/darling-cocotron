@@ -8,6 +8,12 @@
     return NULL;
 }
 
+- (CGFloat) backingScaleFactor { return 1.0; }
+- (CGSize) drawablePixelSize { return CGSizeZero; }
+- (void) flush {}
+- (BOOL) requiresMainThreadPresentation { return NO; }
+- (uint32_t) refreshMillihertz { return 0; }
+
 - (void) show {
     O2InvalidAbstractInvocation();
 }

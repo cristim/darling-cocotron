@@ -104,6 +104,7 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
         // storage) Retaining it here would create a retain cycle.
         _textStorage = [[[keyed decodeObjectForKey: @"NSTextStorage"] retain]
                 autorelease];
+        [_textStorage addLayoutManager: self];
 
         _rangeToTemporaryAttributes = NSCreateRangeToCopiedObjectEntries(0);
         NSRangeEntryInsert(_rangeToTemporaryAttributes,
@@ -117,9 +118,15 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
         [_textContainers
                 addObjectsFromArray:
                         [keyed decodeObjectForKey: @"NSTextContainers"]];
+        for (NSTextContainer *container in _textContainers) {
+            if ([container layoutManager] == nil) {
+                [container setLayoutManager: self];
+            }
+        }
         _glyphFragments = NSCreateRangeToOwnedPointerEntries(2);
         _invalidFragments = NSCreateRangeToOwnedPointerEntries(2);
         _layoutInvalid = YES;
+        _defaultAttachmentScaling = NSImageScaleNone;
         _rectCacheCapacity = 16;
         _rectCacheCount = 0;
         _rectCache = NSZoneMalloc(NULL, sizeof(NSRect) * _rectCacheCapacity);
@@ -132,6 +139,7 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 }
 
 - init {
+    _defaultAttachmentScaling = NSImageScaleNone;
     _typesetter = [NSTypesetter new];
     _glyphGenerator = [[NSGlyphGenerator sharedGlyphGenerator] retain];
     _textContainers = [NSMutableArray new];
@@ -150,6 +158,7 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     [_typesetter release];
     [_glyphGenerator release];
     [_textContainers release];
+    [_textFont release];
     NSFreeRangeEntries(_glyphFragments);
     NSFreeRangeEntries(_invalidFragments);
     NSZoneFree(NULL, _rectCache);
@@ -174,6 +183,30 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 
 - (NSArray *) textContainers {
     return [[_textContainers retain] autorelease];
+}
+
+- (NSImageScaling) defaultAttachmentScaling {
+    return _defaultAttachmentScaling;
+}
+
+- (void) setDefaultAttachmentScaling: (NSImageScaling) scaling {
+    _defaultAttachmentScaling = scaling;
+}
+
+- (BOOL) usesDefaultHyphenation {
+    return _usesDefaultHyphenation;
+}
+
+- (void) setUsesDefaultHyphenation: (BOOL) flag {
+    _usesDefaultHyphenation = flag;
+}
+
+- (float) hyphenationFactor {
+    return _hyphenationFactor;
+}
+
+- (void) setHyphenationFactor: (float) factor {
+    _hyphenationFactor = factor;
 }
 
 - (NSTextView *) firstTextView {
@@ -210,6 +243,11 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     // The text storage owns the layout manager - so we can't retain
     _textStorage = textStorage;
 
+    for (NSTextContainer *container in [self textContainers]) {
+        NSTextView *textView = [container textView];
+        [textView _setTextStorage: textStorage];
+    }
+
     NSFreeRangeEntries(_rangeToTemporaryAttributes);
 
     _rangeToTemporaryAttributes = NSCreateRangeToCopiedObjectEntries(0);
@@ -220,8 +258,38 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     _layoutInvalid = YES;
 }
 
+// Moves every layout manager of the current text storage, and their text views, to textStorage.
 - (void) replaceTextStorage: (NSTextStorage *) textStorage {
-    [self setTextStorage: textStorage];
+    if (textStorage == nil)
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[NSLayoutManager replaceTextStorage:] nil text storage"];
+    if (textStorage == _textStorage)
+        return;
+
+    NSTextStorage *oldStorage = [_textStorage retain];
+    // Nib-loaded text views add their shared layout manager once each, so the old list can repeat it.
+    NSMutableArray *layoutManagers = [NSMutableArray array];
+    for (NSLayoutManager *layoutManager in [oldStorage layoutManagers]) {
+        if ([layoutManagers indexOfObjectIdenticalTo: layoutManager] == NSNotFound)
+            [layoutManagers addObject: layoutManager];
+    }
+    if ([layoutManagers indexOfObjectIdenticalTo: self] == NSNotFound)
+        [layoutManagers addObject: self];
+
+    NSUInteger length = [textStorage length];
+    for (NSLayoutManager *layoutManager in layoutManagers) {
+        [textStorage addLayoutManager: layoutManager];
+        [oldStorage removeLayoutManager: layoutManager];
+        for (NSTextContainer *container in [layoutManager textContainers]) {
+            NSTextView *textView = [container textView];
+            [textView _setTextStorage: textStorage];
+            NSRange selection = [textView selectedRange];
+            if (textView && NSMaxRange(selection) > length)
+                [textView setSelectedRange: NSMakeRange(MIN(selection.location, length), 0)];
+        }
+        [layoutManager invalidateDisplayForCharacterRange: NSMakeRange(0, length)];
+    }
+    [oldStorage release];
 }
 
 - (void) setGlyphGenerator: (NSGlyphGenerator *) generator {
@@ -245,6 +313,47 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 }
 
 - (void) setUsesScreenFonts: (BOOL) yorn {
+}
+
+- (BOOL) showsControlCharacters {
+    return _showsControlCharacters;
+}
+
+- (void) setShowsControlCharacters: (BOOL) flag {
+    _showsControlCharacters = flag;
+}
+
+- (BOOL) showsInvisibleCharacters {
+    return _showsInvisibleCharacters;
+}
+
+- (void) setShowsInvisibleCharacters: (BOOL) flag {
+    _showsInvisibleCharacters = flag;
+}
+
+- (BOOL) usesFontLeading {
+    return _usesFontLeading;
+}
+
+- (void) setUsesFontLeading: (BOOL) flag {
+    _usesFontLeading = flag;
+}
+
+- (BOOL) backgroundLayoutEnabled {
+    return _backgroundLayoutEnabled;
+}
+
+- (void) setBackgroundLayoutEnabled: (BOOL) flag {
+    _backgroundLayoutEnabled = flag;
+}
+
+- (NSFont *) textFont {
+    return _textFont;
+}
+
+- (void) setTextFont: (NSFont *) font {
+    [_textFont autorelease];
+    _textFont = [font retain];
 }
 
 - (void) addTextContainer: (NSTextContainer *) container {
@@ -569,6 +678,44 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     return fragment->usedRect;
 }
 
+- (void) enumerateLineFragmentsForGlyphRange: (NSRange) glyphRange
+                                  usingBlock: (void (^)(NSRect lineRect, NSRect usedRect,
+                                                        NSTextContainer *textContainer,
+                                                        NSRange lineGlyphRange,
+                                                        BOOL *stop)) block
+{
+    [self validateGlyphsAndLayoutForGlyphRange: glyphRange];
+
+    // Glyph fragments are runs sorted by glyph index; consecutive runs sharing a
+    // line fragment rect form one line.
+    NSRangeEnumerator state = NSRangeEntryEnumerator(_glyphFragments);
+    NSRange range, lineRange = NSMakeRange(0, 0);
+    NSGlyphFragment *fragment, *line = NULL;
+    NSRect usedRect = NSZeroRect;
+    BOOL more, stop = NO;
+
+    do {
+        more = NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment);
+        if (line != NULL && (!more || !NSEqualRects(fragment->rect, line->rect) ||
+                             fragment->container != line->container))
+        {
+            if (NSIntersectionRange(lineRange, glyphRange).length > 0)
+                block(line->rect, usedRect, line->container, lineRange, &stop);
+            if (NSMaxRange(lineRange) >= NSMaxRange(glyphRange))
+                break;
+            line = NULL;
+        }
+        if (more && line == NULL) {
+            line = fragment;
+            lineRange = range;
+            usedRect = fragment->usedRect;
+        } else if (more) {
+            lineRange = NSUnionRange(lineRange, range);
+            usedRect = NSUnionRect(usedRect, fragment->usedRect);
+        }
+    } while (more && !stop);
+}
+
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange {
 
 #if DEBUG_LM_LAYOUT
@@ -576,6 +723,11 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
           NSStringFromRange(glyphRange));
 #define DEBUG_validateGlyphsAndLayoutForGlyphRange 0
 #endif
+
+    // If there is no text storage or no text container attached yet,
+    // layout cannot be performed and completion must not be signaled.
+    if (_textStorage == nil || [_textContainers count] == 0)
+        return NSMakeRange(0, 0);
 
     // TODO: Validate glyphs in glyph cache for glyph range
 
@@ -933,20 +1085,24 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 #endif
 
     NSInteger i, count = [_textContainers count];
+    NSUInteger textLength = [_textStorage length];
 
     for (i = 0; i < count; i++) {
         NSTextContainer *container = [_textContainers objectAtIndex: i];
         NSTextView *textView = [container textView];
         if (textView) {
             NSRange selectedRange = [textView selectedRange];
-            NSRange textRange = NSMakeRange(0, [_textStorage length]);
-            NSRange range = NSIntersectionRange(selectedRange, textRange);
-            if (!NSEqualRanges(selectedRange, range)) {
-#if DEBUG_fixupSelectionInRange_changeInLength
-                NSLog(@"textView: %@ setSelectedRange: %@", textView,
-                      NSStringFromRange(range));
-#endif
-                [textView setSelectedRange: range];
+            if (selectedRange.location == NSNotFound)
+                continue;
+            NSRange fixedRange = selectedRange;
+            if (fixedRange.location > textLength) {
+                fixedRange.location = textLength;
+                fixedRange.length = 0;
+            } else if (fixedRange.length > textLength - fixedRange.location) {
+                fixedRange.length = textLength - fixedRange.location;
+            }
+            if (!NSEqualRanges(selectedRange, fixedRange)) {
+                [textView setSelectedRange: fixedRange];
             }
         }
     }
@@ -1025,6 +1181,15 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     [self validateGlyphsAndLayoutForContainer: container];
 }
 
+- (void) ensureLayoutForGlyphRange: (NSRange) glyphRange {
+    [self validateGlyphsAndLayoutForGlyphRange: glyphRange];
+}
+
+- (void) ensureLayoutForCharacterRange: (NSRange) charRange {
+    NSRange glyphRange = [self glyphRangeForCharacterRange: charRange actualCharacterRange: NULL];
+    [self validateGlyphsAndLayoutForGlyphRange: glyphRange];
+}
+
 - (NSUInteger) glyphIndexForPoint: (NSPoint) point
                        inTextContainer: (NSTextContainer *) container
         fractionOfDistanceThroughGlyph: (CGFloat *) fraction
@@ -1044,6 +1209,11 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     NSRange range;
     NSGlyphFragment *fragment;
     NSRangeEnumerator state;
+    // Fragments are in glyph order, but bidi lines are reordered visually:
+    // the point is left of its line only if it is left of every fragment.
+    BOOL leftOfLine = YES;
+    CGFloat lineMinX = CGFLOAT_MAX;
+    NSUInteger lineStart = NSNotFound;
 
     [self validateGlyphsAndLayoutForContainer: container];
 
@@ -1053,6 +1223,11 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 
     while (NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment)) {
         if (point.y < NSMinY(fragment->rect)) {
+            // Otherwise a click in the line's left padding would return
+            // the end of the line.
+            if (leftOfLine && lineStart != NSNotFound) {
+                return lineStart;
+            }
             if (endOfFragment > 0) {
                 // if we're at the end of a line we want to back up before the
                 // newline This is a very ugly way to do it
@@ -1131,11 +1306,18 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
                 } else {
                     result = NSMaxRange(range);
                 }
-            } else if (point.x > NSMaxX(fragment->rect)) {
-                if (fragment->leftToRight) {
-                    result = NSMaxRange(range);
-                } else {
-                    result = range.location;
+                if (NSMinX(fragment->rect) < lineMinX) {
+                    lineMinX = NSMinX(fragment->rect);
+                    lineStart = result;
+                }
+            } else {
+                leftOfLine = NO;
+                if (point.x > NSMaxX(fragment->rect)) {
+                    if (fragment->leftToRight) {
+                        result = NSMaxRange(range);
+                    } else {
+                        result = range.location;
+                    }
                 }
             }
             endOfFragment = NSMaxRange(range);
@@ -1146,6 +1328,9 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     NSLog(@"returning: %u", result);
 #endif
 
+    if (leftOfLine && lineStart != NSNotFound) {
+        return lineStart;
+    }
     return result;
 }
 
@@ -1353,6 +1538,8 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     0
 #endif
 
+    [self validateGlyphsAndLayoutForContainer: container];
+
     NSRange remainder =
             (selGlyphRange.location == NSNotFound) ? glyphRange : selGlyphRange;
 
@@ -1508,6 +1695,10 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     return glyphIndex;
 }
 
+- (NSUInteger) glyphIndexForCharacterAtIndex: (NSUInteger) charIndex {
+    return charIndex;
+}
+
 - (NSRange) characterRangeForGlyphRange: (NSRange) glyphRange
                        actualGlyphRange: (NSRangePointer) actualGlyphRange
 {
@@ -1566,17 +1757,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                      color: (NSColor *) color
         printingAdjustment: (NSSize) printingAdjustment
 {
-
-#if DEBUG_LM_DRAWING
-    NSLog(@"showPackedGlyphs: %p length: %d glyphRange: %@ atPoint: %@ font: "
-          @"%@ color: %@ printingAdjustment: %@",
-          glyphs, length, NSStringFromRange(glyphRange),
-          NSStringFromPoint(point), font, color,
-          NSStringFromSize(printingAdjustment));
-#define DEBUG_LM_SHOWPACKEDGLYPHS 0
-#endif
-
     CGContextRef context = NSCurrentGraphicsPort();
+    [font setInContext: [NSGraphicsContext currentContext]];
+    if (color)
+        [color setFill];
+    else
+        [[NSColor controlTextColor] setFill];
     CGGlyph *cgGlyphs = (CGGlyph *) glyphs;
     NSInteger cgGlyphsLength = length / 2;
     CGSize advances[cgGlyphsLength];
@@ -2130,10 +2316,18 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     id<NSTextAttachmentCell> cell = [attachment attachmentCell];
     NSRect frame;
 
-    frame.origin = point;
+    /* `point` is the baseline origin of the run, not the top-left of the cell: using it directly
+     * painted every attachment one cell-height below its own glyphs (measured: text row y=103..111,
+     * attachment y=112..135, i.e. offset by exactly cellSize.height). Convert from the baseline. */
+    NSPoint baselineOffset = [cell cellBaselineOffset];
     frame.size = [cell cellSize];
+    frame.origin.x = point.x + baselineOffset.x;
 
     NSTextView *textView = [self textViewForBeginningOfSelection];
+    if ([textView isFlipped])
+        frame.origin.y = point.y + baselineOffset.y - frame.size.height;
+    else
+        frame.origin.y = point.y + baselineOffset.y;
 
     [cell drawWithFrame: frame
                     inView: textView
@@ -2192,6 +2386,22 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     // offset - we break fragments up because of the temp attributes...
     point.x += origin.x + xOffset;
     point.y += origin.y;
+
+    /* A line containing an attachment taller than the text gets a taller line fragment, but the
+     * baseline stayed where the font put it, so the attachment -- which sits on the baseline and
+     * extends upward -- had nowhere to go and was cut off at the fragment's top edge (measured:
+     * fragment y=0..24 with the baseline at y=11, so a 24pt attachment started at y=-13). Push the
+     * baseline down to the bottom of the taller fragment. For a line with no tall attachment the
+     * fragment is exactly the font's line height and `extra` is zero, so ordinary text is not
+     * moved at all. */
+    NSFont *runFont = NSFontAttributeInDictionary(attributes);
+    if (runFont != nil) {
+        NSRect lineFragment =
+            [self lineFragmentRectForGlyphAtIndex: range.location effectiveRange: NULL];
+        CGFloat extra = lineFragment.size.height - ceilf([runFont defaultLineHeightForFont]);
+        if (extra > 0)
+            point.y += isFlipped ? extra : -extra;
+    }
 
     if (attachment != nil) {
         // Draw the attachment at the calculated point
@@ -2290,15 +2500,6 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                     showGlyphs = YES;
                 }
 
-                BOOL ignore = NO;
-
-                // Make sure we keep track of how many points we've used with
-                // each one
-                partWidth += [font positionOfGlyph: glyph
-                                     precededByGlyph: previousGlyph
-                                           isNominal: &ignore]
-                                     .x;
-
                 if (showGlyphs) {
                     // Show the range of glyphs specifed by offset and length
                     NSRange subRange =
@@ -2317,6 +2518,13 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                     partWidth = 0;
                 }
 
+                // A boundary draws the preceding run. Advance past its glyphs
+                // before accounting for the glyph at this boundary.
+                BOOL ignore = NO;
+                partWidth += [font positionOfGlyph: glyph
+                                     precededByGlyph: previousGlyph
+                                           isNominal: &ignore]
+                                     .x;
                 previousGlyph = glyph;
             }
         } else {
@@ -2361,13 +2569,6 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 - (void) drawGlyphsForGlyphRange: (NSRange) glyphRange
                          atPoint: (NSPoint) origin
 {
-
-#if DEBUG_LM_DRAWING
-    NSLog(@"drawGlyphsForGlyphRange: %@ atPoint: %@",
-          NSStringFromRange(glyphRange), NSStringFromPoint(origin));
-#define DEBUG_LM_DRAWGLYPHSFORGLYPHRANGE 0
-#endif
-
     NSTextView *textView = [self textViewForBeginningOfSelection];
     NSRange selectedRange =
             (textView == nil) ? NSMakeRange(0, 0) : [textView selectedRange];
@@ -2578,14 +2779,19 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 
 // dwy
 - (NSRange) _softLineRangeForCharacterAtIndex: (NSUInteger) location {
-    NSRange result = NSMakeRange(location, 0);
+    NSRange result;
     NSInteger i, j;
     CGFloat origin;
     NSGlyphFragment *fragment;
 
-    if (location >= [[_textStorage string] length])
-        location = [[_textStorage string] length] - 1;
+    NSUInteger length = [[_textStorage string] length];
+    if (length == 0)
+        return NSMakeRange(0, 0);
+    if (location >= length)
+        location = length - 1;
 
+    // The insertion point at EOF belongs to the last glyph's line.
+    result = NSMakeRange(location, 0);
     result = [self glyphRangeForCharacterRange: result
                           actualCharacterRange: NULL];
 
@@ -2627,6 +2833,10 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 
 - (CGFloat) defaultLineHeightForFont: (NSFont *) font {
     return [font defaultLineHeightForFont];
+}
+
+- (CGFloat) defaultBaselineOffsetForFont: (NSFont *) font {
+    return [font ascender];
 }
 
 - (NSDictionary *)
@@ -2921,8 +3131,8 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     return nil;
 }
 
+// Stored only: layout is always contiguous.
 - (void) setAllowsNonContiguousLayout: (BOOL) value {
     _allowsNonContiguousLayout = value;
-    NSUnimplementedMethod();
 }
 @end

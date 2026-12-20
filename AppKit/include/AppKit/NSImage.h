@@ -18,9 +18,14 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSBitmapImageRep.h>
+#import <AppKit/NSFontDescriptor.h>
 #import <AppKit/NSGraphics.h>
 
 @class NSImageRep;
+@class NSImageSymbolConfiguration;
+@class NSGraphicsContext;
+
+typedef NSString *NSImageHintKey NS_TYPED_ENUM NS_SWIFT_NAME(NSImageRep.HintKey);
 
 typedef enum {
     NSImageCacheDefault,
@@ -29,9 +34,18 @@ typedef enum {
     NSImageCacheNever,
 } NSImageCacheMode;
 
+typedef NS_ENUM(NSInteger, NSImageResizingMode) {
+    NSImageResizingModeTile = 0,
+    NSImageResizingModeStretch = 1,
+};
+
 @interface NSImage : NSObject <NSCopying, NSCoding> {
     NSString *_name;
     NSSize _size;
+    NSRect _alignmentRect;
+    BOOL _hasCustomAlignmentRect;
+    NSEdgeInsets _capInsets;
+    NSImageResizingMode _resizingMode;
     NSColor *_backgroundColor;
     NSMutableArray *_representations;
     id _delegate;
@@ -46,32 +60,47 @@ typedef enum {
     BOOL _isDataRetained;
     BOOL _cacheIsValid;
     NSImageCacheMode _cacheMode;
+    NSString *_accessibilityDescription;
+    NSImageSymbolConfiguration *_symbolConfiguration;
+    NSMutableArray *_scaledRepCache;
+    id _drawingHandlerRepCache;
 }
 
 + (NSArray *) imageFileTypes;
 + (NSArray *) imageUnfilteredFileTypes;
++ (NSArray *) imageTypes;
++ (NSArray *) imageUnfilteredTypes;
 + (NSArray *) imagePasteboardTypes;
 + (NSArray *) imageUnfilteredPasteboardTypes;
 
 + (BOOL) canInitWithPasteboard: (NSPasteboard *) pasteboard;
 
-+ imageNamed: (NSString *) name;
++ (nullable instancetype) imageNamed: (NSString *) name;
 
 - initWithSize: (NSSize) size;
++ (instancetype) imageWithSize: (NSSize) size
+                       flipped: (BOOL) flipped
+                drawingHandler: (BOOL (^)(NSRect destinationRect)) handler;
 - initWithData: (NSData *) data;
 - initWithContentsOfFile: (NSString *) path;
 - initWithContentsOfURL: (NSURL *) url;
 - initWithCGImage: (CGImageRef) cgImage size: (NSSize) size;
+- (CGImageRef) CGImageForProposedRect: (NSRect *) proposedDestRect
+                              context: (NSGraphicsContext *) context
+                                hints: (NSDictionary<NSImageHintKey, id> *) hints CF_RETURNS_NOT_RETAINED;
 
 - initWithPasteboard: (NSPasteboard *) pasteboard;
 - initByReferencingFile: (NSString *) path;
 - initByReferencingURL: (NSURL *) url;
 
 - (NSString *) name;
-- (NSSize) size;
+@property NSSize size;
+@property NSRect alignmentRect;
+@property NSEdgeInsets capInsets;
+@property NSImageResizingMode resizingMode;
 - (NSColor *) backgroundColor;
-- (BOOL) isFlipped;
-- (BOOL) isTemplate;
+@property (getter=isFlipped) BOOL flipped;
+@property (setter=setTemplate:) BOOL isTemplate;
 - (BOOL) scalesWhenResized;
 - (BOOL) matchesOnMultipleResolution;
 - (BOOL) usesEPSOnResolutionMismatch;
@@ -83,10 +112,7 @@ typedef enum {
 - delegate;
 
 - (BOOL) setName: (NSString *) value;
-- (void) setSize: (NSSize) value;
 - (void) setBackgroundColor: (NSColor *) value;
-- (void) setFlipped: (BOOL) value;
-- (void) setTemplate: (BOOL) value;
 - (void) setScalesWhenResized: (BOOL) value;
 - (void) setMatchesOnMultipleResolution: (BOOL) value;
 - (void) setUsesEPSOnResolutionMismatch: (BOOL) value;
@@ -153,10 +179,56 @@ typedef enum {
         respectFlipped: (BOOL) respectFlipped
                  hints: (NSDictionary<NSString *, id> *) hints;
 
+@property (copy, nullable) NSString *accessibilityDescription;
+
+// SF Symbols. Darling has no symbol artwork: these return a generic template
+// placeholder glyph for any non-empty name (nil for a nil or empty name).
++ (instancetype) imageWithSystemSymbolName: (NSString *) name
+                  accessibilityDescription: (NSString *) description;
++ (instancetype) imageWithSystemSymbolName: (NSString *) name
+                             variableValue: (double) value
+                  accessibilityDescription: (NSString *) description;
+- (NSImage *) imageWithSymbolConfiguration:
+        (NSImageSymbolConfiguration *) configuration;
+- (NSImageSymbolConfiguration *) symbolConfiguration;
+// Private AppKit spelling of imageWithSystemSymbolName:accessibilityDescription:.
++ (instancetype) _imageWithSystemSymbolName: (NSString *) name;
++ (NSImage *) imageWithSize: (NSSize) size
+               drawHandler: (void (^)(NSRect dstRect))drawHandler;
+// Private: the receiver adjusted by image hints (NSImageHintSymbolScale for symbol images).
+- (NSImage *) _imageWithConfiguration: (NSDictionary<NSString *, id> *) hints;
+
+@end
+
+typedef NS_ENUM(NSInteger, NSImageSymbolScale) {
+    NSImageSymbolScaleSmall = 1,
+    NSImageSymbolScaleMedium = 2,
+    NSImageSymbolScaleLarge = 3,
+};
+
+@interface NSImageSymbolConfiguration : NSObject <NSCopying> {
+    CGFloat _pointSize;
+    NSFontWeight _weight;
+    NSImageSymbolScale _scale;
+    NSArray<NSColor *> *_paletteColors;
+}
+
++ (instancetype) configurationWithPointSize: (CGFloat) pointSize
+                                     weight: (NSFontWeight) weight;
++ (instancetype) configurationWithPointSize: (CGFloat) pointSize
+                                     weight: (NSFontWeight) weight
+                                      scale: (NSImageSymbolScale) scale;
++ (instancetype) configurationWithScale: (NSImageSymbolScale) scale;
++ (instancetype) configurationWithPaletteColors: (NSArray<NSColor *> *) colors;
+- (NSImageSymbolConfiguration *) configurationByApplyingConfiguration:
+        (NSImageSymbolConfiguration *) configuration;
+
 @end
 
 @interface NSBundle (NSImage)
 - (NSString *) pathForImageResource: (NSString *) name;
+// A new image from pathForImageResource:, or nil.
+- (NSImage *) imageForResource: (NSString *) name;
 @end
 
 @protocol NSImageDelegate <NSObject>
@@ -166,7 +238,6 @@ typedef enum {
 @end
 
 typedef NSString *NSImageName;
-typedef NSString *NSImageHintKey;
 
 APPKIT_EXPORT NSImageName const NSImageNameActionTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameAddTemplate;
@@ -206,6 +277,8 @@ APPKIT_EXPORT NSImageName const NSImageNameMobileMe;
 APPKIT_EXPORT NSImageName const NSImageNameMultipleDocuments;
 APPKIT_EXPORT NSImageName const NSImageNameNetwork;
 APPKIT_EXPORT NSImageName const NSImageNamePathTemplate;
+APPKIT_EXPORT NSImageName const NSImageNamePauseTemplate;
+APPKIT_EXPORT NSImageName const NSImageNamePlayTemplate;
 APPKIT_EXPORT NSImageName const NSImageNamePreferencesGeneral;
 APPKIT_EXPORT NSImageName const NSImageNameQuickLookTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameRefreshFreestandingTemplate;
@@ -213,6 +286,7 @@ APPKIT_EXPORT NSImageName const NSImageNameRefreshTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameRemoveTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameRevealFreestandingTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameRightFacingTriangleTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameScriptTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameShareTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameSlideshowTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameSmartBadgeTemplate;
@@ -235,6 +309,11 @@ APPKIT_EXPORT NSImageName const NSImageNameTouchBarDeleteTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameTouchBarPauseTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameTouchBarPlayTemplate;
 APPKIT_EXPORT NSImageName const NSImageNameTouchBarRecordStopTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTouchBarAddTabTemplate;
+
+APPKIT_EXPORT NSImage *_NSReadThemeImageFromRsrc(id arg1, ...);
+APPKIT_EXPORT NSImage *_NSGetThemePartImages(id arg1, ...);
 
 APPKIT_EXPORT NSImageHintKey const NSImageHintInterpolation;
-APPKIT_EXPORT NSImageHintKey const NSImageHintCTM;
+APPKIT_EXPORT NSImageHintKey const NSImageHintCTM NS_SWIFT_NAME(ctm);
+APPKIT_EXPORT NSImageHintKey const NSImageHintSymbolScale;
