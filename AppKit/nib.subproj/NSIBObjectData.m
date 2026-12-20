@@ -43,7 +43,21 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
 
 @interface NSNib (private)
 - (NSDictionary *) externalNameTable;
+- (void) _replaceDecodedObject: (id) object withObject: (id) replacement;
 @end
+
+// -replaceObject:withObject: does not always tell the delegate, and the system
+// NSKeyedUnarchiver does not change what later decodes of the object return
+// either. So tell the nib directly, and remember the replacement so that the
+// loop over the object table reuses it instead of instantiating the
+// placeholder a second time.
+static void replaceDecodedObject(NSKeyedUnarchiver *keyed, NSMapTable *replacements, id object, id replacement) {
+    [keyed replaceObject: object withObject: replacement];
+    [replacements setObject: replacement forKey: object];
+    id nib = [keyed delegate];
+    if ([nib respondsToSelector: @selector(_replaceDecodedObject:withObject:)])
+        [nib _replaceDecodedObject: object withObject: replacement];
+}
 
 @interface NSMenu (private)
 - (NSString *) _name;
@@ -95,6 +109,10 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
                                           valueOptions: NSPointerFunctionsIntegerPersonality | NSPointerFunctionsOpaqueMemory
                                               capacity: 0];
 
+    _instantiatedObjectTable = [[NSMapTable alloc] initWithKeyOptions: NSPointerFunctionsObjectPointerPersonality | NSPointerFunctionsStrongMemory
+                                                         valueOptions: NSPointerFunctionsObjectPersonality | NSPointerFunctionsStrongMemory
+                                                             capacity: 0];
+
     return self;
 }
 
@@ -108,6 +126,8 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
         NSMutableDictionary *nameTable = [NSMutableDictionary
                 dictionaryWithDictionary: [[keyed delegate] externalNameTable]];
+        NSMapTable *replacements = [NSMapTable mapTableWithKeyOptions: NSPointerFunctionsObjectPointerPersonality | NSPointerFunctionsStrongMemory
+                                                         valueOptions: NSPointerFunctionsObjectPointerPersonality | NSPointerFunctionsStrongMemory];
         int i, count;
         id owner;
 
@@ -126,7 +146,7 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
             id nibObject = [namedObjects objectAtIndex: i];
 
             if (external != nil) {
-                [keyed replaceObject: nibObject withObject: external];
+                replaceDecodedObject(keyed, replacements, nibObject, external);
                 [_nameTable setObject: check forKey: external];
             } else if ([nibObject isKindOfClass: [NSCustomObject class]]) {
                 id replacement = [nibObject createCustomInstance];
@@ -134,7 +154,7 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
                 if (replacement == nil) {
                     [_nameTable setObject: check forKey: nibObject];
                 } else {
-                    [keyed replaceObject: nibObject withObject: replacement];
+                    replaceDecodedObject(keyed, replacements, nibObject, replacement);
                     [_nameTable setObject: check forKey: replacement];
                     [replacement release];
                 }
@@ -144,11 +164,13 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
         }
 
         _fileOwner = [[keyed decodeObjectForKey: @"NSRoot"] retain];
-        if ([_fileOwner isKindOfClass: [NSCustomObject class]]) {
+        // A nil owner keeps the placeholder, which top-level objects still have as their parent.
+        if (owner != nil && [_fileOwner isKindOfClass: [NSCustomObject class]]) {
             if (_fileOwner != owner) {
-                id formerFileOwner = [_fileOwner autorelease];
-                _fileOwner = [owner retain];
-                [keyed replaceObject: formerFileOwner withObject: _fileOwner];
+                // Already-decoded arrays and connectors can still reference
+                // the placeholder after the decoder accepts replacement.
+                // Preserve it until buildConnectionsWithNameTable: repairs them.
+                replaceDecodedObject(keyed, replacements, _fileOwner, owner);
             }
         }
 
@@ -180,14 +202,20 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
             id aValue = objectValues[i];
             id replacement = nil;
 
-            if (aValue == owner && [aKey isKindOfClass: [NSCustomObject class]]) {
-                replacement = [aKey createCustomInstance];
+            if ([aKey isKindOfClass: [NSCustomObject class]]) {
+                if ((aKey == _fileOwner || aKey == owner) && owner != nil) {
+                    replacement = [owner retain];
+                } else if ([replacements objectForKey: aKey] != nil) {
+                    replacement = [[replacements objectForKey: aKey] retain];
+                } else {
+                    replacement = [aKey createCustomInstance];
+                }
             }
 
             if (replacement != nil) {
                 // Tell the decoder we are now using that - that will notify
                 // the Nib object
-                [keyed replaceObject: aKey withObject: replacement];
+                replaceDecodedObject(keyed, replacements, aKey, replacement);
                 // Update the connections
                 [self replaceObject: aKey withObject: replacement];
 
@@ -214,7 +242,12 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
             NSMapInsertIfAbsent(_oidTable, accessibilityOidKeys[i], (const void *)((NSNumber *)accessibilityOidValues[i]).integerValue);
         }
 
-        [_visibleWindows setSet: [keyed decodeObjectForKey: @"NSVisibleWindows"]];
+        id vis = [keyed decodeObjectForKey: @"NSVisibleWindows"];
+        if ([vis isKindOfClass: [NSSet class]]) {
+            [_visibleWindows setSet: vis];
+        } else if ([vis isKindOfClass: [NSArray class]]) {
+            [_visibleWindows addObjectsFromArray: vis];
+        }
     } else {
         NSInteger version = [coder versionForClassName: @"NSIBObjectData"];
         int count;
@@ -507,6 +540,7 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
     [_nameTable release];
     [_objectTable release];
     [_oidTable release];
+    [_instantiatedObjectTable release];
     [_fileOwner release];
     [_visibleWindows release];
     [_firstResponder release];
@@ -531,6 +565,13 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
     for (i = 0; i < count; i++)
         [[_connections objectAtIndex: i] replaceObject: oldObject
                                             withObject: newObject];
+
+    NSArray *keys = NSAllMapTableKeys(_objectTable);
+    for (id key in keys) {
+        if ([_objectTable objectForKey: key] == oldObject) {
+            [_objectTable setObject: newObject forKey: key];
+        }
+    }
 }
 
 - (void) establishConnections {
@@ -539,15 +580,16 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
     for (i = 0; i < count; i++) {
         NS_DURING[[_connections objectAtIndex: i] establishConnection];
         NS_HANDLER
-        if (NSDebugEnabled)
-            NSLog(@"Exception during -establishConnection %@", localException);
+        NSLog(@"Exception during -establishConnection %@: %@", [_connections objectAtIndex: i], localException);
         NS_ENDHANDLER
     }
 }
 
 - (void) buildConnectionsWithNameTable: (NSDictionary *) nameTable {
     id owner = [nameTable objectForKey: NSNibOwner];
-    if (_fileOwner != owner) {
+    if (owner == nil) {
+        [self replaceObject: _fileOwner withObject: nil];
+    } else if (_fileOwner != owner) {
         [self replaceObject: _fileOwner withObject: owner];
         id formerOwner = [_fileOwner autorelease];
         _fileOwner = [owner retain];
@@ -560,6 +602,50 @@ NSString *const IBCocoaFramework = @"IBCocoaFramework";
             }
         }
     }
+
+    // Replace any remaining NSCustomObject in _objectTable with an instantiated instance
+    NSArray *allKeys = NSAllMapTableKeys(_objectTable);
+    for (id aKey in allKeys) {
+        if ([aKey isKindOfClass: [NSCustomObject class]] && aKey != _fileOwner && aKey != owner) {
+            id replacement = [(NSCustomObject *)aKey createCustomInstance];
+            if (replacement != nil) {
+                [self replaceObject: aKey withObject: replacement];
+                id aVal = [_objectTable objectForKey: aKey];
+                [_objectTable removeObjectForKey: aKey];
+                [_objectTable setObject: aVal forKey: replacement];
+                [replacement release];
+            }
+        }
+    }
+
+    // Also replace in connections if any source/destination is still an NSCustomObject
+    for (id conn in _connections) {
+        if ([conn respondsToSelector: @selector(source)] && [[conn source] isKindOfClass: [NSCustomObject class]]) {
+            id src = [conn source];
+            if (src == _fileOwner || src == owner) {
+                if (owner) [conn setSource: owner];
+            } else {
+                id repl = [(NSCustomObject *)src createCustomInstance];
+                if (repl) {
+                    [self replaceObject: src withObject: repl];
+                    [repl release];
+                }
+            }
+        }
+        if ([conn respondsToSelector: @selector(destination)] && [[conn destination] isKindOfClass: [NSCustomObject class]]) {
+            id dst = [conn destination];
+            if (dst == _fileOwner || dst == owner) {
+                if (owner) [conn setDestination: owner];
+            } else {
+                id repl = [(NSCustomObject *)dst createCustomInstance];
+                if (repl) {
+                    [self replaceObject: dst withObject: repl];
+                    [repl release];
+                }
+            }
+        }
+    }
+
     [self establishConnections];
 }
 

@@ -121,9 +121,10 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
 + (BOOL) canInitWithData: (NSData *) data {
     CGImageSourceRef imageSource =
             CGImageSourceCreateWithData((CFDataRef) data, nil);
-    BOOL result = (imageSource != NULL) ? YES : NO;
+    if (imageSource == NULL)
+        return NO;
     CFRelease(imageSource);
-    return result;
+    return YES;
 }
 
 + (NSArray *) imageRepsWithData: (NSData *) data {
@@ -145,12 +146,13 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
 
         CFDictionaryRef properties =
                 CGImageSourceCopyPropertiesAtIndex(imageSource, i, nil);
-        NSNumber *xres = [[(id) CFDictionaryGetValue(
-                properties, kCGImagePropertyDPIWidth) copy] autorelease];
-        NSNumber *yres = [[(id) CFDictionaryGetValue(
-                properties, kCGImagePropertyDPIHeight) copy] autorelease];
+        NSNumber *xres = properties ? [[(id) CFDictionaryGetValue(
+                properties, kCGImagePropertyDPIWidth) copy] autorelease] : nil;
+        NSNumber *yres = properties ? [[(id) CFDictionaryGetValue(
+                properties, kCGImagePropertyDPIHeight) copy] autorelease] : nil;
 
-        CFRelease(properties);
+        if (properties)
+            CFRelease(properties);
 
         NSBitmapImageRep *imageRep = [[self alloc] initWithCGImage: cgImage];
         NSSize size = {CGImageGetWidth(cgImage), CGImageGetHeight(cgImage)};
@@ -230,12 +232,23 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
     }
 
     _bitmapPlanes = NSZoneCalloc(NULL, numberOfPlanes, sizeof(unsigned char *));
+    if (_bitmapPlanes == NULL) {
+        [self release];
+        return nil;
+    }
     for (i = 0; i < numberOfPlanes; i++) {
         if (!_freeWhenDone)
             _bitmapPlanes[i] = planes[i];
-        else
+        else {
             _bitmapPlanes[i] =
                     NSZoneCalloc(NULL, _bytesPerRow * _pixelsHigh, 1);
+            if (_bitmapPlanes[i] == NULL) {
+                // The table is zero-initialized: dealloc safely frees only
+                // the owned planes allocated before this failure.
+                [self release];
+                return nil;
+            }
+        }
     }
 
     return self;
@@ -302,14 +315,15 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
 
     CFDictionaryRef properties =
             CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil);
-    NSNumber *xres =
+    NSNumber *xres = properties ?
             [[(id) CFDictionaryGetValue(properties, kCGImagePropertyDPIWidth)
-                    copy] autorelease];
-    NSNumber *yres =
+                    copy] autorelease] : nil;
+    NSNumber *yres = properties ?
             [[(id) CFDictionaryGetValue(properties, kCGImagePropertyDPIHeight)
-                    copy] autorelease];
+                    copy] autorelease] : nil;
 
-    CFRelease(properties);
+    if (properties)
+        CFRelease(properties);
     CFRelease(imageSource);
 
     if (cgImage == nil) {
@@ -378,8 +392,15 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
             const unsigned char *bytes = CFDataGetBytePtr(bitmapData);
             int i, length = _bytesPerRow * _pixelsHigh;
 
+            // The planes use component order, with alpha first when
+            // _bitmapFormat says so (see -CGBitmapInfo). Big-endian
+            // premultiplied sources are already in that order.
+            BOOL alphaFirst = (_bitmapFormat & NSAlphaFirstBitmapFormat) != 0;
+
             if (bitmapInfo ==
-                (kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big)) {
+                        (kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big) ||
+                bitmapInfo ==
+                        (kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Big)) {
                 for (i = 0; i < length; i++)
                     _bitmapPlanes[0][i] = bytes[i];
             } else {
@@ -389,10 +410,17 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
                     unsigned char r = bytes[i + 2];
                     unsigned char a = bytes[i + 3];
 
-                    _bitmapPlanes[0][i + 0] = r;
-                    _bitmapPlanes[0][i + 1] = g;
-                    _bitmapPlanes[0][i + 2] = b;
-                    _bitmapPlanes[0][i + 3] = a;
+                    if (alphaFirst) {
+                        _bitmapPlanes[0][i + 0] = a;
+                        _bitmapPlanes[0][i + 1] = r;
+                        _bitmapPlanes[0][i + 2] = g;
+                        _bitmapPlanes[0][i + 3] = b;
+                    } else {
+                        _bitmapPlanes[0][i + 0] = r;
+                        _bitmapPlanes[0][i + 1] = g;
+                        _bitmapPlanes[0][i + 2] = b;
+                        _bitmapPlanes[0][i + 3] = a;
+                    }
                 }
             }
             CFRelease(bitmapData);
@@ -746,14 +774,62 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
     if (_cgImage != NULL)
         return CGImageRetain(_cgImage);
 
-    if (_isPlanar)
-        NSUnimplementedMethod();
+    if (_isPlanar) {
+        if (_bitsPerSample == 1 && _samplesPerPixel == 2 && _bitmapPlanes[0] && _bitmapPlanes[1]) {
+            size_t pixelCount = (size_t)_pixelsWide * (size_t)_pixelsHigh;
+            uint32_t *rgba = (uint32_t *)NSZoneMalloc(NULL, pixelCount * sizeof(uint32_t));
+            const BOOL blackSpace = [_colorSpaceName isEqualToString:NSDeviceBlackColorSpace]
+                    || [_colorSpaceName isEqualToString:NSCalibratedBlackColorSpace];
+            const uint8_t *dataPlane = _bitmapPlanes[0];
+            const uint8_t *maskPlane = _bitmapPlanes[1];
+
+            for (int y = 0; y < _pixelsHigh; y++) {
+                for (int x = 0; x < _pixelsWide; x++) {
+                    int byteIdx = y * _bytesPerRow + (x / 8);
+                    int bitIdx = 7 - (x % 8);
+                    uint8_t dBit = (dataPlane[byteIdx] >> bitIdx) & 1;
+                    uint8_t mBit = (maskPlane[byteIdx] >> bitIdx) & 1;
+
+                    // Grayscale samples use the declared color space: 1 is white
+                    // in white spaces and black in black spaces. Alpha 1 is opaque.
+                    uint8_t a = mBit ? 0xFF : 0x00;
+                    uint8_t rgb = (dBit != blackSpace) ? 0xFF : 0x00;
+                    uint8_t r = (rgb * a) / 255;
+                    uint8_t g = (rgb * a) / 255;
+                    uint8_t b = (rgb * a) / 255;
+
+                    rgba[y * _pixelsWide + x] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
+
+            NSData *data = [[NSData alloc] initWithBytesNoCopy: rgba
+                                                        length: pixelCount * sizeof(uint32_t)
+                                                  freeWhenDone: YES];
+            CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) data);
+            [data release];
+
+            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+            CGImageRef image = CGImageCreate(
+                    _pixelsWide, _pixelsHigh, 8, 32, _pixelsWide * 4,
+                    colorSpace,
+                    kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host,
+                    provider, NULL, NO, kCGRenderingIntentDefault);
+
+            CGColorSpaceRelease(colorSpace);
+            CGDataProviderRelease(provider);
+            return image;
+        } else {
+            NSUnimplementedMethod();
+        }
+    }
 
     CGDataProviderRef provider = CGDataProviderCreateWithData(
             NULL, _bitmapPlanes[0], _bytesPerRow * _pixelsHigh, NULL);
 
+    size_t bpc = _bitsPerSample ? _bitsPerSample : (_bitsPerPixel / _samplesPerPixel);
+
     CGImageRef image = CGImageCreate(
-            _pixelsWide, _pixelsHigh, _bitsPerPixel / _samplesPerPixel,
+            _pixelsWide, _pixelsHigh, bpc,
             _bitsPerPixel, _bytesPerRow, [self CGColorSpace],
             [self CGBitmapInfo], provider, NULL, NO, kCGRenderingIntentDefault);
 
@@ -771,8 +847,12 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
 
 - (BOOL) draw {
     CGContextRef context = NSCurrentGraphicsPort();
+    if (context == NULL)
+        return NO;
     NSSize size = [self size];
     CGImageRef image = [self createCGImageIfNeeded];
+    if (image == NULL)
+        return NO;
 
     CGContextDrawImage(context, NSMakeRect(0, 0, size.width, size.height),
                        image);
@@ -794,11 +874,18 @@ NSBitmapImageRepPropertyKey NSImageCurrentFrame = @"NSImageCurrentFrame";
 }
 
 - (CGBitmapInfo) CGBitmapInfo {
-    CGBitmapInfo result = kCGBitmapByteOrderDefault;
+    // The bitmap planes store samples in component order (RGBA, ARGB with NSAlphaFirstBitmapFormat), i.e. big-endian
+    // for 8-bit samples; createBitmapIfNeeded copies CGImage data in that layout. Say so explicitly: Onyx2D treats
+    // kCGBitmapByteOrderDefault as host (little) endian and would read and encode the channels reversed.
+    CGBitmapInfo result = (_bitsPerSample == 8) ? kCGBitmapByteOrder32Big : kCGBitmapByteOrderDefault;
 
-    if (![self hasAlpha])
-        result |= kCGImageAlphaNone;
-    else {
+    if (![self hasAlpha]) {
+        if (_bitsPerPixel == 32 && _samplesPerPixel == 3) {
+            result |= (_bitmapFormat & NSAlphaFirstBitmapFormat) ? kCGImageAlphaNoneSkipFirst : kCGImageAlphaNoneSkipLast;
+        } else {
+            result |= kCGImageAlphaNone;
+        }
+    } else {
         if (_bitmapFormat & NSAlphaFirstBitmapFormat) {
             if (_bitmapFormat & NSAlphaNonpremultipliedBitmapFormat)
                 result |= kCGImageAlphaFirst;

@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSKeyValueBinding/NSObject+BindingSupport.h"
+#import "NSDocumentTypeName.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSDocument.h>
 #import <AppKit/NSDocumentController.h>
@@ -29,7 +30,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSSavePanel.h>
 #import <AppKit/NSWindowController.h>
+#import <dispatch/dispatch.h>
 #import <objc/runtime.h>
+
+// Declared by NSDocument subclasses that autosave in place (macOS 10.7).
+@interface NSObject (NSDocumentAutosavesInPlace)
++ (BOOL) autosavesInPlace;
+@end
 
 @implementation NSDocument
 
@@ -46,9 +53,7 @@ static int untitled_document_number = 0;
                 NSClassFromString((NSString *) typeDict[@"NSDocumentClass"]);
         if (documentClass == self && ([typeRole isEqualToString: @"Viewer"] ||
                                       [typeRole isEqualToString: @"Editor"])) {
-            NSString *typeName = typeDict[@"CFBundleTypeName"];
-            if (typeName)
-                [readableTypes addObject: typeName];
+            [readableTypes addObjectsFromArray: NSDocumentTypeNamesForInfo(typeDict)];
         }
     }
 
@@ -65,9 +70,7 @@ static int untitled_document_number = 0;
         Class documentClass =
                 NSClassFromString((NSString *) typeDict[@"NSDocumentClass"]);
         if (documentClass == self && [typeRole isEqualToString: @"Editor"]) {
-            NSString *typeName = typeDict[@"CFBundleTypeName"];
-            if (typeName)
-                [writableTypes addObject: typeName];
+            [writableTypes addObjectsFromArray: NSDocumentTypeNamesForInfo(typeDict)];
         }
     }
 
@@ -81,12 +84,11 @@ static int untitled_document_number = 0;
 
     for (NSDictionary *typeDict in knownDocTypes) {
         NSString *typeRole = typeDict[@"CFBundleTypeRole"];
-        NSString *typeName = typeDict[@"CFBundleTypeName"];
         Class documentClass =
                 NSClassFromString((NSString *) typeDict[@"NSDocumentClass"]);
         result |= documentClass == self &&
                   [typeRole isEqualToString: @"Editor"] &&
-                  [typeName isEqualToString: type];
+                  NSDocumentInfoHasTypeName(typeDict, type);
     }
 
     return result;
@@ -177,6 +179,7 @@ static int untitled_document_number = 0;
     [_printInfo release];
     [_undoManager release];
     [_activeEditors release];
+    [_displayName release];
 
     [super dealloc];
 }
@@ -310,9 +313,9 @@ static int untitled_document_number = 0;
     return nil;
 }
 
+// There's no separate autosave state: unsaved edits are unautosaved.
 - (BOOL) hasUnautosavedChanges {
-    NSUnimplementedMethod();
-    return 0;
+    return [self isDocumentEdited];
 }
 
 - (NSString *) autosavingFileType {
@@ -373,7 +376,19 @@ static int untitled_document_number = 0;
     [_windowControllers removeObjectIdenticalTo: controller];
 }
 
+// NSDocument.h: the name the document is given for presentation; nil goes back
+// to the name derived from the file or the "Untitled" default.
+- (void) setDisplayName: (NSString *) displayNameOrNil {
+    NSString *name = [displayNameOrNil copy];
+
+    [_displayName release];
+    _displayName = name;
+}
+
 - (NSString *) displayName {
+    if (_displayName != nil)
+        return _displayName;
+
     if (_fileURL == nil) {
         NSString *untitledName = NSLocalizedStringFromTableInBundle(
                 @"Untitled", nil, [NSBundle bundleForClass: [NSDocument class]],
@@ -402,6 +417,14 @@ static int untitled_document_number = 0;
 
 - (BOOL) isDocumentEdited {
     return _changeCount != 0 || [_activeEditors count] > 0;
+}
+
+- (BOOL) isDraft {
+    return _draft;
+}
+
+- (void) setDraft: (BOOL) value {
+    _draft = value;
 }
 
 - (void) updateChangeCount: (NSDocumentChangeType) changeType {
@@ -435,6 +458,22 @@ static int untitled_document_number = 0;
     BOOL edited = [self isDocumentEdited];
     while (--count >= 0)
         [[_windowControllers objectAtIndex: count] setDocumentEdited: edited];
+
+    NSTimeInterval delay = [[NSDocumentController sharedDocumentController] autosavingDelay];
+    // _changeCount, not -hasUnautosavedChanges: an active editor would reschedule after every save.
+    if (delay > 0 && !_autosaveScheduled && _changeCount != 0) {
+        _autosaveScheduled = YES;
+        [self performSelector: @selector(_autosaveAfterDelay) withObject: nil afterDelay: delay];
+    }
+}
+
+- (void) _autosaveAfterDelay {
+    _autosaveScheduled = NO;
+    [self autosaveWithImplicitCancellability: YES
+                           completionHandler: ^(NSError *error) {
+                               if (error)
+                                   NSLog(@"Autosaving %@ failed: %@", [self displayName], error);
+                           }];
 }
 
 - (BOOL) readFromData: (NSData *) data
@@ -693,10 +732,18 @@ static int untitled_document_number = 0;
     NSString *extension = [path pathExtension];
     if ([extension length] == 0) {
         extension = [[[NSDocumentController sharedDocumentController]
-                fileExtensionsFromType: [self fileType]] objectAtIndex: 0];
+                fileExtensionsFromType: [self fileType]] firstObject];
     }
     NSSavePanel *savePanel = [NSSavePanel savePanel];
     [savePanel setRequiredFileType: extension];
+    // Suggest a name before prepareSavePanel:, which may replace it.
+    if (_fileURL) {
+        // Suggest saving alongside the original file
+        [savePanel setDirectory: [path stringByDeletingLastPathComponent]];
+        [savePanel setNameFieldStringValue: [path lastPathComponent]];
+    } else {
+        [savePanel setNameFieldStringValue: [self displayName]];
+    }
 
 #if 0
     // setAllowedFileTypes: is unimplemented - so don't call it.
@@ -710,27 +757,16 @@ static int untitled_document_number = 0;
         return;
     }
 
-    int saveResult;
-    if (_fileURL) {
-        // Suggest saving alongside the original file
-        saveResult = [savePanel
-                runModalForDirectory: [path stringByDeletingLastPathComponent]
-                                file: [path lastPathComponent]];
-    } else {
-        NSString *directory = [savePanel directory];
-        if (directory == nil) {
-            // Suggest saving in some reasonable directory
-            directory = [[NSDocumentController sharedDocumentController]
-                    currentDirectory];
-        }
-        saveResult = [savePanel runModalForDirectory: directory
-                                                file: [self displayName]];
-    }
+    NSInteger saveResult = [savePanel runModal];
     if (saveResult) {
         NSString *savePath = [savePanel filename];
         NSString *extension = [savePath pathExtension];
         NSString *fileType = [[NSDocumentController sharedDocumentController]
                 typeFromFileExtension: extension];
+        // Types named only by content type identifiers list no extensions to match; like macOS, which takes the
+        // type from the panel rather than the extension, keep the document's type.
+        if (fileType == nil)
+            fileType = [self fileType];
 
         [[NSUserDefaults standardUserDefaults]
                 setObject: [savePath stringByDeletingLastPathComponent]
@@ -875,23 +911,24 @@ static int untitled_document_number = 0;
          didSaveSelector: (SEL) selector
              contextInfo: (void *) info
 {
-    NSError *error = nil;
-    BOOL success = [self saveToURL: url
-                            ofType: type
-                  forSaveOperation: operation
-                             error: &error];
+    // Like macOS, go through the completion handler variant, which subclasses override.
+    [self saveToURL: url
+                       ofType: type
+             forSaveOperation: operation
+            completionHandler: ^(NSError *error) {
+                if (error != nil &&
+                    !([[error domain] isEqualToString: NSCocoaErrorDomain] &&
+                      [error code] == NSUserCancelledError)) {
+                    [self presentError: error];
+                }
 
-    if (!success) {
-        [self presentError: error];
-    }
-
-    if ([delegate respondsToSelector: selector]) {
-        void (*delegateMethod)(id, SEL, id, BOOL, void *);
-        delegateMethod =
-                (void (*)(id, SEL, id, BOOL,
-                          void *)) [delegate methodForSelector: selector];
-        delegateMethod(delegate, selector, self, success, info);
-    }
+                if ([delegate respondsToSelector: selector]) {
+                    void (*delegateMethod)(id, SEL, id, BOOL, void *);
+                    delegateMethod = (void (*)(id, SEL, id, BOOL, void *))
+                            [delegate methodForSelector: selector];
+                    delegateMethod(delegate, selector, self, error == nil, info);
+                }
+            }];
 }
 
 - (BOOL) preparePageLayout: (NSPageLayout *) pageLayout {
@@ -925,7 +962,11 @@ static int untitled_document_number = 0;
                  didRunSelector: (SEL) selector
                     contextInfo: (void *) info
 {
-    NSUnimplementedMethod();
+    NSWindow *docWindow = [self windowForSheet];
+    [printOperation runOperationModalForWindow: docWindow
+                                      delegate: delegate
+                                didRunSelector: selector
+                                   contextInfo: info];
 }
 
 - (NSPrintOperation *) printOperationWithSettings: (NSDictionary *) settings
@@ -944,21 +985,48 @@ static int untitled_document_number = 0;
 {
     if ([self _isSelectorOverridden: @selector(printShowingPrintPanel:)]) {
         [self printShowingPrintPanel: showPrintPanel];
+        if (delegate != nil && selector != NULL) {
+            void (*cb)(id, SEL, NSDocument *, BOOL, void *) =
+                    (void (*)(id, SEL, NSDocument *, BOOL, void *)) objc_msgSend;
+            cb(delegate, selector, self, YES, contextInfo);
+        }
     } else {
         NSError *error = nil;
-        NSPrintOperation *operation = [self printOperationWithSettings: settings
-                                                                 error: &error];
+        NSPrintOperation *operation = nil;
+        @try {
+            operation = [self printOperationWithSettings: settings
+                                                   error: &error];
+        } @catch (NSException *ex) {
+            NSLog(@"[NSDocument printOperationWithSettings:error:] raised exception: %@", ex);
+            if (delegate != nil && selector != NULL) {
+                void (*cb)(id, SEL, NSDocument *, BOOL, void *) =
+                        (void (*)(id, SEL, NSDocument *, BOOL, void *)) objc_msgSend;
+                cb(delegate, selector, self, NO, contextInfo);
+            }
+            return;
+        }
 
         if (operation == nil) {
+            if (delegate != nil && selector != NULL) {
+                void (*cb)(id, SEL, NSDocument *, BOOL, void *) =
+                        (void (*)(id, SEL, NSDocument *, BOOL, void *)) objc_msgSend;
+                cb(delegate, selector, self, NO, contextInfo);
+            }
             return;
         }
         [operation setShowsPrintPanel: showPrintPanel];
-        [operation runOperation];
+        [self runModalPrintOperation: operation
+                            delegate: delegate
+                      didRunSelector: selector
+                         contextInfo: contextInfo];
     }
-    // FIX, message delegate
 }
 
 - (void) close {
+    if (_autosaveScheduled) {
+        _autosaveScheduled = NO;
+        [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(_autosaveAfterDelay) object: nil];
+    }
 
     // Make sure the controllers don't call -close on self again.
 
@@ -1517,13 +1585,162 @@ static int untitled_document_number = 0;
   forSaveOperation: (NSSaveOperationType) saveOperation
  completionHandler: (void (^)(NSError *errorOrNil)) completionHandler
  {
-    NSUnimplementedMethod();
+    // Saves synchronously, then calls the handler.
+    NSError *error = nil;
+    BOOL saved = [self saveToURL: url
+                          ofType: typeName
+                forSaveOperation: saveOperation
+                           error: &error];
+    if (!saved && error == nil)
+        error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnknownError userInfo: nil];
+    if (completionHandler)
+        completionHandler(saved ? nil : error);
 }
 
 - (void) autosaveWithImplicitCancellability: (BOOL) autosavingIsImplicitlyCancellable
                           completionHandler: (void (^)(NSError *errorOrNil)) completionHandler
 {
-    NSUnimplementedMethod();
+    // Documents that autosave in place are saved to their file; otherwise, and
+    // with nothing to save, there is no autosave location and nothing is written.
+    if ([self hasUnautosavedChanges] && [self fileURL] != nil &&
+        [[self class] respondsToSelector: @selector(autosavesInPlace)] &&
+        [[self class] autosavesInPlace]) {
+        [self saveToURL: [self fileURL]
+                          ofType: [self autosavingFileType]
+                forSaveOperation: NSAutosaveInPlaceOperation
+               completionHandler: completionHandler];
+        return;
+    }
+    if (completionHandler)
+        completionHandler(nil);
+}
+
+- (BOOL) checkAutosavingSafetyAndReturnError: (NSError **) outError {
+    return YES;
+}
+
+// Block_private.h: the block's type encoding, or NULL when it has none.
+extern const char *_Block_signature(void *block);
+
+// The type encoding of a block returning void and taking one BOOL (B on arm64,
+// c where BOOL is a char), with the frame offsets removed.
+static BOOL blockTakesOneBOOL(const char *signature) {
+    char stripped[32];
+    size_t length = 0;
+
+    for (; signature != NULL && *signature != '\0'; signature++) {
+        if (*signature >= '0' && *signature <= '9')
+            continue;
+        if (length + 1 >= sizeof(stripped))
+            return NO;
+        stripped[length++] = *signature;
+    }
+    stripped[length] = '\0';
+    return strcmp(stripped, "v@?B") == 0 || strcmp(stripped, "v@?c") == 0;
+}
+
+// Private AppKit entry point that apps call on their document subclasses (seen
+// from Automator's AMDocument). Its signature is not documented. It is taken to
+// mean "check that autosaving is safe, then continue": the argument is a block
+// taking a BOOL, called with the answer of the documented
+// -checkAutosavingSafetyAndReturnError:. Nothing is saved here. A block of
+// another shape raises instead of being called with the wrong arguments.
+- (void) _checkAutosavingThenContinue: (void (^)(BOOL proceed)) continuation {
+    if (continuation != nil) {
+        const char *signature = _Block_signature((void *) continuation);
+
+        if (!blockTakesOneBOOL(signature)) {
+            NSLog(@"-[NSDocument _checkAutosavingThenContinue:] got a block with signature \"%s\"; expected v@?B",
+                  signature != NULL ? signature : "(none)");
+            [NSException raise: NSInvalidArgumentException
+                        format: @"-[%@ _checkAutosavingThenContinue:] expects a block taking one BOOL", [self class]];
+        }
+    }
+
+    NSError *error = nil;
+    BOOL safe = [self checkAutosavingSafetyAndReturnError: &error];
+
+    if (!safe && error != nil)
+        NSLog(@"Autosaving %@ is not safe: %@", [self displayName], error);
+    if (continuation != nil)
+        continuation(safe);
+}
+
+- (void) continueActivityUsingBlock: (void (^)(void)) block {
+    if (block)
+        block();
+}
+
+- (void) unblockUserInteraction {
+    // Saving is synchronous here: no asynchronous writer is holding the main
+    // thread while a subclass creates its document snapshot.
+}
+
+- (void) continueAsynchronousWorkOnMainThreadUsingBlock: (void (^)(void)) block {
+    if (block)
+        dispatch_async(dispatch_get_main_queue(), block);
+}
+
+- (void) performActivityWithSynchronousWaiting: (BOOL) waitSynchronously
+                                    usingBlock: (void (^)(void (^activityCompletionHandler)(void))) block
+{
+    if (block)
+        block(^{
+        });
+}
+
+- (void) performAsynchronousFileAccessUsingBlock: (void (^)(void (^fileAccessCompletionHandler)(void))) block {
+    if (block)
+        block(^{
+        });
+}
+
+- (void) browseDocumentVersions: (id) sender {
+}
+
+- (void) invalidateRestorableState {
+}
+
++ (NSArray *) restorableStateKeyPaths {
+    return [NSArray array];
+}
+
+- (void) encodeRestorableStateWithCoder: (NSCoder *) coder {
+}
+
+- (void) encodeRestorableStateWithCoder: (NSCoder *) coder backgroundQueue: (NSOperationQueue *) queue {
+    [self encodeRestorableStateWithCoder: coder];
+}
+
+- (void) restoreStateWithCoder: (NSCoder *) coder {
+}
+
+- (void) restoreDocumentWindowWithIdentifier: (NSString *) identifier
+                                       state: (NSCoder *) state
+                           completionHandler: (void (^)(NSWindow *window, NSError *error)) completionHandler
+{
+    if ([[self windowControllers] count] == 0) {
+        [self makeWindowControllers];
+    }
+    for (NSWindowController *controller in [self windowControllers]) {
+        NSWindow *window = [controller window];
+        if ([[window identifier] isEqualToString: identifier]) {
+            completionHandler(window, nil);
+            return;
+        }
+    }
+    completionHandler(nil, [NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil]);
+}
+
+@end
+
+@implementation NSDocument (NSDocumentViewingAndSaveType)
+
+- (BOOL) isInViewingMode {
+    return NO;
+}
+
+- (void) changeSaveType: (id) sender {
 }
 
 @end

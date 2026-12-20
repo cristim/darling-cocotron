@@ -1,7 +1,12 @@
 #import <AppKit/AppKitExport.h>
 #import <Foundation/NSString.h>
+#import <AppKit/NSAccessibility.h>
 #import <AppKit/NSAccessibilityConstants.h>
+#import <AppKit/NSErrors.h>
 #import <AppKit/NSView.h>
+#import <AppKit/NSWindow.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 NSString *const NSAccessibilityChildrenAttribute =
         @"NSAccessibilityChildrenAttribute";
@@ -118,6 +123,8 @@ NSString *const NSAccessibilityCancelButtonAttribute =
         @"NSAccessibilityCancelButtonAttribute";
 NSString *const NSAccessibilityCloseButtonAttribute =
         @"NSAccessibilityCloseButtonAttribute";
+NSString *const NSAccessibilityFullScreenButtonAttribute =
+        @"NSAccessibilityFullScreenButtonAttribute";
 NSString *const NSAccessibilityDefaultButtonAttribute =
         @"NSAccessibilityDefaultButtonAttribute";
 NSString *const NSAccessibilityGrowAreaAttribute =
@@ -374,6 +381,7 @@ NSAccessibilityRole const NSAccessibilityLevelIndicatorRole = @"AXLevelIndicator
 NSString *const NSAccessibilityLinkRole = @"NSAccessibilityLinkRole";
 NSString *const NSAccessibilityListRole = @"NSAccessibilityListRole";
 NSString *const NSAccessibilityMatteRole = @"NSAccessibilityMatteRole";
+NSAccessibilityRole const NSAccessibilityMenuBarItemRole = @"AXMenuBarItem";
 NSString *const NSAccessibilityMenuBarRole = @"NSAccessibilityMenuBarRole";
 NSString *const NSAccessibilityMenuButtonRole =
         @"NSAccessibilityMenuButtonRole";
@@ -445,6 +453,7 @@ NSString *const NSAccessibilitySystemDialogSubrole =
         @"NSAccessibilitySystemDialogSubrole";
 NSString *const NSAccessibilitySystemFloatingWindowSubrole =
         @"NSAccessibilitySystemFloatingWindowSubrole";
+NSString *const NSAccessibilityTabButtonSubrole = @"AXTabButton";
 NSString *const NSAccessibilityTableRowSubrole =
         @"NSAccessibilityTableRowSubrole";
 NSString *const NSAccessibilityTextAttachmentSubrole =
@@ -586,6 +595,35 @@ NSRect NSAccessibilityFrameInView(NSView *parentView, NSRect frame) {
     return frame;
 }
 
+// The SDK header documents only "a point in the view's coordinates, returned in screen coordinates". It says nothing
+// about a nil view or a view that is in no window. GUESS: a nil view returns the point unchanged; a view in no window
+// is not on a screen, so the point is converted into the coordinates of the topmost view of its superview chain (a
+// conversion that needs no window) and no screen offset is added.
+NSPoint NSAccessibilityPointInView(NSView *parentView, NSPoint point) {
+    if (parentView == nil) {
+        return point;
+    }
+
+    NSWindow *window = [parentView window];
+
+    if (window == nil) {
+        NSView *root = parentView;
+
+        while ([root superview] != nil) {
+            root = [root superview];
+        }
+        return [parentView convertPoint: point toView: root];
+    }
+    return [window convertPointToScreen: [parentView convertPoint: point toView: nil]];
+}
+
+// Private: no public source says what unregistering an element's unique id does or when a caller needs it, so
+// a call fails loudly instead of pretending the id was handled.
+void NSAccessibilityUnregisterUniqueIdForUIElement(id element) {
+    fprintf(stderr, "AppKit: NSAccessibilityUnregisterUniqueIdForUIElement is not implemented\n");
+    abort();
+}
+
 void NSAccessibilityPostNotification(id element, NSString *notification) {
 }
 
@@ -593,24 +631,96 @@ NSString *NSAccessibilityRoleDescription(NSString *role, NSString *subrole) {
     return nil;
 }
 
-id NSAccessibilityUnignoredAncestor(id element) {
+NSString *NSAccessibilityRoleDescriptionForUIElement(id element) {
     return nil;
+}
+
+NSString *NSAccessibilityActionDescription(NSAccessibilityActionName action) {
+    return nil;
+}
+
+void NSAccessibilityRaiseBadArgumentException(id element, NSString *attribute,
+                                              id value)
+{
+    [NSException raise: NSAccessibilityException
+                format: @"Bad argument %@ for attribute %@ of %@", value,
+                        attribute, element];
+}
+
+// Cocotron never treats an element as ignored, so each of these returns what it was given.
+id NSAccessibilityUnignoredAncestor(id element) {
+    return element;
 }
 
 id NSAccessibilityUnignoredDescendant(id element) {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-    return nil;
+    return element;
 }
 
 NSArray *NSAccessibilityUnignoredChildren(NSArray *originalChildren) {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-    return nil;
+    return originalChildren;
 }
 
 NSArray *NSAccessibilityUnignoredChildrenForOnlyChild(id originalChild) {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
+    return originalChild ? [NSArray arrayWithObject: originalChild] : [NSArray array];
+}
+
+@implementation NSObject (NSAccessibility)
+
+- (NSArray *) accessibilityAttributeNames {
+    return [NSArray array];
+}
+
+- accessibilityAttributeValue: (NSString *) attribute {
     return nil;
 }
+
+- (BOOL) accessibilitySetOverrideValue: (id) value forAttribute: (NSString *) attribute {
+    return NO;
+}
+
+- (BOOL) isAccessibilityElement {
+    return NO;
+}
+
+- (void) setAccessibilityElement: (BOOL) flag {
+}
+
+- (NSString *) accessibilityLabel {
+    return nil;
+}
+
+- (void) setAccessibilityLabel: (NSString *) label {
+}
+
+- (NSString *) accessibilityHelp {
+    return nil;
+}
+
+- (void) setAccessibilityHelp: (NSString *) help {
+}
+
+- (id) accessibilityValue {
+    return nil;
+}
+
+- (void) setAccessibilityValue: (id) value {
+}
+
+- (NSString *) accessibilityTitle {
+    return nil;
+}
+
+- (void) setAccessibilityTitle: (NSString *) title {
+}
+
+- (NSString *) accessibilityIdentifier {
+    return nil;
+}
+
+- (void) setAccessibilityIdentifier: (NSString *) identifier {
+}
+
+@end
 
 void NSAccessibilityPostNotificationWithUserInfo(id element,
                                                  NSAccessibilityNotificationName notification,

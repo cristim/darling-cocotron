@@ -20,7 +20,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSKeyValueBinding/NSTextFieldBinder.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSCursor.h>
+#import <AppKit/NSAttributedString.h>
 #import <AppKit/NSDragging.h>
+#import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSPasteboard.h>
 #import <AppKit/NSTextField.h>
 #import <AppKit/NSTextFieldCell.h>
@@ -41,6 +43,42 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @synthesize preferredMaxLayoutWidth = _preferredMaxLayoutWidth;
 
++ (instancetype)labelWithString:(NSString *)stringValue {
+    NSTextField *field = [[[self alloc] initWithFrame:NSZeroRect] autorelease];
+    [field setStringValue:stringValue];
+    [field setEditable:NO];
+    [field setSelectable:NO];
+    [field setBezeled:NO];
+    [field setBordered:NO];
+    [field setDrawsBackground:NO];
+    [field setLineBreakMode:NSLineBreakByClipping];
+    [field sizeToFit];
+    return field;
+}
+
+// SDK header: a non-editable, non-selectable text field that displays attributed text; its line break mode is
+// determined by the attributed string's paragraph style.
++ (instancetype)labelWithAttributedString:(NSAttributedString *)attributedStringValue {
+    NSTextField *field = [[[self alloc] initWithFrame:NSZeroRect] autorelease];
+    [field setAttributedStringValue:attributedStringValue];
+    [field setEditable:NO];
+    [field setSelectable:NO];
+    [field setBezeled:NO];
+    [field setBordered:NO];
+    [field setDrawsBackground:NO];
+    if ([attributedStringValue length] > 0) {
+        NSParagraphStyle *style = [attributedStringValue attribute:NSParagraphStyleAttributeName
+                                                           atIndex:0
+                                                    effectiveRange:NULL];
+        // GUESS: with no paragraph style the field keeps the cell's default (word wrapping, which is also the
+        // default paragraph style's mode); the header does not say.
+        if (style != nil)
+            [field setLineBreakMode:[style lineBreakMode]];
+    }
+    [field sizeToFit];
+    return field;
+}
+
 + (Class) cellClass {
     return [NSTextFieldCell class];
 }
@@ -57,6 +95,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [super initWithCoder: coder];
     [self registerForDraggedTypes:
                     [NSArray arrayWithObject: NSStringPboardType]];
+    _automaticTextCompletionEnabled = YES;
 
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -104,6 +143,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_cell setEditable: YES];
     [_cell setSelectable: YES];
     [_cell setBezeled: YES];
+    _automaticTextCompletionEnabled = YES;
     [self registerForDraggedTypes:
                     [NSArray arrayWithObject: NSStringPboardType]];
     return self;
@@ -111,6 +151,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (BOOL) isFlipped {
     return YES;
+}
+
+// Stored only: field editing offers no completions yet.
+- (BOOL) isAutomaticTextCompletionEnabled {
+    return _automaticTextCompletionEnabled;
+}
+
+- (void) setAutomaticTextCompletionEnabled: (BOOL) value {
+    _automaticTextCompletionEnabled = value;
 }
 
 - (BOOL) isOpaque {
@@ -180,6 +229,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self setNeedsDisplay: YES];
 }
 
+- (NSTextFieldBezelStyle) bezelStyle {
+    return [_cell bezelStyle];
+}
+
+- (void) setBezelStyle: (NSTextFieldBezelStyle) style {
+    [_cell setBezelStyle: style];
+    [self setNeedsDisplay: YES];
+}
+
 - (NSString *) placeholderString {
     return [_cell placeholderString];
 }
@@ -219,7 +277,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) needsPanelToBecomeKey {
-    return YES;
+    return NO;
 }
 
 - (BOOL) becomeFirstResponder {
@@ -239,7 +297,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             _currentEditor = [[cell setUpFieldEditorAttributes: editor] retain];
             [_currentEditor setDelegate: self];
             [_currentEditor registerForDraggedTypes: [self _draggedTypes]];
-            [_currentEditor becomeFirstResponder];
+            [[self window] makeFirstResponder: _currentEditor];
         }
 
         [cell selectWithFrame: [self bounds]
@@ -354,6 +412,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     } else {
         [super mouseDown: event];
     }
+}
+
+- (void) rightMouseDown: (NSEvent *) event {
+    if (_currentEditor) {
+        [_currentEditor rightMouseDown: event];
+    } else {
+        [super rightMouseDown: event];
+    }
+}
+
+- (void) keyDown: (NSEvent *) event {
+    if (_currentEditor) {
+        [_currentEditor keyDown: event];
+    } else {
+        [super keyDown: event];
+    }
+}
+
+- (BOOL) performKeyEquivalent: (NSEvent *) event {
+    if (_currentEditor && [_currentEditor performKeyEquivalent: event])
+        return YES;
+    return [super performKeyEquivalent: event];
 }
 
 - (BOOL) textShouldBeginEditing: (NSText *) text {
@@ -477,6 +557,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_cell setRefusesFirstResponder: flag];
 }
 
+- (BOOL) textView: (NSTextView *) textView doCommandBySelector: (SEL) selector {
+    if ([_delegate respondsToSelector: @selector(control:textView:doCommandBySelector:)]) {
+        return [_delegate control: self
+                         textView: textView
+              doCommandBySelector: selector];
+    }
+    return NO;
+}
+
 - (void) doCommandBySelector: (SEL) selector {
     BOOL didSelector = NO;
 
@@ -492,6 +581,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setTitleWithMnemonic: (NSString *) value {
     [self setStringValue: value];
+}
+
+- (BOOL) allowsDefaultTighteningForTruncation {
+    return [(NSTextFieldCell *) _cell allowsDefaultTighteningForTruncation];
+}
+
+- (void) setAllowsDefaultTighteningForTruncation: (BOOL) flag {
+    [(NSTextFieldCell *) _cell setAllowsDefaultTighteningForTruncation: flag];
+}
+
+- (BOOL) allowsEditingTextAttributes {
+    return [(NSTextFieldCell *) _cell allowsEditingTextAttributes];
+}
+
+- (void) setAllowsEditingTextAttributes: (BOOL) flag {
+    [(NSTextFieldCell *) _cell setAllowsEditingTextAttributes: flag];
 }
 
 @end

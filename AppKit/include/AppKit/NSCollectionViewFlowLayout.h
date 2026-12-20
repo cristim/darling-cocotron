@@ -20,10 +20,38 @@
 #import <AppKit/AppKitExport.h>
 #import <Foundation/NSString.h>
 #import <AppKit/NSCollectionViewLayout.h>
+#import <AppKit/NSCollectionViewLayoutInvalidationContext.h>
 
 APPKIT_EXPORT NSString *const NSCollectionElementKindSectionHeader;
 APPKIT_EXPORT NSString *const NSCollectionElementKindSectionFooter;
+// Private: in no public header.
+APPKIT_EXPORT NSString *const NSFlowLayoutCommonRowHorizontalAlignmentKey;
+APPKIT_EXPORT NSString *const NSFlowLayoutLastRowHorizontalAlignmentKey;
+APPKIT_EXPORT NSString *const NSFlowLayoutRowVerticalAlignmentKey;
+
+typedef NS_ENUM(NSInteger, NSCollectionViewScrollDirection) {
+    NSCollectionViewScrollDirectionVertical,
+    NSCollectionViewScrollDirectionHorizontal,
+};
 
 @interface NSCollectionViewFlowLayout : NSCollectionViewLayout
+{
+    NSSize _itemSize;
+    NSEdgeInsets _sectionInset;
+    CGFloat _minimumLineSpacing;
+    CGFloat _minimumInteritemSpacing;
+}
+
+@property NSSize itemSize;
+@property NSEdgeInsets sectionInset;
+@property CGFloat minimumLineSpacing;
+@property CGFloat minimumInteritemSpacing;
+
+@end
+
+@interface NSCollectionViewFlowLayoutInvalidationContext : NSCollectionViewLayoutInvalidationContext
+
+@property BOOL invalidateFlowLayoutDelegateMetrics;
+@property BOOL invalidateFlowLayoutAttributes;
 
 @end

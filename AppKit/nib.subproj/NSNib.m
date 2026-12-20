@@ -19,10 +19,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSCustomObject.h"
 #import "NSIBObjectData.h"
+#import "NSNibArchive.h"
 #import "NSNibHelpConnector.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSNib.h>
+#import <AppKit/NSWindow.h>
+#import <AppKit/NSPanel.h>
 #import <AppKit/NSNibLoading.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSTableCornerView.h>
@@ -45,7 +48,7 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         // NSNibFileSounds
     } else {
         NSString *bundleIdentifier;
-        BOOL isKeyed;
+        short isKeyed = 0;
         NSArray *imageBlobs, *soundBlobs;
         NSArray *images, *sounds;
 
@@ -54,6 +57,7 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
                                         &sounds, &soundBlobs];
 
         // TODO
+        [bundleIdentifier release];
         [imageBlobs release];
         [images release];
         [soundBlobs release];
@@ -98,6 +102,20 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
     if ((_data = [[NSData alloc] initWithContentsOfFile: objects]) == nil) {
         [self release];
         return nil;
+    }
+
+    // Nibs compiled for current SDKs use the binary NIBArchive format; convert them into the
+    // keyed archive that the rest of NSNib expects.
+    if (NSNibArchiveDataIsNibArchive(_data)) {
+        NSData *keyed = NSKeyedArchiveDataFromNibArchiveData(_data);
+        if (keyed == nil) {
+            NSLog(@"%s: unable to read NIBArchive nib %@", __PRETTY_FUNCTION__, objects);
+            [self release];
+            return nil;
+        }
+        [_data release];
+        _data = [keyed retain];
+        _flags._isKeyed = TRUE;
     }
 
     _allObjects = [NSMutableArray new];
@@ -148,15 +166,19 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
     return object;
 }
 
-- (void) unarchiver: (NSKeyedUnarchiver *) unarchiver
-        willReplaceObject: object
-               withObject: replacement
-{
+- (void) _replaceDecodedObject: object withObject: replacement {
     if (object != nil && replacement != nil) {
         NSUInteger index = [_allObjects indexOfObjectIdenticalTo: object];
         if (index != NSNotFound)
             [_allObjects replaceObjectAtIndex: index withObject: replacement];
     }
+}
+
+- (void) unarchiver: (NSKeyedUnarchiver *) unarchiver
+        willReplaceObject: object
+               withObject: replacement
+{
+    [self _replaceDecodedObject: object withObject: replacement];
 }
 
 - (NSDictionary *) externalNameTable {
@@ -167,10 +189,18 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
 
     NIBDEBUG(@"instantiateNibWithExternalNameTable: %@", nameTable);
 
+    _nameTable = [nameTable retain];
+    @try {
+        return [self _instantiateWithNameTable];
+    } @finally {
+        [_nameTable release];
+        _nameTable = nil;
+    }
+}
+
+- (BOOL) _instantiateWithNameTable {
     NSIBObjectData *objectData;
     @autoreleasepool {
-        _nameTable = [nameTable retain];
-
         NSCoder *unarchiver;
         int i, count;
         NSMenu *menu;
@@ -220,6 +250,14 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         }
 
         topLevelObjects = [objectData topLevelObjects];
+        // Objects the caller passed in stand for nib placeholders; like File's Owner they
+        // aren't top-level objects of the nib.
+        NSArray *externalObjects = [_nameTable allValues];
+        NSMutableArray *nibTopLevelObjects = [NSMutableArray array];
+        for (id object in topLevelObjects)
+            if ([externalObjects indexOfObjectIdenticalTo: object] == NSNotFound)
+                [nibTopLevelObjects addObject: object];
+        topLevelObjects = nibTopLevelObjects;
 
         // Top-level objects are always retained - this echoes observed Cocoa
         // behaviour
@@ -237,13 +275,36 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         // they get put into the uid->object table already Do we send
         // awakeFromNib to objects in the nameTable *not* present in the nib ?
 
+        if ([_allObjects count] == 0 && objectData != nil) {
+            NSArray *keys = NSAllMapTableKeys([objectData objectTable]);
+            if (keys)
+                [_allObjects addObjectsFromArray: keys];
+        }
+
         count = [_allObjects count];
+        for (i = 0; i < count; i++) {
+            id object = [_allObjects objectAtIndex: i];
+            if ([object isKindOfClass: [NSCustomObject class]]) {
+                id repl = [object createCustomInstance];
+                if (repl != nil) {
+                    [objectData replaceObject: object withObject: repl];
+                    [_allObjects replaceObjectAtIndex: i withObject: repl];
+                    [repl release];
+                }
+            }
+        }
 
         for (i = 0; i < count; i++) {
             id object = [_allObjects objectAtIndex: i];
 
-            if ([object respondsToSelector: @selector(awakeFromNib)])
-                [object awakeFromNib];
+            if ([object respondsToSelector: @selector(awakeFromNib)]) {
+                @try {
+                    [object awakeFromNib];
+                } @catch (NSException *e) {
+                    NSLog(@"EXCEPTION in awakeFromNib for %@: %@: %@\n%@", [object class], [e name], [e reason], [e callStackSymbols]);
+                    @throw;
+                }
+            }
         }
 
         for (i = 0; i < count; i++) {
@@ -253,12 +314,11 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
                 [object performSelector: @selector(postAwakeFromNib)];
         }
 
-        [[objectData visibleWindows]
-                makeObjectsPerformSelector: @selector(makeKeyAndOrderFront:)
-                                withObject: nil];
-
-        [_nameTable release];
-        _nameTable = nil;
+        if ([[objectData visibleWindows] count] > 0) {
+            [[objectData visibleWindows]
+                    makeObjectsPerformSelector: @selector(makeKeyAndOrderFront:)
+                                    withObject: nil];
+        }
     }
 
     return (objectData != nil);
@@ -268,26 +328,30 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
 
     NIBDEBUG(@"instantiateNibWithOwner: %@ topLevelObjects: ", owner);
 
-    NSMutableArray *topLevelObjects =
-            (objects != NULL ? [[NSMutableArray alloc] init] : nil);
+    NSMutableArray *topLevelObjects = [[NSMutableArray alloc] init];
+    // The owner goes last so a nil owner doesn't drop the array from the table.
     NSDictionary *nameTable = [NSDictionary
-            dictionaryWithObjectsAndKeys: owner, NSNibOwner, topLevelObjects,
-                                          NSNibTopLevelObjects, nil];
+            dictionaryWithObjectsAndKeys: topLevelObjects, NSNibTopLevelObjects,
+                                          owner, NSNibOwner, nil];
     BOOL result = [self instantiateNibWithExternalNameTable: nameTable];
 
-    if (objects != NULL) {
-        if (result)
-            *objects = [NSArray arrayWithArray: topLevelObjects];
-        [topLevelObjects release];
-    }
+    if (objects != NULL && result)
+        *objects = [NSArray arrayWithArray: topLevelObjects];
+    [topLevelObjects release];
 
     return result;
 }
 
-#warning -[NSNib instantiateWithOwner:topLevelObjects:] method makes darling be a zombie process and need to restart device
+- (BOOL) instantiateWithOwner: (id) owner topLevelObjects: (NSArray **) objects {
+    NSArray *topLevelObjects = nil;
+    if (![self instantiateNibWithOwner: owner topLevelObjects: &topLevelObjects])
+        return NO;
 
-/* - (BOOL) instantiateWithOwner: (id) owner topLevelObjects: (NSArray **) objects {
-    return [self instantiateNibWithOwner: owner topLevelObjects: objects];
-} */
+    // Unlike instantiateNibWithOwner:, the caller doesn't own the top-level objects.
+    [topLevelObjects makeObjectsPerformSelector: @selector(autorelease)];
+    if (objects != NULL)
+        *objects = topLevelObjects;
+    return YES;
+}
 
 @end

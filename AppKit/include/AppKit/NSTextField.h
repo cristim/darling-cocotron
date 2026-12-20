@@ -18,14 +18,22 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSControl.h>
+#import <AppKit/NSTextFieldCell.h>
 
 @interface NSTextField : NSControl {
     id _delegate;
     SEL _errorAction;
     CGFloat _preferredMaxLayoutWidth;
+    BOOL _automaticTextCompletionEnabled;
 }
 
 @property CGFloat preferredMaxLayoutWidth;
+@property(getter=isAutomaticTextCompletionEnabled) BOOL automaticTextCompletionEnabled;
+@property NSTextFieldBezelStyle bezelStyle;
+@property BOOL allowsEditingTextAttributes;
+
++ (instancetype)labelWithString:(NSString *)stringValue;
++ (instancetype)labelWithAttributedString:(NSAttributedString *)attributedStringValue;
 
 - delegate;
 - (void) setDelegate: delegate;
@@ -37,6 +45,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) setBackgroundColor: (NSColor *) color;
 - (void) setTextColor: (NSColor *) color;
 - (void) setDrawsBackground: (BOOL) flag;
+- (NSTextFieldBezelStyle) bezelStyle;
+- (void) setBezelStyle: (NSTextFieldBezelStyle) style;
 
 - (NSInteger) maximumNumberOfLines;
 - (NSString *) placeholderString;
@@ -51,6 +61,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) setNextText: text;
 
 - (void) setTitleWithMnemonic: (NSString *) value;
+
+@property BOOL allowsDefaultTighteningForTruncation;
+- (BOOL) allowsDefaultTighteningForTruncation;
+- (void) setAllowsDefaultTighteningForTruncation: (BOOL) flag;
+
+- (BOOL) allowsEditingTextAttributes;
+- (void) setAllowsEditingTextAttributes: (BOOL) flag;
+
+- (BOOL) textView: (NSTextView *) textView doCommandBySelector: (SEL) selector;
 
 @end
 
