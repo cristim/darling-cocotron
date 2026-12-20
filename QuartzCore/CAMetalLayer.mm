@@ -20,6 +20,7 @@
 #define GL_GLEXT_PROTOTYPES 1
 #import "CAMetalLayerInternal.h"
 #import "CAMetalDrawableInternal.h"
+#import <objc/runtime.h>
 #import <Foundation/NSRaise.h>
 #import <Metal/MTLDeviceInternal.h>
 #import <QuartzCore/CALayerContext.h>
@@ -28,27 +29,58 @@
 #include <algorithm>
 
 #import "CALayerInternal.h"
+#import "CGLReporting.h"
 
+// Defined here so the call sites below stay terse; the tracking itself is in
+// CGLReporting.h so the layer and the drawable cannot drift apart.
 static void reportGLErrors(void) {
-#if 0
-	GLenum err;
-
-	while ((err = glGetError()) != GL_NO_ERROR) {
-		printf("*** OPENGL ERROR: %d ***\n", err);
-	}
-#endif
-};
+	drainAndReportGLErrors("CAMetalLayer");
+}
 
 @implementation CAMetalLayer
 
+// The device, drawables and the rest of the Metal state have no archived form.
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[NSException raise: NSInvalidArchiveOperationException format: @"Cannot archive %@: Metal layers cannot be archived", self];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	[self release];
+	[NSException raise: NSInvalidUnarchiveOperationException format: @"Metal layers cannot be unarchived"];
+	return nil;
+}
+
 #if DARLING_METAL_ENABLED
-// FIXME: this breaks inheritance from CAMetalLayer.
-//        the problem is that we need some C++ ivars, but we can't put those in the public header
-//        and this code needs to compile on 32-bit (so it can't use non-fragile ivars).
-//        maybe we could keep the troublesome ivars in an associated object...
-//
-//        then again, maybe we could get away with stubbing the entire class when compiling for 32-bit
-//        since Metal is unavailable for 32-bit code.
+
+static const char kCAMetalLayerInternalKey = 0;
+
+- (CAMetalLayerInternal *)_metalInternal
+{
+	if ([self isMemberOfClass:[CAMetalLayerInternal class]]) {
+		return (CAMetalLayerInternal *)self;
+	}
+	CAMetalLayerInternal *internal = (CAMetalLayerInternal *)objc_getAssociatedObject(self, &kCAMetalLayerInternalKey);
+	if (!internal) {
+		@synchronized(self) {
+			internal = (CAMetalLayerInternal *)objc_getAssociatedObject(self, &kCAMetalLayerInternalKey);
+			if (!internal) {
+				internal = [[CAMetalLayerInternal alloc] init];
+				if (_context) {
+					[internal _setContext:_context];
+				}
+				if (!CGSizeEqualToSize(_bounds.size, CGSizeZero)) {
+					[internal setBounds:_bounds];
+				}
+				objc_setAssociatedObject(self, &kCAMetalLayerInternalKey, internal, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+				[internal release];
+			}
+		}
+	}
+	return internal;
+}
+
 + (instancetype)allocWithZone: (NSZone*)zone
 {
 	if (self == [CAMetalLayer class]) {
@@ -57,151 +89,211 @@ static void reportGLErrors(void) {
 		return [super allocWithZone: zone];
 	}
 }
-#endif
+
+- (void)setBounds:(CGRect)bounds
+{
+	[super setBounds:bounds];
+	if ([self class] != [CAMetalLayerInternal class]) {
+		CAMetalLayerInternal *internal = [self _metalInternal];
+		[internal setBounds:bounds];
+	}
+}
+
+- (void)_setContext:(CALayerContext *)context
+{
+	[super _setContext:context];
+	if ([self class] != [CAMetalLayerInternal class]) {
+		CAMetalLayerInternal *internal = [self _metalInternal];
+		if (CGSizeEqualToSize([internal drawableSize], CGSizeZero) && !CGSizeEqualToSize(_bounds.size, CGSizeZero)) {
+			[internal setDrawableSize:_bounds.size];
+		}
+		[internal _setContext:context];
+	}
+}
+
+- (void)removeFromSuperlayer
+{
+	if ([self class] != [CAMetalLayerInternal class]) {
+		[[self _metalInternal] removeFromSuperlayer];
+	}
+	[super removeFromSuperlayer];
+}
+
+- (void)prepareRender
+{
+	if ([self class] != [CAMetalLayerInternal class]) {
+		[[self _metalInternal] prepareRender];
+	}
+}
+
+- (BOOL)hasQueuedDrawables
+{
+	if ([self class] != [CAMetalLayerInternal class]) {
+		return [[self _metalInternal] hasQueuedDrawables];
+	}
+	return NO;
+}
+
+- (BOOL)_drawLayerContents:(CGRect)bounds opacity:(CGFloat)opacity
+{
+	if ([self class] != [CAMetalLayerInternal class]) {
+		return [[self _metalInternal] _drawLayerContents:bounds opacity:opacity];
+	}
+	return NO;
+}
+
+- (NSNumber *)_textureId
+{
+	if ([self class] != [CAMetalLayerInternal class]) {
+		return [[self _metalInternal] _textureId];
+	}
+	return nil;
+}
+
+- (void)display
+{
+	if ([self class] != [CAMetalLayerInternal class]) {
+		[[self _metalInternal] display];
+	} else {
+		[super display];
+	}
+}
 
 - (id<MTLDevice>)device
 {
-	NSInvalidAbstractInvocation();
-	return nil;
+	return [[self _metalInternal] device];
 }
 
 - (void)setDevice: (id<MTLDevice>)device
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setDevice:device];
 }
 
 - (id<MTLDevice>)preferredDevice
 {
-	NSInvalidAbstractInvocation();
-	return nil;
+	return [[self _metalInternal] preferredDevice];
 }
 
 - (MTLPixelFormat)pixelFormat
 {
-	NSInvalidAbstractInvocation();
-	return MTLPixelFormatInvalid;
+	return [[self _metalInternal] pixelFormat];
 }
 
 - (void)setPixelFormat: (MTLPixelFormat)pixelFormat
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setPixelFormat:pixelFormat];
 }
 
 - (CGColorSpaceRef)colorspace
 {
-	NSInvalidAbstractInvocation();
-	return NULL;
+	return [[self _metalInternal] colorspace];
 }
 
 - (void)setColorspace: (CGColorSpaceRef)colorspace
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setColorspace:colorspace];
 }
 
 - (BOOL)framebufferOnly
 {
-	NSInvalidAbstractInvocation();
-	return YES;
+	return [[self _metalInternal] framebufferOnly];
 }
 
 - (void)setFramebufferOnly: (BOOL)framebufferOnly
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setFramebufferOnly:framebufferOnly];
 }
 
 - (CGSize)drawableSize
 {
-	NSInvalidAbstractInvocation();
-	return CGSizeZero;
+	return [[self _metalInternal] drawableSize];
 }
 
 - (void)setDrawableSize: (CGSize)drawableSize
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setDrawableSize:drawableSize];
 }
 
 - (BOOL)presentsWithTransaction
 {
-	NSInvalidAbstractInvocation();
-	return NO;
+	return [[self _metalInternal] presentsWithTransaction];
 }
 
 - (void)setPresentsWithTransaction: (BOOL)presentsWithTransaction
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setPresentsWithTransaction:presentsWithTransaction];
 }
 
 - (BOOL)displaySyncEnabled
 {
-	NSInvalidAbstractInvocation();
-	return NO;
+	return [[self _metalInternal] displaySyncEnabled];
 }
 
 - (void)setDisplaySyncEnabled: (BOOL)displaySyncEnabled
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setDisplaySyncEnabled:displaySyncEnabled];
 }
 
 - (BOOL)wantsExtendedDynamicRangeContent
 {
-	NSInvalidAbstractInvocation();
-	return NO;
+	return [[self _metalInternal] wantsExtendedDynamicRangeContent];
 }
 
 - (void)setWantsExtendedDynamicRangeContent: (BOOL)wantsExtendedDynamicRangeContent
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setWantsExtendedDynamicRangeContent:wantsExtendedDynamicRangeContent];
 }
 
 - (CAEDRMetadata*)EDRMetadata
 {
-	NSInvalidAbstractInvocation();
-	return nil;
+	return [[self _metalInternal] EDRMetadata];
 }
 
 - (void)setEDRMetadata: (CAEDRMetadata*)EDRMetadata
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setEDRMetadata:EDRMetadata];
 }
 
 - (NSUInteger)maximumDrawableCount
 {
-	NSInvalidAbstractInvocation();
-	return 0;
+	return [[self _metalInternal] maximumDrawableCount];
 }
 
 - (void)setMaximumDrawableCount: (NSUInteger)maximumDrawableCount
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setMaximumDrawableCount:maximumDrawableCount];
 }
 
 - (BOOL)allowsNextDrawableTimeout
 {
-	NSInvalidAbstractInvocation();
-	return NO;
+	return [[self _metalInternal] allowsNextDrawableTimeout];
 }
 
 - (void)setAllowsNextDrawableTimeout: (BOOL)allowsNextDrawableTimeout
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setAllowsNextDrawableTimeout:allowsNextDrawableTimeout];
 }
 
 - (NSDictionary*)developerHUDProperties
 {
-	NSInvalidAbstractInvocation();
-	return nil;
+	return [[self _metalInternal] developerHUDProperties];
 }
 
 - (void)setDeveloperHUDProperties: (NSDictionary*)developerHUDProperties
 {
-	NSInvalidAbstractInvocation();
+	[[self _metalInternal] setDeveloperHUDProperties:developerHUDProperties];
 }
 
 - (id<CAMetalDrawable>)nextDrawable
 {
-	NSInvalidAbstractInvocation();
-	return nil;
+	return [[self _metalInternal] nextDrawable];
 }
+
+#else
+
+MTL_UNSUPPORTED_CLASS
+
+#endif
 
 @end
 
@@ -321,6 +413,10 @@ static void reportGLErrors(void) {
 
 - (void)setDrawableSize: (CGSize)drawableSize
 {
+	if (CGSizeEqualToSize(_drawableSize, drawableSize)) {
+		return;
+	}
+	_drawableSizeExplicitlySet = YES;
 	_drawableSize = drawableSize;
 	[self recreateDrawables];
 }
@@ -343,18 +439,20 @@ static void reportGLErrors(void) {
 // overridden properties
 //
 
-// it appears that the drawable size does NOT change after initially being set
-#if 0
 - (void)setBounds: (CGRect)value
 {
+	CGSize oldSize = _bounds.size;
 	[super setBounds: value];
 
-	CGSize drawableSize = value.size;
-	// TODO: multiply by contentsScale (CALayer doesn't currently have that property)
-
-	[self setDrawableSize: drawableSize];
+	if (!_drawableSizeExplicitlySet) {
+		if (CGSizeEqualToSize(_drawableSize, CGSizeZero) || CGSizeEqualToSize(_drawableSize, oldSize)) {
+			if (!CGSizeEqualToSize(_drawableSize, value.size)) {
+				_drawableSize = value.size;
+				[self recreateDrawables];
+			}
+		}
+	}
 }
-#endif
 
 //
 // methods
@@ -410,10 +508,28 @@ static void reportGLErrors(void) {
 
 - (void)queuePresent: (NSUInteger)drawableID
 {
+	std::shared_ptr<CAMetalDrawableActual> overflowed;
+
 	[_drawableCondition lock];
-	_queuedDrawables[_queuedDrawableCount] = drawableID;
-	++_queuedDrawableCount;
+	// Every entry names a drawable that is still checked out, since -nextDrawable
+	// cleared its _usableDrawablesBitmap bit and -releaseDrawable: only sets it
+	// back after a -prepareRender already popped the entry. So the queue cannot
+	// outgrow the pool, but that bound lives in -nextDrawable and _queuedDrawables
+	// is a fixed array, so check it here rather than write blind.
+	if (_queuedDrawableCount < _drawables.size()) {
+		_queuedDrawables[_queuedDrawableCount] = drawableID;
+		++_queuedDrawableCount;
+	} else {
+		overflowed = _drawables[drawableID];
+	}
 	[_drawableCondition unlock];
+
+	if (overflowed) {
+		// Report the present as dropped, which fires the drawable's presented
+		// handlers and recycles the slot. Outside the lock, because those handlers
+		// end in -releaseDrawable:, which relocks it.
+		overflowed->didDrop();
+	}
 
 	// we now need to schedule a render
 	//
@@ -497,20 +613,32 @@ static void reportGLErrors(void) {
 		if (_tex != 0) {
 			reportGLErrors();
 			glDeleteTextures(1, &_tex);
-			reportGLErrors();
-			glCreateTextures(GL_TEXTURE_2D, 1, &_tex);
-			reportGLErrors();
-			glTextureStorage2D(_tex, 1, GL_RGBA8, _drawableSize.width, _drawableSize.height);
-			reportGLErrors();
-			glTextureParameteri(_tex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-			glTextureParameteri(_tex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-			glTextureParameteri(_tex, GL_TEXTURE_WRAP_S, GL_REPEAT);
-			glTextureParameteri(_tex, GL_TEXTURE_WRAP_T, GL_REPEAT);
+			_tex = 0;
 			reportGLErrors();
 		}
+		reportGLErrors();
+		glCreateTextures(GL_TEXTURE_2D, 1, &_tex);
+		reportGLErrors();
+		glTextureStorage2D(_tex, 1, GL_RGBA8, _drawableSize.width, _drawableSize.height);
+		reportGLErrors();
+		glTextureParameteri(_tex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTextureParameteri(_tex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTextureParameteri(_tex, GL_TEXTURE_WRAP_S, GL_REPEAT);
+		glTextureParameteri(_tex, GL_TEXTURE_WRAP_T, GL_REPEAT);
+		reportGLErrors();
 	}
 
 	CGLSetCurrentContext(prev);
+}
+
+// Whether a present is queued that -prepareRender has not composited yet. The
+// render timer uses this to keep drawing between consecutive presents.
+- (BOOL)hasQueuedDrawables
+{
+	[_drawableCondition lock];
+	BOOL queued = _queuedDrawableCount > 0;
+	[_drawableCondition unlock];
+	return queued;
 }
 
 - (void)prepareRender
@@ -526,12 +654,16 @@ static void reportGLErrors(void) {
 	[_drawableCondition unlock];
 
 	if (drawable) {
-		// wait for the drawable to be fully rendered before copying it to the render texture
-		// (this is a GPU-side wait)
-		drawable->synchronizeRender();
-
-		reportGLErrors();
-		glCopyImageSubData(drawable->texture()->glTexture(), GL_TEXTURE_2D, 0, 0, 0, 0, _tex, GL_TEXTURE_2D, 0, 0, 0, 0, _drawableSize.width, _drawableSize.height, 1);
+		// The drawable's rendered contents go straight into _tex, which is what
+		// -_drawLayerContents:bounds:opacity: binds and what -_textureId hands
+		// out, so the composite sees them.
+		//
+		// This used to be a glCopyImageSubData from a GL texture the drawable
+		// owned into _tex. That call fails here with GL_INVALID_ENUM and copies
+		// nothing, so even a correct handoff into the drawable's own texture
+		// would have left _tex empty. Handing the destination to the upload is
+		// also one copy fewer per frame.
+		drawable->synchronizeRender(_tex);
 		reportGLErrors();
 	}
 
@@ -549,6 +681,51 @@ static void reportGLErrors(void) {
 - (NSNumber*)_textureId
 {
 	return [NSNumber numberWithUnsignedInt: _tex];
+}
+
+// -prepareRender copies the queued drawable into _tex, so drawing the layer is
+// just binding that texture and emitting the quad. Its texture parameters were
+// set when it was created, and must be left alone: the contents path binds the
+// same texture (via -_textureId) and reallocates it with -glTexImage2D.
+- (BOOL)_drawLayerContents: (CGRect)bounds opacity: (CGFloat)opacity
+{
+	if (_tex == 0)
+		return NO;
+
+	reportGLErrors();
+
+	glEnable(GL_TEXTURE_2D);
+	glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+	glBindTexture(GL_TEXTURE_2D, _tex);
+
+	// The texture is stored bottom-up like a CGBitmapContext, and the layer's
+	// origin is its bottom-left corner, so the quad is drawn the same way the
+	// contents path draws one.
+	const GLfloat textureVertices[4 * 2] = {0, 1, 1, 1, 0, 0, 1, 0};
+	const GLfloat vertices[4 * 2] = {0, 0, (GLfloat) bounds.size.width, 0,
+									 0, (GLfloat) bounds.size.height,
+									 (GLfloat) bounds.size.width,
+									 (GLfloat) bounds.size.height};
+
+	glTexCoordPointer(2, GL_FLOAT, 0, textureVertices);
+	glVertexPointer(2, GL_FLOAT, 0, vertices);
+	glColor4f(opacity, opacity, opacity, opacity);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+	glDisable(GL_TEXTURE_2D);
+
+	reportGLErrors();
+
+	return YES;
+}
+
+// A Metal layer's content is whatever the app last rendered through -nextDrawable,
+// so -drawInContext: has nothing to draw and rasterising it would only produce
+// a blank bitmap, which the contents path would then upload over _tex.
+- (void)display
+{
+	[_context startTimerIfNeeded];
 }
 
 //
@@ -575,23 +752,8 @@ static void reportGLErrors(void) {
 {
 	[super _setContext: context];
 
-	if (_tex == 0) {
-		// create our textures now using the context's CGLContext
-		CGLContextObj prev = CGLGetCurrentContext();
-		CGLSetCurrentContext(context.glContext);
-
-		reportGLErrors();
-		glCreateTextures(GL_TEXTURE_2D, 1, &_tex);
-		reportGLErrors();
-		glTextureStorage2D(_tex, 1, GL_RGBA8, _drawableSize.width, _drawableSize.height);
-		reportGLErrors();
-		glTextureParameteri(_tex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		glTextureParameteri(_tex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTextureParameteri(_tex, GL_TEXTURE_WRAP_S, GL_REPEAT);
-		glTextureParameteri(_tex, GL_TEXTURE_WRAP_T, GL_REPEAT);
-		reportGLErrors();
-
-		CGLSetCurrentContext(prev);
+	if (context && _device && _drawableSize.width > 0 && _drawableSize.height > 0) {
+		[self recreateDrawables];
 	}
 }
 

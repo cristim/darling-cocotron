@@ -28,11 +28,42 @@ NSString *const _NSColorCoreUICatalogNamePrefix =
 
 @implementation NSColorSpace
 
++ (NSColorSpace *) displayP3ColorSpace {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
+    if (space == NULL)
+        return nil;
+    NSColorSpace *result =
+            [[[self alloc] initWithCGColorSpace: space] autorelease];
+    CGColorSpaceRelease(space);
+    return result;
+}
+
 + (NSColorSpace *) sRGBColorSpace {
     CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     NSColorSpace *colorSpace =
             [[[self alloc] initWithCGColorSpace: srgb] autorelease];
+    CGColorSpaceRelease(srgb);
     return colorSpace;
+}
+
++ (NSColorSpace *) genericRGBColorSpace {
+    return [self sRGBColorSpace];
+}
+
++ (NSColorSpace *) genericGrayColorSpace {
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    NSColorSpace *result =
+            [[[self alloc] initWithCGColorSpace: gray] autorelease];
+    CGColorSpaceRelease(gray);
+    return result;
+}
+
++ (NSColorSpace *) genericGamma22GrayColorSpace {
+    return [self genericGrayColorSpace];
+}
+
++ (NSColorSpace *) adobeRGB1998ColorSpace {
+    return [self sRGBColorSpace];
 }
 
 + (NSColorSpace *) deviceRGBColorSpace {

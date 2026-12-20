@@ -19,6 +19,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Onyx2D/O2PDFDocument.h>
+#import <Onyx2D/O2PDFDictionary.h>
+#import <Onyx2D/O2PDFxref.h>
 
 CGPDFDocumentRef CGPDFDocumentRetain(CGPDFDocumentRef self) {
     return (CGPDFDocumentRef)[self retain];
@@ -42,4 +44,22 @@ size_t CGPDFDocumentGetNumberOfPages(CGPDFDocumentRef self) {
 
 CGPDFPageRef CGPDFDocumentGetPage(CGPDFDocumentRef self, size_t pageNumber) {
     return (CGPDFPageRef)[self pageAtNumber: pageNumber];
+}
+
+CGPDFDictionaryRef CGPDFDocumentGetInfo(CGPDFDocumentRef self) {
+    return (CGPDFDictionaryRef)[(O2PDFDocument *)self infoDictionary];
+}
+
+bool CGPDFDocumentIsEncrypted(CGPDFDocumentRef self) {
+    return [(O2PDFDocument *)self encryptDictionary] != nil;
+}
+
+bool CGPDFDocumentAllowsCopying(CGPDFDocumentRef self) {
+    O2PDFDictionary *trailer = [[(O2PDFDocument *)self xref] trailer];
+    if (!trailer)
+        return false;
+    O2PDFObject *encryption = nil;
+    if (![trailer getObjectForKey:"Encrypt" value:&encryption])
+        return true;
+    return [encryption objectType] == kO2PDFObjectTypeNull;
 }

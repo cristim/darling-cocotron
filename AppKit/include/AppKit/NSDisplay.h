@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSPasteboard.h>
 #import <CarbonCore/UnicodeUtilities.h>
+#import <CoreFoundation/CFRunLoop.h>
 #import <Foundation/Foundation.h>
 
 @class NSColor, NSDraggingManager, NSPrintInfo, NSView, NSSavePanel,
@@ -28,6 +29,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @interface NSDisplay : NSObject {
     NSMutableArray *_eventQueue;
+    BOOL _cursorHiddenUntilMouseMoves;
+    NSInteger _cursorHideCount;
+    CFRunLoopSourceRef _eventSource;
 }
 
 + (NSDisplay *) currentDisplay;
@@ -47,6 +51,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) hideCursor;
 - (void) unhideCursor;
+// Counted hide and unhide, as on macOS: -hideCursor runs on the first hide and -unhideCursor
+// when the last one is undone, so an explicit hide survives a pending hide-until-motion.
+// +[NSCursor hide], CGDisplayHideCursor and -setCursorHiddenUntilMouseMoves: use these.
+- (void) hideCursorCounted;
+- (void) unhideCursorCounted;
+// Hides the cursor until the pointer moves (+[NSCursor setHiddenUntilMouseMoves:]).
+// The state is tracked here, so a backend reports motion with -pointerMoved.
+- (void) setCursorHiddenUntilMouseMoves: (BOOL) flag;
+- (void) pointerMoved;
 
 - (id) cursorWithImage: (NSImage *) image hotSpot: (NSPoint) hotSpot;
 - (id) cursorWithName: (NSString *) name;
@@ -71,6 +84,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSSet *) allFontFamilyNames;
 - (NSArray<NSFontTypeface *> *) fontTypefacesForFamilyName: (NSString *) name;
+// nil when no installed family is configured for the generic family.
+- (NSString *) fontFamilyNameForGenericFamily: (NSString *) generic;
 
 - (CGFloat) scrollerWidth;
 

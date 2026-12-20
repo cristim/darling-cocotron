@@ -1,3 +1,6 @@
+#ifndef CGIMAGE_H
+#define CGIMAGE_H
+
 /* Copyright(c) 2006 Christopher J. W. Lloyd
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
@@ -24,7 +27,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #define kCGBitmapAlphaInfoMask 0x1F
 
-typedef enum {
+typedef CF_ENUM(uint32_t, CGImageAlphaInfo) {
     kCGImageAlphaNone,
     kCGImageAlphaPremultipliedLast,
     kCGImageAlphaPremultipliedFirst,
@@ -32,8 +35,9 @@ typedef enum {
     kCGImageAlphaFirst,
     kCGImageAlphaNoneSkipLast,
     kCGImageAlphaNoneSkipFirst,
-    kCGImageAlphaOnly,
-} CGImageAlphaInfo;
+    // Prefix stripping alone would name this case .only; Apple's Swift spelling is .alphaOnly.
+    kCGImageAlphaOnly CF_SWIFT_NAME(alphaOnly),
+};
 
 enum {
     kCGBitmapFloatComponents = 0x100,
@@ -108,6 +112,7 @@ COREGRAPHICS_EXPORT CGBitmapInfo CGImageGetBitmapInfo(CGImageRef self);
 COREGRAPHICS_EXPORT CGDataProviderRef CGImageGetDataProvider(CGImageRef self);
 COREGRAPHICS_EXPORT const CGFloat *CGImageGetDecode(CGImageRef self);
 COREGRAPHICS_EXPORT bool CGImageGetShouldInterpolate(CGImageRef self);
+COREGRAPHICS_EXPORT bool CGImageGetHeadroom(CGImageRef self, float *headroom);
 COREGRAPHICS_EXPORT CGColorRenderingIntent
 CGImageGetRenderingIntent(CGImageRef self);
 
@@ -115,3 +120,5 @@ COREGRAPHICS_EXPORT bool CGImageIsMask(CGImageRef self);
 COREGRAPHICS_EXPORT CGImageAlphaInfo CGImageGetAlphaInfo(CGImageRef self);
 
 CF_IMPLICIT_BRIDGING_DISABLED
+
+#endif /* CGIMAGE_H */

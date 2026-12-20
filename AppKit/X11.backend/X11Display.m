@@ -26,6 +26,7 @@
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSScreen.h>
 #import <Foundation/NSDebug.h>
+#import <poll.h>
 
 #ifndef DARLING
 #import <Foundation/NSSelectInputSource.h>
@@ -46,6 +47,7 @@
 
 #import "CarbonKeys.h"
 #import "X11KeySymToUCS.h"
+#import "X11KeyEvent.h"
 #import <X11/XKBlib.h>
 #import <X11/Xutil.h>
 #import <X11/extensions/XKBrules.h>
@@ -54,8 +56,22 @@
 #import <fcntl.h>
 #import <fontconfig/fontconfig.h>
 #import <stddef.h>
+#include <stdlib.h>
 
 void NSColorSetCatalogColor(NSColorListName catalogName, NSColorName colorName, NSColor *color);
+
+// NSScreen.frame is in logical points while X reports device pixels, so the
+// screen carries the scale rather than NSScreen hardcoding 1.0. Kept private to
+// this file, like the Wayland backend's WaylandScreen.
+@interface X11Screen : NSScreen {
+@public
+    CGFloat _x11Scale;
+}
+@end
+
+@implementation X11Screen
+- (CGFloat) backingScaleFactor { return _x11Scale; }
+@end
 
 @implementation X11Display
 
@@ -138,8 +154,8 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type,
         }
 
         lastFocusedWindow = nil;
-        lastClickTimeStamp = 0.0;
-        clickCount = 0;
+        _buttonClickCounts = [NSMutableDictionary new];
+        _modifierFlags = 0;
     }
     return self;
 }
@@ -148,19 +164,23 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type,
     [_blankCursor release];
     [_defaultCursor release];
 
-    XCloseIM(_xim);
+    // -init releases self when it cannot connect to the X server, so none of these may exist yet.
+    if (_xim)
+        XCloseIM(_xim);
 
     if (_display)
         XCloseDisplay(_display);
 #ifdef DARLING
-    CFRunLoopRemoveSource(CFRunLoopGetMain(), _source, kCFRunLoopCommonModes);
-    if (_source != NULL)
+    if (_source != NULL) {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), _source, kCFRunLoopCommonModes);
         CFRelease(_source);
+    }
     if (_cfSocket != NULL)
         CFRelease(_cfSocket);
 #endif
 
     [_windowsByID release];
+    [_buttonClickCounts release];
     [super dealloc];
 }
 
@@ -170,6 +190,38 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type,
 
 - (Display *) display {
     return _display;
+}
+
+// X11 has no scale protocol. Read an explicit value instead of inferring one
+// from the panel's physical size: a 4K panel reports ~140 DPI and a 13" 1x
+// panel ~190 DPI, so DPI says nothing about whether the compositor upscales.
+// An unparsable or sub-1 value is ignored rather than trusted, and 1.0 is the
+// overwhelmingly common case, so it must stay reachable.
+- (CGFloat) backingScale {
+    if (_backingScale > 0)
+        return _backingScale;
+
+    _backingScale = 1;
+    const char *names[] = { "DARLING_X11_SCALE", "GDK_SCALE" };
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        const char *value = getenv(names[i]);
+        if (value == NULL)
+            continue;
+        char *end = NULL;
+        double parsed = strtod(value, &end);
+        // Reject trailing junk, non-finite values, and anything under 1x.
+        // Fractional scales are honoured: X11 window geometry is integral, but
+        // -[X11Window deviceRect:] and -deviceSize: round points to whole device
+        // pixels, so 1.5 gives a 1280x800 display a 853.3x533.3 point screen and a
+        // 400x300 point window a 600x450 pixel one. Verified at GDK_SCALE 1.5.
+        if (end == value || *end != '\0' || !isfinite(parsed) || parsed < 1)
+            continue;
+        _backingScale = (CGFloat) parsed;
+        NSLog(@"X11 backend: %s=%s, using a %.2fx backing scale", names[i],
+              value, (double) _backingScale);
+        break;
+    }
+    return _backingScale;
 }
 
 - (void) _enableDetectableAutoRepeat {
@@ -218,12 +270,17 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type,
             if (oinfo->crtc) {
                 XRRCrtcInfo *crtc =
                         XRRGetCrtcInfo(_display, screen, oinfo->crtc);
-                NSRect frame =
-                        NSMakeRect(crtc->x, crtc->y, crtc->width, crtc->height);
+                CGFloat scale = [self backingScale];
+                // NSScreen.frame is in logical points, like the Wayland
+                // backend's: CRTC geometry is device pixels, so divide it.
+                NSRect frame = NSMakeRect(crtc->x / scale, crtc->y / scale,
+                                          crtc->width / scale,
+                                          crtc->height / scale);
 
-                nsscreen =
-                        [[[NSScreen alloc] initWithFrame: frame
-                                            visibleFrame: frame] autorelease];
+                nsscreen = [[[X11Screen alloc] initWithFrame: frame
+                                                 visibleFrame: frame]
+                                autorelease];
+                ((X11Screen *) nsscreen)->_x11Scale = scale;
 
                 Atom actualType;
                 unsigned long nitems, bytesAfter;
@@ -241,9 +298,11 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type,
 
                 XRRFreeCrtcInfo(crtc);
             } else {
-                nsscreen = [[[NSScreen alloc] initWithFrame: NSZeroRect
-                                               visibleFrame: NSZeroRect]
+                X11Screen *empty = [[[X11Screen alloc]
+                        initWithFrame: NSZeroRect visibleFrame: NSZeroRect]
                         autorelease];
+                empty->_x11Scale = [self backingScale];
+                nsscreen = empty;
             }
             [nsscreen setCgDirectDisplayID: (i + 1)];
 
@@ -258,13 +317,16 @@ static void socketCallback(CFSocketRef s, CFSocketCallBackType type,
         _lastScreens = [array retain];
         return array;
     } else {
+        CGFloat scale = [self backingScale];
         NSRect frame = NSMakeRect(
-                0, 0, DisplayWidth(_display, DefaultScreen(_display)),
-                DisplayHeight(_display, DefaultScreen(_display)));
-        return [NSArray
-                arrayWithObject: [[[NSScreen alloc] initWithFrame: frame
-                                                     visibleFrame: frame]
-                                         autorelease]];
+                0, 0, DisplayWidth(_display, DefaultScreen(_display)) / scale,
+                DisplayHeight(_display, DefaultScreen(_display)) / scale);
+        X11Screen *screen = [[[X11Screen alloc] initWithFrame: frame
+                                                 visibleFrame: frame]
+                                    autorelease];
+        screen->_x11Scale = scale;
+        [screen setCgDirectDisplayID: 1];
+        return [NSArray arrayWithObject: screen];
     }
 }
 
@@ -279,7 +341,11 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         @"Width" : @(mi->width),
         @"Height" : @(mi->height),
         @"Depth" : @(depth),
-        @"RefreshRate" : @(rate)
+        @"RefreshRate" : @(rate),
+        @"PixelWidth" : @(mi->width),
+        @"PixelHeight" : @(mi->height),
+        @"IOFlags" : @(0x00000007),
+        @"UsableForDesktopGUI" : @YES
     };
 }
 
@@ -746,14 +812,29 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
 }
 
 - (void) setCursor: (id) cursor {
-    CGWindow *window = [[NSApp keyWindow] platformWindow];
-    if (window != nil) {
-        Window w = [(X11Window *) window windowHandle];
-        Cursor c = ((X11Cursor *) cursor).cursor;
+    Cursor c = ((X11Cursor *) cursor).cursor;
+    Window root = DefaultRootWindow(_display);
 
-        XDefineCursor(_display, w, c);
-        XSync(_display, False);
+    // Define the cursor on the window the pointer is actually over. Defining it only on the
+    // key window left every other window with its own cursor, so moving between windows
+    // showed two pointers at once - the stale cursor of the window under the mouse plus the
+    // key window's cursor. XQueryPointer reports the child window under the pointer; fall
+    // back to the root (and the key window) when there is none, so the cursor always has a
+    // defined target.
+    Window child = None, returnedRoot = None, target = None;
+    int rx, ry, wx, wy;
+    unsigned int mask;
+    XQueryPointer(_display, root, &returnedRoot, &child, &rx, &ry, &wx, &wy, &mask);
+    target = child;
+
+    if (target == None) {
+        CGWindow *key = [[NSApp keyWindow] platformWindow];
+        if (key != nil)
+            target = [(X11Window *) key windowHandle];
     }
+
+    XDefineCursor(_display, target != None ? target : root, c);
+    XSync(_display, False);
 }
 
 - (void) beep {
@@ -762,7 +843,10 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
 
 - (NSSet *) allFontFamilyNames {
     FcPattern *pat = FcPatternCreate();
-    FcObjectSet *props = FcObjectSetBuild(FC_FAMILY, NULL);
+    // Avoid the variadic FcObjectSetBuild(): fontconfig is a native (Linux) library, and on
+    // arm64 Darwin and Linux pass variadic arguments differently (stack vs. registers).
+    FcObjectSet *props = FcObjectSetCreate();
+    FcObjectSetAdd(props, FC_FAMILY);
 
     FcFontSet *set = FcFontList(O2FontSharedFontConfig(), pat, props);
     NSMutableSet *ret = [NSMutableSet set];
@@ -770,9 +854,14 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
     for (int i = 0; i < set->nfont; i++) {
         FcChar8 *family;
         if (FcPatternGetString(set->fonts[i], FC_FAMILY, 0, &family) ==
-            FcResultMatch) {
-            [ret addObject: [NSString stringWithUTF8String: (const char *)
-                                                                    family]];
+            FcResultMatch && family != NULL) {
+            NSString *familyStr = [NSString stringWithCString: (const char *) family
+                                                     encoding: NSUTF8StringEncoding];
+            if (familyStr == nil)
+                familyStr = [NSString stringWithCString: (const char *) family
+                                               encoding: NSISOLatin1StringEncoding];
+            if (familyStr != nil)
+                [ret addObject: familyStr];
         }
     }
 
@@ -782,29 +871,82 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
     return ret;
 }
 
-- (NSString *) substituteFamilyName: (NSString *) familyName {
-    FcConfig *config = O2FontSharedFontConfig();
-
-    FcPattern *pat = FcNameParse((FcChar8 *) [familyName UTF8String]);
+static NSString *matchedFamily(FcConfig *config, NSString *family) {
+    FcPattern *pat = FcPatternCreate();
+    if (family != nil) {
+        FcPatternAddString(pat, FC_FAMILY,
+                           (const FcChar8 *) [family UTF8String]);
+    }
     FcConfigSubstitute(config, pat, FcMatchPattern);
     FcDefaultSubstitute(pat);
 
-    FcResult fcResult;
-    FcPattern *match = FcFontMatch(config, pat, &fcResult);
+    FcResult result;
+    FcPattern *match = FcFontMatch(config, pat, &result);
     FcPatternDestroy(pat);
     if (match == NULL)
-        return NULL;
+        return nil;
 
-    FcChar8 *rawRes = NULL;
-    FcPatternGetString(match, FC_FAMILY, 0, &rawRes);
-
+    FcChar8 *matched = NULL;
     NSString *res = nil;
-    if (rawRes != NULL) {
-        res = [NSString stringWithUTF8String: (char *) rawRes];
-    }
-
+    if (FcPatternGetString(match, FC_FAMILY, 0, &matched) == FcResultMatch)
+        res = [NSString stringWithUTF8String: (const char *) matched];
     FcPatternDestroy(match);
     return res;
+}
+
+- (NSString *) substituteFamilyName: (NSString *) familyName {
+    return matchedFamily(O2FontSharedFontConfig(), familyName);
+}
+
+// A generic family with no installed member matches the same default font as
+// a pattern without any family.
+- (NSString *) fontFamilyNameForGenericFamily: (NSString *) generic {
+    FcConfig *config = O2FontSharedFontConfig();
+    NSString *family = matchedFamily(config, generic);
+    if (family == nil || [family isEqualToString: matchedFamily(config, nil)])
+        return nil;
+    return family;
+}
+
+// NSUnboldFontMask and NSUnitalicFontMask are conversion requests, not face
+// traits.
+static NSFontTraitMask fontTraitsOfPattern(FcPattern *p) {
+    int slant = FC_SLANT_ROMAN, width = FC_WIDTH_NORMAL,
+        weight = FC_WEIGHT_REGULAR;
+    FcPatternGetInteger(p, FC_SLANT, 0, &slant);
+    FcPatternGetInteger(p, FC_WIDTH, 0, &width);
+    FcPatternGetInteger(p, FC_WEIGHT, 0, &weight);
+
+    NSFontTraitMask traits = 0;
+    if (slant == FC_SLANT_OBLIQUE || slant == FC_SLANT_ITALIC)
+        traits |= NSItalicFontMask;
+    if (weight >= FC_WEIGHT_SEMIBOLD)
+        traits |= NSBoldFontMask;
+    if (width <= FC_WIDTH_SEMICONDENSED)
+        traits |= NSNarrowFontMask;
+    else if (width >= FC_WIDTH_SEMIEXPANDED)
+        traits |= NSExpandedFontMask;
+    return traits;
+}
+
+// -[NSFontFamily typefaceWithTraits:] takes the first face with a trait mask,
+// so list the faces nearest to regular (or bold) weight and normal width first,
+// then regular, italic, bold, bold italic.
+static int fontPatternDistance(FcPattern *p) {
+    int slant = FC_SLANT_ROMAN, width = FC_WIDTH_NORMAL,
+        weight = FC_WEIGHT_REGULAR;
+    FcPatternGetInteger(p, FC_SLANT, 0, &slant);
+    FcPatternGetInteger(p, FC_WIDTH, 0, &width);
+    FcPatternGetInteger(p, FC_WEIGHT, 0, &weight);
+    BOOL bold = weight >= FC_WEIGHT_SEMIBOLD;
+    int target = bold ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR;
+    return (abs(weight - target) * 1000 + abs(width - FC_WIDTH_NORMAL)) * 4 +
+           bold * 2 + (slant != FC_SLANT_ROMAN);
+}
+
+static int compareFontPatterns(const void *a, const void *b) {
+    return fontPatternDistance(*(FcPattern *const *) a) -
+           fontPatternDistance(*(FcPattern *const *) b);
 }
 
 - (NSArray<NSFontTypeface *> *) fontTypefacesForFamilyName:
@@ -817,55 +959,52 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
     FcPattern *pat = FcPatternCreate();
     FcPatternAddString(pat, FC_FAMILY,
                        (unsigned char *) [familyName UTF8String]);
-    FcObjectSet *props = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_SLANT,
-                                          FC_WIDTH, FC_WEIGHT, NULL);
+    // Not FcObjectSetBuild(): see -allFontFamilyNames.
+    FcObjectSet *props = FcObjectSetCreate();
+    FcObjectSetAdd(props, FC_FAMILY);
+    FcObjectSetAdd(props, FC_STYLE);
+    FcObjectSetAdd(props, FC_SLANT);
+    FcObjectSetAdd(props, FC_WIDTH);
+    FcObjectSetAdd(props, FC_WEIGHT);
 
     FcFontSet *set = FcFontList(O2FontSharedFontConfig(), pat, props);
     NSMutableArray *ret = [NSMutableArray array];
+    qsort(set->fonts, set->nfont, sizeof(FcPattern *), compareFontPatterns);
 
     for (int i = 0; i < set->nfont; i++) {
         FcChar8 *typeface;
         FcPattern *p = set->fonts[i];
-        if (FcPatternGetString(p, FC_STYLE, 0, &typeface) == FcResultMatch) {
+        if (FcPatternGetString(p, FC_STYLE, 0, &typeface) == FcResultMatch && typeface != NULL) {
             NSString *traitName =
-                    [NSString stringWithUTF8String: (const char *) typeface];
+                    [NSString stringWithCString: (const char *) typeface
+                                       encoding: NSUTF8StringEncoding];
+            if (traitName == nil)
+                traitName = [NSString stringWithCString: (const char *) typeface
+                                               encoding: NSISOLatin1StringEncoding];
+            if (traitName == nil)
+                traitName = @"Regular";
+
             FcChar8 *pattern = FcNameUnparse(p);
-            NSString *name =
-                    [NSString stringWithUTF8String: (const char *) pattern];
-            FcStrFree(pattern);
-
-            NSFontTraitMask traits = 0;
-            int slant, width, weight;
-            FcPatternGetInteger(p, FC_SLANT, FC_SLANT_ROMAN, &slant);
-            FcPatternGetInteger(p, FC_WIDTH, FC_WIDTH_NORMAL, &width);
-            FcPatternGetInteger(p, FC_WEIGHT, FC_WEIGHT_REGULAR, &weight);
-
-            switch (slant) {
-            case FC_SLANT_OBLIQUE:
-            case FC_SLANT_ITALIC:
-                traits |= NSItalicFontMask;
-                break;
-            default:
-                traits |= NSUnitalicFontMask;
-                break;
+            NSString *name = nil;
+            if (pattern != NULL) {
+                name = [NSString stringWithCString: (const char *) pattern
+                                          encoding: NSUTF8StringEncoding];
+                if (name == nil)
+                    name = [NSString stringWithCString: (const char *) pattern
+                                              encoding: NSISOLatin1StringEncoding];
+                FcStrFree(pattern);
             }
+            if (name == nil)
+                name = traitName;
 
-            if (weight <= FC_WEIGHT_LIGHT)
-                traits |= NSUnboldFontMask;
-            else if (weight >= FC_WEIGHT_SEMIBOLD)
-                traits |= NSBoldFontMask;
-
-            if (width <= FC_WIDTH_SEMICONDENSED)
-                traits |= NSNarrowFontMask;
-            else if (width >= FC_WIDTH_SEMIEXPANDED)
-                traits |= NSExpandedFontMask;
-
-            NSFontTypeface *face =
-                    [[NSFontTypeface alloc] initWithName: name
-                                               traitName: traitName
-                                                  traits: traits];
-            [ret addObject: face];
-            [face release];
+            NSFontTypeface *face = [[NSFontTypeface alloc]
+                    initWithName: name
+                       traitName: traitName
+                          traits: fontTraitsOfPattern(p)];
+            if (face != nil) {
+                [ret addObject: face];
+                [face release];
+            }
         }
     }
 
@@ -928,8 +1067,16 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
 
     XQueryPointer(_display, root, &root, &child, &root_x, &root_y, &win_x,
                   &win_y, &mask);
-    int height = DisplayHeight(_display, DefaultScreen(_display));
-    return NSMakePoint(root_x, height - root_y);
+    // No Y flip. AppKit's global screen space has its origin at the TOP-left of the
+    // primary display, which is the space NSScreen.frame and CGWarpMouseCursorPosition
+    // both use, and X already reports root_y from the top. Flipping here put the pointer
+    // at the mirrored position and made a warp not round-trip. (Window-local
+    // -[X11Window mouseLocationOutsideOfEventStream] does flip, correctly: view
+    // coordinates are bottom-left origin.)
+    //
+    // XQueryPointer reports device pixels, so divide by the scale to get points.
+    CGFloat scale = [self backingScale];
+    return NSMakePoint(root_x / scale, root_y / scale);
 }
 
 - (void) setWindow: (id) window forID: (XID) i {
@@ -971,6 +1118,17 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
                                             inMode: mode
                                            dequeue: dequeue];
 
+#ifdef DARLING
+    if (result == nil && XPending(_display) == 0 && [_eventQueue count] == 0) {
+        NSTimeInterval timeout = [untilDate timeIntervalSinceNow];
+        if (timeout > 0.0) {
+            struct pollfd pfd = { .fd = _fileDescriptor, .events = POLLIN };
+            poll(&pfd, 1, 1);
+            [self processPendingEvents];
+        }
+    }
+#endif
+
 #ifndef DARLING
     [[NSRunLoop currentRunLoop] removeInputSource: _inputSource forMode: mode];
 #endif
@@ -984,8 +1142,6 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         ret |= NSShiftKeyMask;
     if (state & ControlMask)
         ret |= NSControlKeyMask;
-    // if (state & Mod2Mask) // Mod2Mask is numlock
-    //   ret |= NSCommandKeyMask;
     if (state & LockMask)
         ret |= NSAlphaShiftKeyMask;
     if (state & Mod4Mask)
@@ -998,16 +1154,200 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
     return ret;
 }
 
+// A modifier key reaches AppKit as an NSFlagsChanged and never as a key down or
+// up, so each modifier keysym is mapped to the virtual keycode the event must
+// carry and the X mask bit it drives. `toggle` marks the lock keys, whose press
+// flips the bit and whose release changes nothing. A carbon keycode of -1 means
+// the keysym is not a modifier at all.
+typedef struct {
+    int carbonKeyCode;
+    unsigned int xMask;
+    BOOL toggle;
+} X11ModifierKey;
+
+static X11ModifierKey modifierKeyForKeysym(KeySym keySym) {
+    X11ModifierKey notAModifier = {-1, 0, NO};
+    switch (keySym) {
+    case XK_Shift_L: return (X11ModifierKey){kVK_Shift, ShiftMask, NO};
+    case XK_Shift_R: return (X11ModifierKey){kVK_RightShift, ShiftMask, NO};
+    case XK_Control_L: return (X11ModifierKey){kVK_Control, ControlMask, NO};
+    case XK_Control_R: return (X11ModifierKey){kVK_RightControl, ControlMask, NO};
+    case XK_Alt_L: return (X11ModifierKey){kVK_Option, Mod1Mask, NO};
+    case XK_Alt_R: return (X11ModifierKey){kVK_RightOption, Mod1Mask, NO};
+    case XK_Super_L: case XK_Meta_L:
+        return (X11ModifierKey){kVK_Command, Mod4Mask, NO};
+    case XK_Super_R: case XK_Meta_R:
+        return (X11ModifierKey){0x36, Mod4Mask, NO};
+    case XK_ISO_Level3_Shift: case XK_Mode_switch:
+        return (X11ModifierKey){kVK_Function, Mod5Mask, NO};
+    case XK_Caps_Lock:
+        return (X11ModifierKey){kVK_CapsLock, LockMask, YES};
+    case XK_Num_Lock:
+        return (X11ModifierKey){kVK_ANSI_KeypadClear, Mod2Mask, NO};
+    default: return notAModifier;
+    }
+}
+
+// The X server fills `state` with the modifier and button state as it was
+// *before* the event, so the key's own contribution has to be applied to reach
+// the state the event leaves behind. Verified against an Xvfb server: a
+// Shift_L press carries state 0 and its release carries ShiftMask.
+static unsigned int x11StateAfterKeyEvent(const X11ModifierKey *key,
+                                          unsigned int state,
+                                          BOOL pressed) {
+    if (pressed)
+        return key->toggle ? (state ^ key->xMask) : (state | key->xMask);
+    if (key->toggle)
+        return state;
+    return state & ~key->xMask;
+}
+
+// Cocoa has no event for "a modifier's aggregate changed without a key": the
+// same flagsChanged carries a sentinel keycode, which is what macOS sends when
+// a modifier is released while another app holds the focus and the next key
+// event is the first this process sees of the new mask.
+- (void) postFlagsChanged: (unsigned short) keyCode
+                    flags: (NSEventModifierFlags) flags
+                 inWindow: (X11Window *) window {
+    NSWindow *delegate = [window delegate];
+    if (delegate == nil)
+        return;
+    [self postEvent: [NSEvent keyEventWithType: NSFlagsChanged
+            location: [window mouseLocationOutsideOfEventStream]
+            modifierFlags: flags
+            timestamp: 0.0
+            windowNumber: [delegate windowNumber]
+            context: nil
+            characters: @""
+            charactersIgnoringModifiers: @""
+            isARepeat: NO
+            keyCode: keyCode]
+             atStart: NO];
+}
+
+// Cocoa groups clicks only within its double-click interval and four logical
+// points of the preceding press, and only for the same button in the same
+// window. Without the button and the window, a left click followed by a right
+// click inside the interval was reported as a double click; without the
+// distance, a click on a far side of a window was too. The X server's own
+// timestamp is used rather than the wall clock, which the client cannot
+// compare against a server that may be a different machine, and its unsigned
+// subtraction covers the 32-bit wrap.
+- (NSInteger) countClickForButton: (unsigned int) button
+                                  window: (XID) window
+                                   point: (NSPoint) point
+                                   time: (Time) time {
+    CGFloat dx = point.x - _lastClickPoint.x;
+    CGFloat dy = point.y - _lastClickPoint.y;
+    if (_lastClickWindow == window && _lastClickButton == button &&
+        (uint32_t) (time - _lastClickTime) < [self doubleClickInterval] * 1000 &&
+        dx * dx + dy * dy <= 16 && _clickCount < NSIntegerMax)
+        _clickCount++;
+    else
+        _clickCount = 1;
+    _lastClickTime = time;
+    _lastClickButton = button;
+    _lastClickWindow = window;
+    _lastClickPoint = point;
+    [_buttonClickCounts setObject: @(_clickCount) forKey: @(button)];
+    return _clickCount;
+}
+
+// Cocoa numbers the mouse buttons in press order from 0 (left), 1 (right) and
+// 2 for everything else, so an app reading +[NSEvent buttonNumber] for the
+// right button gets 3 and reads the middle button as the right one. X numbers
+// them by position instead: 1 left, 3 right, 2 middle.
+static NSInteger cocoaButtonNumber(unsigned int xButton) {
+    switch (xButton) {
+    case Button1: return 0;
+    case Button3: return 1;
+    case Button2: return 2;
+    default: return (NSInteger) xButton - Button1 + 2;
+    }
+}
+
+// Returns the window numbers of this app's windows, frontmost first, using the X server's stacking
+// order: XQueryTree lists the root's children bottom to top. Under a reparenting window manager our
+// top-level windows are children of frame windows, so each root child is matched against our windows
+// and their ancestors.
+static XErrorHandler previousOrderingErrorHandler;
+
+// Windows (for example a window manager's frame, when a window closes) can be destroyed while
+// -orderedWindowNumbers walks the tree. XQueryTree then fails with BadWindow, which isn't an error
+// there; any other error goes to the handler that was installed before.
+static int ignoreBadWindowWhileOrdering(Display *display, XErrorEvent *errorEvent) {
+    if (errorEvent->error_code == BadWindow)
+        return 0;
+    return previousOrderingErrorHandler ? previousOrderingErrorHandler(display, errorEvent) : 0;
+}
+
 - (NSArray *) orderedWindowNumbers {
     NSMutableArray *result = [NSMutableArray array];
+    NSMutableDictionary *byTopLevel = [NSMutableDictionary dictionary];
+    Window root = DefaultRootWindow(_display);
 
-    for (NSWindow *win in [NSApp windows]) {
-        [result addObject: @([win windowNumber])];
+    XErrorHandler previousHandler = XSetErrorHandler(ignoreBadWindowWhileOrdering);
+    previousOrderingErrorHandler = previousHandler;
+    @try {
+        for (NSNumber *xid in _windowsByID) {
+            // X11Pasteboard registers its helper X window in the same map; it has no window number.
+            if (![_windowsByID[xid] isKindOfClass: [X11Window class]])
+                continue;
+            Window w = (Window) [xid unsignedLongValue];
+            Window rootRet, parent, *children = NULL;
+            unsigned int count;
+
+            // Walk up to the root's direct child that contains this window.
+            while (XQueryTree(_display, w, &rootRet, &parent, &children, &count)) {
+                if (children)
+                    XFree(children);
+                children = NULL;
+                if (parent == root || parent == None)
+                    break;
+                w = parent;
+            }
+            byTopLevel[@((unsigned long) w)] = _windowsByID[xid];
+        }
+
+        Window rootRet, parent, *children = NULL;
+        unsigned int count = 0;
+        if (XQueryTree(_display, root, &rootRet, &parent, &children, &count)) {
+            for (unsigned int i = count; i > 0; i--) {
+                id window = byTopLevel[@((unsigned long) children[i - 1])];
+                if (window != nil)
+                    [result addObject: @([window windowNumber])];
+            }
+            if (children)
+                XFree(children);
+        }
+    } @finally {
+        XSetErrorHandler(previousHandler);
+        previousOrderingErrorHandler = NULL;
     }
 
-    NSUnimplementedFunction(); // (Window numbers not even remotely ordered)
-
     return result;
+}
+
+// Xlib names only the first five buttons. 6 and 7 are conventionally the
+// horizontal wheel, to the left and to the right.
+enum {
+    HorizontalScrollLeftButton = 6,
+    HorizontalScrollRightButton = 7,
+};
+
+static NSPoint windowEventPoint(Display *dpy, X11Window *window, Window eventWindow, int x, int y, int rootX, int rootY) {
+    if (dpy == NULL || window == nil) {
+        return NSZeroPoint;
+    }
+    Window winHandle = [window windowHandle];
+    if (eventWindow != winHandle && eventWindow != 0) {
+        int winX = x, winY = y;
+        Window child;
+        if (XTranslateCoordinates(dpy, RootWindow(dpy, DefaultScreen(dpy)), winHandle, rootX, rootY, &winX, &winY, &child)) {
+            return [window logicalPoint: NSMakePoint(winX, winY)];
+        }
+    }
+    return [window logicalPoint: NSMakePoint(x, y)];
 }
 
 - (void) postXEvent: (XEvent *) ev {
@@ -1023,32 +1363,93 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
 
         NSEventModifierFlags modifierFlags = [self modifierFlagsForState: ev->xkey.state];
         char buf[20] = {0};
-        KeySym keySym;
+        char *text = buf;
+        KeySym keySym = NoSymbol;
         int strLen;
+
+        // Ahead of the input method: a modifier is not text, and an IM filter
+        // that swallows it would leave the reported flags permanently stale.
+        // The aggregate mask is also corrected here for the same reason, with
+        // the keycode macOS uses when no single key is responsible.
+        {
+            BOOL pressed = ev->type == KeyPress;
+            X11ModifierKey modifier = modifierKeyForKeysym(
+                    XKeycodeToKeysym(_display, ev->xkey.keycode, 0));
+            NSEventModifierFlags after = modifierFlags;
+            unsigned short keyCode = 0xFFFF;
+            if (modifier.carbonKeyCode >= 0) {
+                after = [self modifierFlagsForState:
+                                 x11StateAfterKeyEvent(&modifier, ev->xkey.state, pressed)];
+                keyCode = (unsigned short) modifier.carbonKeyCode;
+            }
+            if (after != _modifierFlags || modifier.carbonKeyCode >= 0) {
+                _modifierFlags = after;
+                [self postFlagsChanged: keyCode flags: after inWindow: window];
+                if (modifier.carbonKeyCode >= 0)
+                    break; // Modifiers are neither text nor repeatable keys.
+            }
+        }
 
         if (XFilterEvent(ev, None)) // XIM processing
             break;
 
-        if (ev->type == KeyPress) {
-            strLen = Xutf8LookupString(window->_xic, (XKeyPressedEvent *) ev, buf, sizeof(buf) - 1, &keySym, NULL);
-            buf[strLen] = 0;
+        // A window has no input context when the display couldn't open an input method or
+        // XCreateIC() failed, and Xutf8LookupString() dereferences its XIC unconditionally.
+        if (ev->type == KeyPress && window != nil && window->_xic != NULL) {
+            Status status;
+            strLen = Xutf8LookupString(window->_xic, (XKeyPressedEvent *) ev, buf, sizeof(buf) - 1, &keySym, &status);
+            if (status == XBufferOverflow) {
+                // Composed and input method text can be longer than buf. Nothing was copied and
+                // strLen is the size needed; Xlib says to repeat the lookup with a large enough buffer.
+                char *larger = malloc(strLen + 1);
+                if (larger != NULL) {
+                    text = larger;
+                    strLen = Xutf8LookupString(window->_xic, (XKeyPressedEvent *) ev, text, strLen, &keySym, &status);
+                }
+            }
+            // The text and keySym are only valid for the statuses that report them.
+            if (status != XLookupChars && status != XLookupBoth)
+                strLen = 0;
+            if (status != XLookupKeySym && status != XLookupBoth)
+                keySym = NoSymbol;
+            text[strLen] = 0;
         } else {
             // Xutf8LookupString() may not be used with KeyRelease
             strLen = XLookupString((XKeyEvent*) ev, buf, sizeof(buf) - 1, &keySym, NULL);
             buf[strLen] = 0;
         }
 
-        id str = [[NSString alloc] initWithCString: buf
-                                          encoding: NSUTF8StringEncoding];
-        NSPoint pos =
-                [window transformPoint: NSMakePoint(ev->xkey.x, ev->xkey.y)];
-
         uint16_t ucsCode = (uint16_t) X11KeySymToUCS(keySym); // All defined codes in the table fit into 16 bits
         NSString* strIg = [NSString stringWithCharacters: &ucsCode length: 1];
 
+        id str = nil;
+        if (((ev->xkey.state & ControlMask) || (ev->xkey.state & Mod4Mask)) && ucsCode != 0) {
+            str = [strIg retain];
+        } else if (strLen > 0) {
+            str = [[NSString alloc] initWithCString: text
+                                              encoding: NSUTF8StringEncoding];
+        }
+        if (str == nil && ucsCode != 0) {
+            str = [strIg retain];
+        }
+        if (str == nil) {
+            str = [@"" retain];
+        }
+        if (text != buf)
+            free(text);
+
+        // The text above retains normal XIM/keyboard modifier behavior.
+        // Shortcut characters ignore modifiers other than Shift.
+        uint16_t shortcutCode = (uint16_t) X11KeySymToUCS(
+                X11KeySymIgnoringModifiers(&ev->xkey));
+        strIg = [NSString stringWithCharacters: &shortcutCode length: 1];
+
+        NSPoint pos = windowEventPoint(_display, window, ev->xkey.window, ev->xkey.x, ev->xkey.y, ev->xkey.x_root, ev->xkey.y_root);
         // If there's an app that uses constants from HIToolbox/Events.h (e.g.
-        // kVK_ANSI_A), this gives it a chance to work.
-        const int carbonKeyCode = x11ToCarbon[ev->xkey.keycode];
+        // kVK_ANSI_A), this gives it a chance to work. x11ToCarbon is 256 wide
+        // and the protocol's keycode is 8 bits, but the field is a full word.
+        const int carbonKeyCode = ev->xkey.keycode < 256
+                ? x11ToCarbon[ev->xkey.keycode] : 0;
 
         BOOL isARepeat = NO;
 
@@ -1077,17 +1478,39 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         break;
 
     case ButtonPress:;
-        NSTimeInterval now = [[NSDate date] timeIntervalSinceReferenceDate];
+        pos = windowEventPoint(_display, window, ev->xbutton.window, ev->xbutton.x, ev->xbutton.y, ev->xbutton.x_root, ev->xbutton.y_root);
 
-        if (now - lastClickTimeStamp < [self doubleClickInterval]) {
-            clickCount++;
-        } else {
-            clickCount = 1;
+        // A wheel notch arrives as a press/release pair and belongs to exactly
+        // one of them, or the notch scrolls twice. The press carries it: a
+        // release the client never sees (a grab, an unmap, focus lost while
+        // the button is held) then cannot swallow the scroll, and the press
+        // has already been accepted by the server when we get it. A notch is
+        // not a click, so it must not touch the click count either.
+        if (ev->xbutton.button >= Button4 &&
+            ev->xbutton.button <= HorizontalScrollRightButton) {
+            // Buttons 4 and 5 are the vertical wheel, 6 and 7 the horizontal
+            // one. -[NSView scrollWheel:] adds the delta to the document view's
+            // bounds origin, so a positive delta scrolls towards the larger
+            // coordinate on both axes: the up and right buttons are positive.
+            CGFloat deltaX = 0.0, deltaY = 0.0;
+            switch (ev->xbutton.button) {
+            case Button4: deltaY = 1.0; break;
+            case Button5: deltaY = -1.0; break;
+            case HorizontalScrollLeftButton: deltaX = -1.0; break;
+            case HorizontalScrollRightButton: deltaX = 1.0; break;
+            }
+            event = [NSEvent
+                    mouseEventWithType: NSScrollWheel
+                              location: pos
+                         modifierFlags: [self modifierFlagsForState: ev->xbutton
+                                                                             .state]
+                               window: delegate
+                           clickCount: 0
+                               deltaX: deltaX
+                               deltaY: deltaY];
+            [self postEvent: event atStart: NO];
+            break;
         }
-        lastClickTimeStamp = now;
-
-        pos = [window
-                transformPoint: NSMakePoint(ev->xbutton.x, ev->xbutton.y)];
 
         switch (ev->xbutton.button) {
         case Button1:
@@ -1096,10 +1519,6 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         case Button3:
             type = NSRightMouseDown;
             break;
-        case Button4:
-        case Button5:
-            // Skip these, we'll send NSScrollWheel on release.
-            return;
         default:
             type = NSOtherMouseDown;
         }
@@ -1110,18 +1529,32 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
                      modifierFlags: [self modifierFlagsForState: ev->xbutton
                                                                          .state]
                             window: delegate
-                        clickCount: clickCount
+                        clickCount: [self
+                                    countClickForButton: ev->xbutton.button
+                                                   window: ev->xany.window
+                                                    point: pos
+                                                    time: ev->xbutton.time]
                             deltaX: 0.0
                             deltaY: 0.0];
-        [(NSEvent_mouse *) event _setButtonNumber: ev->xbutton.button];
+        [(NSEvent_mouse *) event
+                _setButtonNumber: cocoaButtonNumber(ev->xbutton.button)];
         [self postEvent: event atStart: NO];
         break;
 
-    case ButtonRelease:
-        pos = [window
-                transformPoint: NSMakePoint(ev->xbutton.x, ev->xbutton.y)];
+    case ButtonRelease:;
+        // The wheel's other half of the pair; the press already scrolled.
+        if (ev->xbutton.button >= Button4 &&
+            ev->xbutton.button <= HorizontalScrollRightButton)
+            break;
 
-        CGFloat deltaY = 0.0;
+        pos = windowEventPoint(_display, window, ev->xbutton.window, ev->xbutton.x, ev->xbutton.y, ev->xbutton.x_root, ev->xbutton.y_root);
+
+        // The up of a click reports the count its down was given, so that a
+        // double click's two downs are matched by their own ups. A release
+        // with no press behind it (the app attached mid-drag) is a single
+        // click: Cocoa never reports an up with a count of zero.
+        NSNumber *upCount = [_buttonClickCounts objectForKey: @(ev->xbutton.button)];
+        [_buttonClickCounts removeObjectForKey: @(ev->xbutton.button)];
 
         switch (ev->xbutton.button) {
         case Button1:
@@ -1129,14 +1562,6 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
             break;
         case Button3:
             type = NSRightMouseUp;
-            break;
-        case Button4:
-            type = NSScrollWheel;
-            deltaY = 1.0;
-            break;
-        case Button5:
-            type = NSScrollWheel;
-            deltaY = -1.0;
             break;
         default:
             type = NSOtherMouseUp;
@@ -1148,56 +1573,62 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
                      modifierFlags: [self modifierFlagsForState: ev->xbutton
                                                                          .state]
                             window: delegate
-                        clickCount: clickCount
+                        clickCount: upCount ? [upCount integerValue] : 1
                             deltaX: 0.0
-                            deltaY: deltaY];
-        [event _setButtonNumber: ev->xbutton.button];
+                            deltaY: 0.0];
+        [(NSEvent_mouse *) event
+                _setButtonNumber: cocoaButtonNumber(ev->xbutton.button)];
         [self postEvent: event atStart: NO];
         break;
 
     case MotionNotify:; {
-            // NSLog(@"MotionNotify, x=%d, y=%d, xroot=%d, yroot=%d\n",
-            // ev->xmotion.x, ev->xmotion.y, ev->xmotion.x_root,
-            // ev->xmotion.y_root);
+            int winX = ev->xmotion.x;
+            int winY = ev->xmotion.y;
+            if (ev->xmotion.window != [window windowHandle] && ev->xmotion.window != 0) {
+                Window child;
+                XTranslateCoordinates(_display, RootWindow(_display, DefaultScreen(_display)),
+                                      [window windowHandle], ev->xmotion.x_root, ev->xmotion.y_root,
+                                      &winX, &winY, &child);
+            }
+            CGPoint devicePos = NSMakePoint(winX, winY);
 
-            CGPoint lastMotionPos = [window mouseLocationOutsideOfEventStream];
-            pos = [window
-                    transformPoint: NSMakePoint(ev->xmotion.x, ev->xmotion.y)];
+            CGPoint lastDevicePos = [window lastKnownDeviceCursorPosition];
+            pos = [window logicalPoint: devicePos];
 
-            CGFloat deltaX = pos.x - lastMotionPos.x;
-            CGFloat deltaY = pos.y - lastMotionPos.y;
+            CGFloat scale = [window backingScaleFactor];
+            CGFloat deltaX = (devicePos.x - lastDevicePos.x) / scale;
+            CGFloat deltaY = (devicePos.y - lastDevicePos.y) / scale;
 
-            // NSLog(@"cursorGrabbed=%d, deltaX=%f, deltaY=%f\n",
-            // _cursorGrabbed, deltaX, deltaY);
+            [window setLastKnownCursorPosition: devicePos];
+
             if (_cursorGrabbed) {
-                if (pos.x != lastMotionPos.x || pos.y != lastMotionPos.y) {
-                    CGPoint globalPos = [window transformPoint: lastMotionPos];
-                    // NSLog(@"last known pos in window: x=%f, y=%f",
-                    // globalPos.x, globalPos.y);
-                    CGRect frame = [window transformFrame: [window frame]];
-
-                    globalPos.x += frame.origin.x;
-                    globalPos.y += frame.origin.y;
-
-                    [self warpMouse: globalPos];
-
-                    pos.x = lastMotionPos.x;
-                    pos.y = lastMotionPos.y;
-                } else {
-                    // This is an event generated by [self warpMouse:] above
-                    break;
+                NSWindow *nswin = delegate;
+                NSRect winFrame = [nswin frame];
+                CGFloat w = winFrame.size.width;
+                CGFloat h = winFrame.size.height;
+                // If cursor approaches window borders, recenter it to prevent hitting the bounds
+                if (pos.x < 50 || pos.x > w - 50 || pos.y < 50 || pos.y > h - 50) {
+                    NSPoint centerCocoa = NSMakePoint(winFrame.origin.x + w / 2.0,
+                                                      winFrame.origin.y + h / 2.0);
+                    [self warpMouse: centerCocoa];
                 }
-            } else {
-                [window setLastKnownCursorPosition: pos];
             }
 
+            // Button2Mask is the middle button, not the right one, so reading
+            // it as a right drag made a middle-button drag indistinguishable
+            // from a right-button one. AppKit has no NSOtherMouseDragged, so
+            // the other buttons only move the mouse, as on macOS.
             type = NSMouseMoved;
 
             if (ev->xmotion.state & Button1Mask) {
                 type = NSLeftMouseDragged;
-            } else if (ev->xmotion.state & Button2Mask) {
+            } else if (ev->xmotion.state & Button3Mask) {
                 type = NSRightMouseDragged;
             }
+
+            // The pointer moved: a cursor hidden until then comes back, even
+            // when the application does not want the mouse-moved event.
+            [self pointerMoved];
 
             if (type == NSMouseMoved && ![delegate acceptsMouseMovedEvents])
                 break;
@@ -1223,9 +1654,7 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         NSLog(@"EnterNotify");
         if (!_cursorGrabbed)
             [window setLastKnownCursorPosition:
-                            [window transformPoint: NSMakePoint(
-                                                            ev->xcrossing.x,
-                                                            ev->xcrossing.y)]];
+                            NSMakePoint(ev->xcrossing.x, ev->xcrossing.y)];
         break;
 
     case LeaveNotify:
@@ -1234,6 +1663,10 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
 
     case FocusIn:
         NSLog(@"FocusIn");
+        // The server can still report FocusIn (detail NotifyPointer) for a
+        // window we have unmapped; an ordered-out window must not become key.
+        if (window != nil && ![window isMapped])
+            break;
         if ([delegate attachedSheet]) {
             [[delegate attachedSheet] makeKeyAndOrderFront: delegate];
             break;
@@ -1243,7 +1676,11 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
                                  checkForAppDeactivation: NO];
             lastFocusedWindow = nil;
         }
+        if (window != nil)
+            window->_receivingFocus = YES;
         [delegate platformWindowActivated: window displayIfNeeded: YES];
+        if (window != nil)
+            window->_receivingFocus = NO;
         lastFocusedWindow = delegate;
         if (window != nil)
             XSetICFocus(window->_xic);
@@ -1256,7 +1693,8 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         lastFocusedWindow = nil;
         if (_cursorGrabbed)
             [self grabMouse: NO];
-        if (window != nil)
+        // Unlike XSetICFocus(), XUnsetICFocus() doesn't accept a NULL XIC.
+        if (window != nil && window->_xic != NULL)
             XUnsetICFocus(window->_xic);
         break;
 
@@ -1306,6 +1744,7 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
 
     case MapNotify:
         NSLog(@"MapNotify");
+        [window mapNotified];
         break;
 
     case MapRequest:
@@ -1316,12 +1755,20 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         NSLog(@"ReparentNotify");
         break;
 
-    case ConfigureNotify:
-        [window frameChanged];
-        [delegate platformWindow: window
-                    frameChanged: [window frame]
-                         didSize: YES];
-        break;
+    case ConfigureNotify:; {
+            // The server also sends a ConfigureNotify for a pure move, and for
+            // every pixel of a drag, so reporting a resize unconditionally
+            // posted NSWindowDidResizeNotification for all of them. NSWindow
+            // resizes its background view, resets the cursor rects and saves
+            // the frame on each of those, once per pixel of a drag.
+            O2Rect oldFrame = [window frame];
+            [window frameChanged];
+            O2Rect newFrame = [window frame];
+            [delegate platformWindow: window
+                        frameChanged: newFrame
+                             didSize: !NSEqualSizes(oldFrame.size, newFrame.size)];
+            break;
+        }
 
     case ConfigureRequest:
         NSLog(@"ConfigureRequest");
@@ -1395,11 +1842,21 @@ static NSDictionary *modeInfoToDictionary(const XRRModeInfo *mi, int depth) {
         break;
 
     case GenericEvent:
+        // Everything RandR added in version 1.2 (a CRTC or output reconfiguration, a changed
+        // output property) is delivered as event code base + RRNotify with a sub-code, through
+        // the Generic Extension: Xlib reports the X event type as GenericEvent and the RandR
+        // code in xgeneric.evtype. Testing ev->type against _rrEventBase + RRNotify, as the
+        // default case below did, therefore never matched, so the screen cache was not dropped
+        // when a monitor was re-plugged or its mode changed.
+        if (_rrEventBase != 0 && ev->xgeneric.evtype == _rrEventBase + RRNotify) {
+            [self _invalidateRRCache];
+            break;
+        }
         NSLog(@"GenericEvent");
         break;
 
     default:
-        if (ev->type == _rrEventBase + RRNotify) {
+        if (ev->type == _rrEventBase + RRScreenChangeNotify) {
             [self _invalidateRRCache];
             break;
         }
@@ -1476,11 +1933,39 @@ void CGNativeBorderFrameWidthsForStyle(NSUInteger styleMask, CGFloat *top,
     return frame;
 }
 
+// Takes POINTS, like NSScreen.frame and +[NSEvent mouseLocation]: CGWarpMouseCursorPosition
+// hands its argument straight through, and on macOS that API is documented in points.
+// XWarpPointer wants device pixels, so the conversion belongs here rather than at every
+// caller. Invisible at 1x, off by the scale factor at 2x.
 - (void) warpMouse: (NSPoint) position {
-    NSLog(@"Warp to: x=%f, y=%f\n", position.x, position.y);
+    int height = DisplayHeight(_display, DefaultScreen(_display));
+    CGFloat scale = [self backingScale];
+    int root_x = (int) round(position.x * scale);
+    int root_y = height - (int) round(position.y * scale);
+
     XWarpPointer(_display, None, DefaultRootWindow(_display), 0, 0, 0, 0,
-                 position.x, position.y);
-    XSync(_display, False);
+                 root_x, root_y);
+    XFlush(_display);
+    _ignoreWarpMotionCount = 1;
+
+    // Update _lastMotionPos to the warp destination in device pixels
+    // (top-left origin, window-relative) — the same coordinate space that
+    // MotionNotify delivers via ev->xmotion.x/y.
+    NSWindow *nswin = [NSApp keyWindow];
+    if (!nswin)
+        nswin = [NSApp mainWindow];
+    if (nswin) {
+        X11Window *xwin = (X11Window *) [nswin platformWindow];
+        if (xwin) {
+            NSPoint ptLocal = [nswin convertScreenToBase: position];
+            CGFloat s = [xwin backingScaleFactor];
+            NSRect wf = [nswin frame];
+            // Cocoa bottom-left logical → X11 top-left device pixels
+            CGPoint devicePt = NSMakePoint(ptLocal.x * s,
+                                           (wf.size.height - ptLocal.y) * s);
+            [xwin setLastKnownCursorPosition: devicePt];
+        }
+    }
 }
 
 - (void) grabMouse: (BOOL) doGrab {
@@ -1488,10 +1973,20 @@ void CGNativeBorderFrameWidthsForStyle(NSUInteger styleMask, CGFloat *top,
         NSWindow *nswin = [NSApp keyWindow];
         if (!nswin)
             nswin = [NSApp mainWindow];
+        if (!nswin) {
+            NSArray *windows = [NSApp windows];
+            for (NSWindow *w in windows) {
+                if ([w isVisible]) {
+                    nswin = w;
+                    break;
+                }
+            }
+            if (!nswin && [windows count] > 0)
+                nswin = [windows objectAtIndex: 0];
+        }
 
         X11Window *xwin = (X11Window *) [nswin platformWindow];
-        Window win = [xwin windowHandle];
-        // Window win = DefaultRootWindow(_display);
+        Window win = xwin ? [xwin windowHandle] : DefaultRootWindow(_display);
         const unsigned int mask = ButtonPressMask | ButtonReleaseMask |
                                   PointerMotionMask | FocusChangeMask;
         int result = XGrabPointer(_display, win, False, mask, GrabModeAsync,
@@ -1500,21 +1995,21 @@ void CGNativeBorderFrameWidthsForStyle(NSUInteger styleMask, CGFloat *top,
             _cursorGrabbed = YES;
             NSLog(@"XGrabPointer() succeeded for window %lu\n", win);
 
-            NSRect frame = [xwin transformFrame: nswin.frame];
-            // NSLog(@"Window's frame is at %f,%f, size %fx%f\n",
-            // frame.origin.x, frame.origin.y, frame.size.width,
-            // frame.size.height);
-            CGPoint ptGlobal =
-                    NSMakePoint(frame.size.width / 2.0 + frame.origin.x,
-                                frame.size.height / 2.0 + frame.origin.y);
-            CGPoint ptLocal = NSMakePoint(frame.size.width / 2.0,
-                                          frame.size.height / 2.0);
+            if (nswin && xwin) {
+                CGPoint centerCocoa =
+                    NSMakePoint(nswin.frame.origin.x + nswin.frame.size.width / 2.0,
+                                nswin.frame.origin.y + nswin.frame.size.height / 2.0);
+                CGPoint ptLocal = NSMakePoint(nswin.frame.size.width / 2.0,
+                                              nswin.frame.size.height / 2.0);
 
-            // NSLog(@"setting last known pos in window to x=%f, y=%f\n",
-            // ptLocal.x, ptLocal.y);
-
-            [xwin setLastKnownCursorPosition: [xwin transformPoint: ptLocal]];
-            [self warpMouse: ptGlobal];
+                CGFloat s = [xwin backingScaleFactor];
+                NSRect wf = [nswin frame];
+                // Cocoa bottom-left logical → X11 top-left device pixels
+                CGPoint deviceCenter = NSMakePoint(ptLocal.x * s,
+                                                    (wf.size.height - ptLocal.y) * s);
+                [xwin setLastKnownCursorPosition: deviceCenter];
+                [self warpMouse: centerCocoa];
+            }
         } else {
             NSLog(@"XGrabPointer() failed with error %d for window %lu\n",
                   result, win);
@@ -1522,6 +2017,7 @@ void CGNativeBorderFrameWidthsForStyle(NSUInteger styleMask, CGFloat *top,
     } else {
         XUngrabPointer(_display, CurrentTime);
         _cursorGrabbed = NO;
+        NSLog(@"XUngrabPointer()\n");
     }
     XSync(_display, False);
 }

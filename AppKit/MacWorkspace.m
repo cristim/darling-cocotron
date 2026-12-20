@@ -1,7 +1,91 @@
 #import "MacWorkspace.h"
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSImage.h>
 #import <AppKit/NSRaise.h>
+#import <Foundation/NSTask.h>
+#import <Foundation/NSFileHandle.h>
 #include <LaunchServices/LaunchServices.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <string.h>
+
+static NSCache *_workspaceIconCache;
+
+static NSCache *WorkspaceIconCache(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        _workspaceIconCache = [[NSCache alloc] init];
+    });
+    return _workspaceIconCache;
+}
+
+static NSImage *ImageFromIconFile(NSString *file) {
+    NSImage *icon = nil;
+    @try {
+        icon = [[[NSImage alloc] initWithContentsOfFile: file] autorelease];
+    } @catch (NSException *exception) {
+        icon = nil;
+    }
+    if (icon != nil && (icon.size.width <= 0.0 || icon.size.height <= 0.0))
+        icon = nil;
+    return icon;
+}
+
+static NSImage *ImageFromIcnsFile(NSString *file) {
+    NSData *data = [NSData dataWithContentsOfFile: file];
+    if (data == nil)
+        return nil;
+
+    const unsigned char *bytes = (const unsigned char *)[data bytes];
+    NSUInteger length = [data length];
+    uint32_t declaredLength = (length >= 8)
+            ? (((uint32_t)bytes[4] << 24) | ((uint32_t)bytes[5] << 16) |
+               ((uint32_t)bytes[6] << 8) | bytes[7])
+            : 0;
+
+    if (length < 8 || memcmp(bytes, "icns", 4) != 0 ||
+        declaredLength < 8 || declaredLength > length)
+        return nil;
+
+    NSImage *best = nil;
+    CGFloat bestArea = 0.0;
+    NSUInteger offset = 8;
+    while (offset + 8 <= declaredLength) {
+        uint32_t chunkLength = ((uint32_t)bytes[offset + 4] << 24) |
+                ((uint32_t)bytes[offset + 5] << 16) |
+                ((uint32_t)bytes[offset + 6] << 8) | bytes[offset + 7];
+        if (chunkLength < 8 || chunkLength > declaredLength - offset)
+            break;
+
+        BOOL pngChunk = (memcmp(bytes + offset, "ic13", 4) == 0 ||
+                         memcmp(bytes + offset, "ic12", 4) == 0 ||
+                         memcmp(bytes + offset, "ic11", 4) == 0 ||
+                         memcmp(bytes + offset, "ic10", 4) == 0 ||
+                         memcmp(bytes + offset, "ic09", 4) == 0 ||
+                         memcmp(bytes + offset, "ic08", 4) == 0 ||
+                         memcmp(bytes + offset, "ic07", 4) == 0);
+        if (pngChunk && chunkLength > 8) {
+            NSData *payload =
+                    [data subdataWithRange: NSMakeRange(offset + 8, chunkLength - 8)];
+            if (payload.length >= 8 &&
+                memcmp([payload bytes], "\x89PNG\r\n\x1a\n", 8) == 0) {
+                NSImage *candidate = nil;
+                @try {
+                    candidate = [[[NSImage alloc] initWithData: payload] autorelease];
+                } @catch (NSException *exception) {
+                    candidate = nil;
+                }
+                CGFloat area = (candidate != nil)
+                        ? candidate.size.width * candidate.size.height : 0.0;
+                if (candidate != nil && area > bestArea) {
+                    best = candidate;
+                    bestArea = area;
+                }
+            }
+        }
+        offset += chunkLength;
+    }
+    return best;
+}
 
 @implementation NSWorkspace (macos)
 
@@ -14,9 +98,52 @@
 @implementation MacWorkspace
 
 - (NSImage *) iconForFile: (NSString *) path {
-    // TODO: call GetIconRefFromFileInfo()
-    NSUnimplementedMethod();
-    return NULL;
+    if (path == nil || [path length] == 0)
+        return nil;
+
+    NSImage *cached = [WorkspaceIconCache() objectForKey: path];
+    if (cached != nil)
+        return cached;
+
+    BOOL isDirectory = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath: path isDirectory: &isDirectory] ||
+        !isDirectory)
+        return nil;
+
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
+            [path stringByAppendingPathComponent: @"Contents/Info.plist"]];
+    if (info == nil)
+        return nil;
+
+    NSMutableArray *names = [NSMutableArray array];
+    id value = [info objectForKey: @"CFBundleIconName"];
+    if ([value isKindOfClass: [NSString class]])
+        [names addObject: value];
+    value = [info objectForKey: @"CFBundleIconFile"];
+    if ([value isKindOfClass: [NSString class]] && ![names containsObject: value])
+        [names addObject: value];
+    value = [info objectForKey: @"CFBundleIconFiles"];
+    if ([value isKindOfClass: [NSArray class]])
+        for (id item in value)
+            if ([item isKindOfClass: [NSString class]])
+                [names addObject: item];
+
+    NSString *resources =
+            [path stringByAppendingPathComponent: @"Contents/Resources"];
+    for (NSString *name in names) {
+        NSString *candidate = ([name pathExtension].length > 0)
+                ? name : [name stringByAppendingPathExtension: @"icns"];
+        NSString *file = [resources stringByAppendingPathComponent: candidate];
+        NSImage *icon = ImageFromIconFile(file);
+        if (icon == nil)
+            icon = ImageFromIcnsFile(file);
+        if (icon != nil) {
+            [WorkspaceIconCache() setObject: icon forKey: path];
+            return icon;
+        }
+    }
+
+    return nil;
 }
 
 - (NSImage *) iconForFiles: (NSArray *) array {
@@ -24,10 +151,57 @@
     return NULL;
 }
 
+// A file type is a UTI, a filename extension, or an HFS type code in quotes.
+static UTType *TypeForFileType(NSString *type) {
+    if ([type length] == 6 && [type hasPrefix: @"'"] && [type hasSuffix: @"'"])
+        return [UTType typeWithTag: [type substringWithRange: NSMakeRange(1, 4)]
+                          tagClass: @"com.apple.ostype"
+                  conformingToType: nil];
+
+    UTType *uti = [UTType typeWithIdentifier: type];
+    return uti ? uti : [UTType typeWithFilenameExtension: type];
+}
+
+static NSImage *ImageForGenericIcon(NSString *name) {
+    NSString *path = [[NSBundle bundleForClass: [NSWorkspace class]]
+            pathForResource: name ofType: @"png"];
+    return path ? [[[NSImage alloc] initWithContentsOfFile: path] autorelease] : nil;
+}
+
 - (NSImage *) iconForFileType: (NSString *) type {
-    // TODO: call GetIconRefFromTypeInfo()
-    NSUnimplementedMethod();
-    return NULL;
+    if (type == nil)
+        return nil;
+
+    NSString *cacheKey = [@"type:" stringByAppendingString: type];
+    NSImage *icon = [WorkspaceIconCache() objectForKey: cacheKey];
+    if (icon != nil)
+        return icon;
+
+    UTType *uti = TypeForFileType(type);
+    if ([uti conformsToType: UTTypeDirectory])
+        icon = [NSImage imageNamed: NSImageNameFolder];
+    else {
+        NSArray *generic = @[
+            @[ UTTypeApplication, @"application-x-executable" ],
+            @[ UTTypeImage, @"image-x-generic" ],
+            @[ UTTypeAudio, @"audio-x-generic" ],
+            @[ UTTypeMovie, @"video-x-generic" ],
+            @[ UTTypeText, @"text-x-generic" ],
+        ];
+        NSString *name = @"application-x-generic";
+        for (NSArray *entry in generic)
+            if ([uti conformsToType: entry[0]]) {
+                name = entry[1];
+                break;
+            }
+        icon = ImageForGenericIcon(name);
+    }
+
+    if (icon == nil)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"AppKit's file type icons are not installed"];
+    [WorkspaceIconCache() setObject: icon forKey: cacheKey];
+    return icon;
 }
 
 - (NSString *) localizedDescriptionForType: (NSString *) type {
@@ -51,9 +225,53 @@
 }
 
 - (BOOL) type: (NSString *) type conformsToType: (NSString *) conformsToType {
-    // TODO: call UTTypeConformsTo()
-    NSUnimplementedMethod();
-    return NO;
+    if (type == nil || conformsToType == nil)
+        return NO;
+    if ([type isEqualToString: conformsToType])
+        return YES;
+
+    // Check application document types declared in mainBundle Info.plist
+    NSArray *docTypes = [[[NSBundle mainBundle] infoDictionary] objectForKey: @"CFBundleDocumentTypes"];
+    for (NSDictionary *dict in docTypes) {
+        NSString *name = [dict objectForKey: @"CFBundleTypeName"];
+        NSArray *contentTypes = [dict objectForKey: @"LSItemContentTypes"];
+        if ([name isEqualToString: type]) {
+            for (NSString *ct in contentTypes) {
+                if ([ct isEqualToString: conformsToType])
+                    return YES;
+            }
+        }
+    }
+
+    // Standard Apple pasteboard type to UTI mappings
+    if (([type isEqualToString: @"NSRTFPboardType"] || [type isEqualToString: @"NeXT Rich Text Format v1.0 pasteboard type"]) &&
+        [conformsToType isEqualToString: @"public.rtf"])
+        return YES;
+    if ([type isEqualToString: @"public.rtf"] &&
+        ([conformsToType isEqualToString: @"NSRTFPboardType"] || [conformsToType isEqualToString: @"NeXT Rich Text Format v1.0 pasteboard type"]))
+        return YES;
+
+    if (([type isEqualToString: @"NSRTFDPboardType"] || [type isEqualToString: @"NeXT RTFD pasteboard type"]) &&
+        [conformsToType isEqualToString: @"com.apple.rtfd"])
+        return YES;
+    if ([type isEqualToString: @"com.apple.rtfd"] &&
+        ([conformsToType isEqualToString: @"NSRTFDPboardType"] || [conformsToType isEqualToString: @"NeXT RTFD pasteboard type"]))
+        return YES;
+
+    if (([type isEqualToString: @"NSStringPboardType"] || [type isEqualToString: @"NSString"]) &&
+        ([conformsToType isEqualToString: @"public.plain-text"] || [conformsToType isEqualToString: @"public.text"]))
+        return YES;
+    if (([type isEqualToString: @"public.plain-text"] || [type isEqualToString: @"public.utf8-plain-text"]) &&
+        ([conformsToType isEqualToString: @"NSStringPboardType"] || [conformsToType isEqualToString: @"public.text"]))
+        return YES;
+
+    if ([type isEqualToString: @"NSHTMLPboardType"] && [conformsToType isEqualToString: @"public.html"])
+        return YES;
+    if ([type isEqualToString: @"public.html"] && [conformsToType isEqualToString: @"NSHTMLPboardType"])
+        return YES;
+
+    return [[UTType typeWithIdentifier: type]
+            conformsToType: [UTType typeWithIdentifier: conformsToType]];
 }
 
 - (NSString *) typeOfFile: (NSString *) path error: (NSError **) error {
@@ -89,15 +307,90 @@
         withApplication: (NSString *) application
           andDeactivate: (BOOL) deactivate
 {
-    // TODO: call LSOpenFromURLSpec()
-    NSUnimplementedMethod();
-    return NO;
+    /* LaunchServices is not available in the Darling guest yet.  The
+       Applications viewer nevertheless has a real bundle path, so launch
+       its CFBundleExecutable directly.  Keeping the inherited environment
+       is intentional: it carries the reviewed Wayland display and the
+       app-only PAC setting without changing either globally. */
+    NSString *bundlePath = application;
+    if (!bundlePath && path && [path hasSuffix: @".app"])
+        bundlePath = path;
+    if (!bundlePath)
+        return NO;
+
+    NSString *plistPath = [bundlePath stringByAppendingPathComponent: @"Contents/Info.plist"];
+    NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile: plistPath];
+    NSString *executable = [plist objectForKey: @"CFBundleExecutable"];
+    if (![executable isKindOfClass: [NSString class]] || [executable length] == 0)
+        executable = [bundlePath lastPathComponent];
+    if ([executable hasSuffix: @".app"])
+        executable = [executable substringToIndex: [executable length] - 4];
+
+    NSString *launchPath = [bundlePath stringByAppendingPathComponent:
+        [NSString stringWithFormat: @"Contents/MacOS/%@", executable]];
+    BOOL isDirectory = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath: launchPath isDirectory: &isDirectory] || isDirectory)
+        return NO;
+
+    NSDictionary *environment = [[NSProcessInfo processInfo] environment];
+    NSLog(@"NSWorkspace launch argv=[%@] bundle=%@ backend=%@ wayland=%@ display=%@ pac=%@",
+          launchPath, bundlePath,
+          [environment objectForKey: @"DARLING_APPKIT_BACKEND"],
+          [environment objectForKey: @"WAYLAND_DISPLAY"],
+          [environment objectForKey: @"DISPLAY"],
+          [environment objectForKey: @"DARLING_DISABLE_PTRAUTH"]);
+
+    NSTask *task = [[[NSTask alloc] init] autorelease];
+    [task setLaunchPath: launchPath];
+    [task setArguments: @[]];
+    [task setEnvironment: environment];
+    [task setCurrentDirectoryPath: bundlePath];
+    [task setStandardError: [NSFileHandle fileHandleWithStandardError]];
+    [task setStandardOutput: [NSFileHandle fileHandleWithStandardOutput]];
+    NSError *launchError = nil;
+    if (![task launchAndReturnError: &launchError]) {
+        NSLog(@"NSWorkspace launch failed executable=%@ error=%@", launchPath, launchError);
+        return NO;
+    }
+    NSLog(@"NSWorkspace launch started executable=%@ pid=%d", launchPath, [task processIdentifier]);
+    [task setTerminationHandler: ^(NSTask *finished) {
+        NSLog(@"NSWorkspace child terminated executable=%@ pid=%d status=%d reason=%ld",
+              launchPath, [finished processIdentifier], [finished terminationStatus],
+              (long)[finished terminationReason]);
+    }];
+    return YES;
+}
+
+// Launch Services can't launch applications in the guest yet, so .app bundles take -openFile:'s launch path; it
+// reports anything else it can't open with an OSStatus.
+- (NSError *) _openURL: (NSURL *) url {
+    if ([url isFileURL] && [[[url path] pathExtension] caseInsensitiveCompare: @"app"] == NSOrderedSame) {
+        if ([self openFile: nil withApplication: [url path] andDeactivate: YES])
+            return nil;
+        return [NSError errorWithDomain: NSCocoaErrorDomain
+                                   code: NSFileReadUnknownError
+                               userInfo: @{NSURLErrorKey: url}];
+    }
+    OSStatus status = LSOpenCFURLRef((CFURLRef) url, NULL);
+    if (status == noErr)
+        return nil;
+    return [NSError errorWithDomain: NSOSStatusErrorDomain code: status userInfo: @{NSURLErrorKey: url}];
 }
 
 - (BOOL) openURL: (NSURL *) url {
-    // TODO: Call LSOpenFromURLSpec()
-    NSUnimplementedMethod();
-    return NO;
+    return [self _openURL: url] == nil;
+}
+
+// The launched application isn't tracked, so success passes a nil app; the configuration has nothing to act on.
+- (void) openURL: (NSURL *) url
+        configuration: (NSWorkspaceOpenConfiguration *) configuration
+    completionHandler: (void (^)(NSRunningApplication *app, NSError *error)) completionHandler
+{
+    NSError *error = [self _openURL: url];
+    if (completionHandler)
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            completionHandler(nil, error);
+        });
 }
 
 - (BOOL) selectFile: (NSString *) path
@@ -219,6 +512,10 @@
 - (NSArray *) runningApplications {
     NSUnimplementedMethod();
     return @[];
+}
+
+- (NSRunningApplication *) frontmostApplication {
+    return [NSRunningApplication currentApplication];
 }
 
 - (BOOL) launchApplication: (NSString *) application {
