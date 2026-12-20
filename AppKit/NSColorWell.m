@@ -17,10 +17,12 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "NSViewLayoutInternal.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSColorPanel.h>
 #import <AppKit/NSColorWell.h>
+#import "NSCoder+AppKit.h"
 #import <AppKit/NSController.h>
 #import <AppKit/NSDragging.h>
 #import <AppKit/NSEvent.h>
@@ -33,6 +35,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSKeyedArchiver.h>
 
 @implementation NSColorWell
+
+// Operated at once: the click that activates the window is delivered to it
+// (see -[NSWindow sendEvent:]).
+- (BOOL) acceptsFirstMouse: (NSEvent *) event {
+    return YES;
+}
+
+// A color well hugs like a plain view (observed on macOS 10.14.4 and 26.7.3).
+- (NSLayoutPriority) _defaultContentHuggingPriorityForOrientation: (NSLayoutConstraintOrientation) orientation {
+    return NSLayoutPriorityDefaultLow;
+}
+
 
 + (void) initialize {
     // FIXME: need [NSObject setKeys:triggerChangeNotificationsForDependentKey:]
@@ -66,9 +80,28 @@ NSNotificationName _NSColorWellDidBecomeExclusiveNotification =
         _isBordered = [keyed decodeBoolForKey: @"NSIsBordered"];
         _color = [[keyed decodeObjectForKey: @"NSColor"] retain];
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        NSInteger version = [coder versionForClassName: @"NSColorWell"];
+        char bordered = 0, notContinuous = 0, unknown = 0;
+        id color = nil;
+
+        // Layouts per class version as recorded from Mac archives. Bytes whose meaning is
+        // unknown are read and dropped; enabled state is not archived here.
+        if (version >= 17) {
+            [coder decodeValuesOfObjCTypes: "c", &unknown];
+            [coder decodeValuesOfObjCTypes: "c", &bordered];
+            [coder decodeValuesOfObjCTypes: "c", &notContinuous];
+            color = [[coder decodeObject] retain];
+        } else if (version >= 1) {
+            [coder decodeValuesOfObjCTypes: "@cc", &color, &bordered, &unknown];
+        } else {
+            color = [[coder decodeNXColor] retain];
+            [coder decodeValuesOfObjCTypes: "cc", &bordered, &unknown];
+        }
+
+        _isEnabled = YES;
+        _isContinuous = !notContinuous;
+        _isBordered = bordered != 0;
+        _color = color != nil ? color : [[NSColor whiteColor] copy];
     }
     return self;
 }
@@ -125,6 +158,14 @@ NSNotificationName _NSColorWellDidBecomeExclusiveNotification =
 - (void) colorPanelWillClose: (NSNotification *) note {
     if ([self isActive])
         [self deactivate];
+}
+
+- (BOOL) isContinuous {
+    return _isContinuous;
+}
+
+- (void) setContinuous: (BOOL) flag {
+    _isContinuous = flag;
 }
 
 - (id) target {

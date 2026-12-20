@@ -18,12 +18,43 @@
 */
 
 #import <AppKit/AppKitExport.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <Foundation/NSString.h>
 #import <AppKit/NSCollectionViewLayout.h>
+#import <AppKit/NSCollectionViewLayoutInvalidationContext.h>
 
 APPKIT_EXPORT NSString *const NSCollectionElementKindSectionHeader;
 APPKIT_EXPORT NSString *const NSCollectionElementKindSectionFooter;
 
+typedef NS_ENUM(NSInteger, NSCollectionViewScrollDirection) {
+    NSCollectionViewScrollDirectionVertical,
+    NSCollectionViewScrollDirectionHorizontal,
+};
+
 @interface NSCollectionViewFlowLayout : NSCollectionViewLayout
+{
+    NSSize _itemSize;
+    NSEdgeInsets _sectionInset;
+    CGFloat _minimumLineSpacing;
+    CGFloat _minimumInteritemSpacing;
+    NS_LEGACY_IVAR_PAD(_NSCollectionViewFlowLayoutReserved, 92)
+}
+
+@property NSSize itemSize;
+@property NSEdgeInsets sectionInset;
+@property CGFloat minimumLineSpacing;
+@property CGFloat minimumInteritemSpacing;
+
+@end
+
+@interface NSCollectionViewFlowLayoutInvalidationContext : NSCollectionViewLayoutInvalidationContext
+{
+    BOOL _invalidateFlowLayoutDelegateMetrics;
+    BOOL _invalidateFlowLayoutAttributes;
+    NS_LEGACY_IVAR_PAD(_NSCollectionViewFlowLayoutInvalidationContextReserved, 2)
+}
+
+@property BOOL invalidateFlowLayoutDelegateMetrics;
+@property BOOL invalidateFlowLayoutAttributes;
 
 @end

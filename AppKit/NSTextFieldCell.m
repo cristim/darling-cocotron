@@ -35,17 +35,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSTextFieldCell
 
-@synthesize allowedInputSourceLocales = _allowedInputSourceLocales;
+NS_EXTRA_SYNTHESIZE_COPY(NSTextFieldCell, allowedInputSourceLocales, _allowedInputSourceLocales, NSArray *, allowedInputSourceLocales, setAllowedInputSourceLocales:)
 
 - (void) encodeWithCoder: (NSCoder *) coder {
     [super encodeWithCoder: coder];
 
     if (coder.allowsKeyedCoding) {
-        [coder encodeBool: _drawsBackground forKey: @"NSDrawsBackground"];
+        [coder encodeBool: NS_EXTRA(NSTextFieldCell, self)->_drawsBackground forKey: @"NSDrawsBackground"];
         [coder encodeObject: _backgroundColor forKey: @"NSBackgroundColor"];
         [coder encodeObject: _textColor forKey: @"NSTextColor"];
-        [coder encodeInteger: _bezelStyle forKey: @"NSTextBezelStyle"];
-        [coder encodeObject: _placeholder forKey: @"NSPlaceholderString"];
+        [coder encodeInteger: NS_EXTRA(NSTextFieldCell, self)->_bezelStyle forKey: @"NSTextBezelStyle"];
+        [coder encodeObject: NS_EXTRA(NSTextFieldCell, self)->_placeholder forKey: @"NSPlaceholderString"];
     } else {
         [NSException raise: NSInvalidArchiveOperationException
                     format: @"TODO: support unkeyed encoding in NSTextFieldCell"];
@@ -58,44 +58,47 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
-        _drawsBackground = [keyed decodeBoolForKey: @"NSDrawsBackground"];
+        NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = [keyed decodeBoolForKey: @"NSDrawsBackground"];
         _backgroundColor =
                 [[keyed decodeObjectForKey: @"NSBackgroundColor"] retain];
         _textColor = [[keyed decodeObjectForKey: @"NSTextColor"] retain];
-        _bezelStyle = [keyed decodeIntegerForKey: @"NSTextBezelStyle"];
-        _placeholder =
+        NS_EXTRA(NSTextFieldCell, self)->_bezelStyle = [keyed decodeIntegerForKey: @"NSTextBezelStyle"];
+        NS_EXTRA(NSTextFieldCell, self)->_placeholder =
                 [[keyed decodeObjectForKey: @"NSPlaceholderString"] retain];
     } else {
         NSInteger version = [coder versionForClassName: @"NSTextFieldCell"];
-        NSLog(@"NSTextFieldCell version is %ld\n", (long) version);
         if (version > 40) {
             uint8_t flags;
             [coder decodeValuesOfObjCTypes: "c@@", &flags, &_backgroundColor,
                                             &_textColor];
 
-            _drawsBackground = flags & 1;
-            _bezelStyle = (flags & 0xe) >> 1;
+            NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = flags & 1;
+            NS_EXTRA(NSTextFieldCell, self)->_bezelStyle = (flags & 0xe) >> 1;
 
             if (version <= 60) {
                 if ([_textColor isEqual: [NSColor textColor]])
                     [self setTextColor: [NSColor controlTextColor]];
             }
         } else if (version > 16) {
-            _drawsBackground = [coder decodeByte] != 0;
+            char drawsBackground = 0;
+            [coder decodeValuesOfObjCTypes: "c", &drawsBackground];
+            NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = drawsBackground != 0;
             [self setBackgroundColor: [coder decodeObject]];
             [self setTextColor: [coder decodeObject]];
         } else if (version > 1) {
+            char drawsBackground = 0;
             [coder decodeValuesOfObjCTypes: "@@c", &_backgroundColor,
-                                            &_textColor, &_drawsBackground];
+                                            &_textColor, &drawsBackground];
+            NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = drawsBackground != 0;
         } else {
             float bgcolor, fgcolor;
-            [coder decodeValuesOfObjCTypes: "ff", &bgcolor, fgcolor];
+            [coder decodeValuesOfObjCTypes: "ff", &bgcolor, &fgcolor];
 
             if (bgcolor <= 0.0f) {
-                _drawsBackground = FALSE;
+                NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = FALSE;
                 [self setBackgroundColor: [NSColor whiteColor]];
             } else {
-                _drawsBackground = TRUE;
+                NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = TRUE;
                 [self setBackgroundColor:
                                 [NSColor colorWithCalibratedWhite: bgcolor
                                                             alpha: 1.0]];
@@ -129,9 +132,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return self;
 }
 
+// QUIRK: a new text field cell has textBackgroundColor as its background
+// colour, although it does not draw a background (see -[NSTextField
+// initWithFrame:]). Not documented. Evidence: black-box observation on macOS
+// 10.14.4 and 26.7.3 (tier 2), probe mac-probes/aqua-metric-followups.m of the
+// research notes. Test: appkit-text-field-defaults.m (test_quirk_cell_defaults)
 - initTextCell: (NSString *) string {
     [super initTextCell: string];
     // default for _isBezeled=NO;
+    _backgroundColor = [[NSColor textBackgroundColor] retain];
     return self;
 }
 
@@ -143,13 +152,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) dealloc {
     [_backgroundColor release];
     [_textColor release];
-    [_placeholder release];
-    [_allowedInputSourceLocales release];
+    [NS_EXTRA(NSTextFieldCell, self)->_placeholder release];
+    [NS_EXTRA(NSTextFieldCell, self)->_allowedInputSourceLocales release];
+    NS_EXTRA_FREE(NSTextFieldCell, self);
     [super dealloc];
 }
 
 - copyWithZone: (NSZone *) zone {
     NSTextFieldCell *cell = [super copyWithZone: zone];
+    NS_EXTRA_COPY(NSTextFieldCell, cell, self);
+    NS_EXTRA(NSTextFieldCell, cell)->_placeholder =
+        [NS_EXTRA(NSTextFieldCell, self)->_placeholder copyWithZone: zone];
+    NS_EXTRA(NSTextFieldCell, cell)->_allowedInputSourceLocales =
+        [NS_EXTRA(NSTextFieldCell, self)->_allowedInputSourceLocales copyWithZone: zone];
 
     cell->_backgroundColor = [_backgroundColor copy];
     cell->_textColor = [_textColor copy];
@@ -170,23 +185,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) drawsBackground {
-    return _drawsBackground;
+    return NS_EXTRA(NSTextFieldCell, self)->_drawsBackground;
 }
 
 - (NSTextFieldBezelStyle) bezelStyle {
-    return _bezelStyle;
+    return NS_EXTRA(NSTextFieldCell, self)->_bezelStyle;
 }
 
 - (NSString *) placeholderString {
-    if ([_placeholder isKindOfClass: [NSString class]])
-        return _placeholder;
+    if ([NS_EXTRA(NSTextFieldCell, self)->_placeholder isKindOfClass: [NSString class]])
+        return NS_EXTRA(NSTextFieldCell, self)->_placeholder;
 
     return nil;
 }
 
 - (NSAttributedString *) placeholderAttributedString {
-    if ([_placeholder isKindOfClass: [NSAttributedString class]])
-        return _placeholder;
+    if ([NS_EXTRA(NSTextFieldCell, self)->_placeholder isKindOfClass: [NSAttributedString class]])
+        return NS_EXTRA(NSTextFieldCell, self)->_placeholder;
 
     return nil;
 }
@@ -204,23 +219,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setDrawsBackground: (BOOL) flag {
-    _drawsBackground = flag;
+    NS_EXTRA(NSTextFieldCell, self)->_drawsBackground = flag;
 }
 
 - (void) setBezelStyle: (NSTextFieldBezelStyle) value {
-    _bezelStyle = value;
+    NS_EXTRA(NSTextFieldCell, self)->_bezelStyle = value;
 }
 
 - (void) setPlaceholderString: (NSString *) value {
     value = [value copy];
-    [_placeholder release];
-    _placeholder = value;
+    [NS_EXTRA(NSTextFieldCell, self)->_placeholder release];
+    NS_EXTRA(NSTextFieldCell, self)->_placeholder = value;
 }
 
 - (void) setPlaceholderAttributedString: (NSAttributedString *) value {
     value = [value copy];
-    [_placeholder release];
-    _placeholder = value;
+    [NS_EXTRA(NSTextFieldCell, self)->_placeholder release];
+    NS_EXTRA(NSTextFieldCell, self)->_placeholder = value;
 }
 
 // titleRectForBounds is not used for generating the value rect in a text field
@@ -255,16 +270,27 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (NSAttributedString *) attributedStringValue {
-    if ([_objectValue isKindOfClass: [NSAttributedString class]]) {
+    if ([NS_EXTRA(NSCell, self)->_objectValue isKindOfClass: [NSAttributedString class]]) {
         if (_textColor == nil)
-            return _objectValue;
+            return NS_EXTRA(NSCell, self)->_objectValue;
         else {
             NSMutableAttributedString *result =
-                    [[_objectValue mutableCopy] autorelease];
+                    [[NS_EXTRA(NSCell, self)->_objectValue mutableCopy] autorelease];
+            NSUInteger location = 0, length = [result length];
 
-            [result addAttribute: NSForegroundColorAttributeName
-                           value: _textColor
-                           range: NSMakeRange(0, [result length])];
+            // The text colour fills in where the attributed text has no
+            // colour of its own: the colours of the text are kept (macOS
+            // 10.14.4, tests/appkit-text-field-label-attributed.m).
+            while (location < length) {
+                NSRange range;
+                id color = [result attribute: NSForegroundColorAttributeName
+                                     atIndex: location
+                       longestEffectiveRange: &range
+                                     inRange: NSMakeRange(location, length - location)];
+                if (color == nil)
+                    [result addAttribute: NSForegroundColorAttributeName value: _textColor range: range];
+                location = NSMaxRange(range);
+            }
 
             return result;
         }
@@ -295,8 +321,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 #endif
 
-        [paraStyle setLineBreakMode: _lineBreakMode];
-        [paraStyle setAlignment: _textAlignment];
+        [paraStyle setLineBreakMode: NS_EXTRA(NSCell, self)->_lineBreakMode];
+        [paraStyle setAlignment: NS_EXTRA(NSCell, self)->_textAlignment];
         [attributes setObject: paraStyle forKey: NSParagraphStyleAttributeName];
 
         return [[[NSAttributedString alloc] initWithString: [self stringValue]
@@ -305,19 +331,67 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 }
 
-- (NSSize) cellSize {
-    NSSize size = [[self attributedStringValue] size];
+// The space around the text that cellSize adds for the cell's border style.
+// QUIRK: a square bezel adds 8 points across and 5 down (4 at the mini size),
+// a line border 8 and 4, no border 4 across; a rounded bezel adds 21, 20 and
+// 19 points across at the regular, small and mini sizes, and its height is
+// that of the bezel (see -_aquaRoundedBezelHeight). The bezeled sizes are
+// rounded up to whole points. Not documented. Evidence: black-box observation
+// of cellSize, sizeToFit and titleRectForBounds: on macOS 10.14.4 (tier 2),
+// probes mac-probes/aqua-metric-followups.m and -3.m of the research notes.
+// Test: appkit-text-field-defaults.m (test_quirk_cell_size)
+- (NSSize) _textInsetSize {
+    NSControlSize size = [self controlSize];
 
     if ([self isBezeled]) {
-        size.width += 6;
-        size.height += 6;
-    } else if ([self isBordered]) {
-        size.width += 4;
-        size.height += 4;
-    } else {
-        size.width += 4;
+        if ([self bezelStyle] == NSTextFieldRoundedBezel)
+            return NSMakeSize(size == NSMiniControlSize ? 19 : (size == NSSmallControlSize ? 20 : 21), 0);
+        return NSMakeSize(8, size == NSMiniControlSize ? 4 : 5);
     }
+    if ([self isBordered])
+        return NSMakeSize(8, 4);
+    return NSMakeSize(4, 0);
+}
+
+- (CGFloat) _aquaRoundedBezelHeight {
+    static const CGFloat heights[3] = {22, 19, 17};
+    NSControlSize size = [self controlSize];
+
+    return heights[size == NSSmallControlSize ? 1 : (size == NSMiniControlSize ? 2 : 0)];
+}
+
+// Rounds a bezeled cell's size up to whole points and gives a rounded bezel
+// its fixed height.
+- (NSSize) _adjustedCellSize: (NSSize) size {
+    if (![self isBezeled])
+        return size;
+    size.width = ceil(size.width);
+    size.height = [self bezelStyle] == NSTextFieldRoundedBezel ? [self _aquaRoundedBezelHeight] : ceil(size.height);
     return size;
+}
+
+// A cell that wraps its text needs more height as the width shrinks: the width is that of the
+// widest line the text breaks into (never more than offered) and the height that of all the
+// lines, capped at the height offered.
+- (NSSize) cellSizeForBounds: (NSRect) rect {
+    if (![self wraps])
+        return [super cellSizeForBounds: rect];
+
+    NSSize inset = [self _textInsetSize];
+    NSSize room = NSMakeSize(MAX(rect.size.width - inset.width, 1), NSStringDrawerLargeDimension);
+    NSSize text = [[NSStringDrawer sharedStringDrawer] sizeOfAttributedString: [self attributedStringValue]
+                                                                       inSize: room];
+
+    NSSize size = [self _adjustedCellSize: NSMakeSize(text.width + inset.width, ceil(text.height) + inset.height)];
+
+    return NSMakeSize(MIN(rect.size.width, size.width), MIN(rect.size.height, size.height));
+}
+
+- (NSSize) cellSize {
+    NSSize size = [[self attributedStringValue] size];
+    NSSize inset = [self _textInsetSize];
+
+    return [self _adjustedCellSize: NSMakeSize(size.width + inset.width, size.height + inset.height)];
 }
 
 - (void) editWithFrame: (NSRect) frame
@@ -355,35 +429,43 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     NSAttributedString *drawValue = [self attributedStringValue];
 
-    if ([drawValue length] == 0 && [_placeholder length] > 0) {
-        if ([_placeholder isKindOfClass: [NSAttributedString class]])
-            drawValue = _placeholder;
-        else if ([_placeholder isKindOfClass: [NSString class]]) {
+    if ([drawValue length] == 0 && [NS_EXTRA(NSTextFieldCell, self)->_placeholder length] > 0) {
+        if ([NS_EXTRA(NSTextFieldCell, self)->_placeholder isKindOfClass: [NSAttributedString class]])
+            drawValue = NS_EXTRA(NSTextFieldCell, self)->_placeholder;
+        else if ([NS_EXTRA(NSTextFieldCell, self)->_placeholder isKindOfClass: [NSString class]]) {
             NSMutableAttributedString *placeString =
                     [[drawValue mutableCopy] autorelease];
-            [[placeString mutableString] setString: _placeholder];
+            [[placeString mutableString] setString: NS_EXTRA(NSTextFieldCell, self)->_placeholder];
             [placeString addAttribute: NSForegroundColorAttributeName
-                                value: [NSColor disabledControlTextColor]
+                                value: [NSColor placeholderTextColor]
                                 range: NSMakeRange(0, [placeString length])];
             drawValue = placeString;
         }
     }
     [drawValue _clipAndDrawInRect: titleRect
-                   truncatingTail: _lineBreakMode > NSLineBreakByClipping];
+                   lineBreakMode: NS_EXTRA(NSCell, self)->_lineBreakMode];
 }
 
-static void drawRoundedBezel(CGContextRef context, CGRect frame) {
-    CGFloat radius = frame.size.height / 2;
+// QUIRK: the rounded bezel of a text field and the bezel of a search field are 22, 19 and 17 points high (regular,
+// small and mini control sizes) and are centred vertically in a taller frame, the odd point going above. Not
+// documented. Evidence: black-box renders of NSTextField and NSSearchField in frames 14 to 32 points high on macOS
+// 10.14.4 (tier 2), probe mac-probes/aqua-toolbar-2.m of the research notes.
+// Test: appkit-toolbar-controls-aqua.m (test_quirk_field_bezels)
+- (NSRect) _aquaRoundedBezelRectForFrame: (NSRect) frame inView: (NSView *) control {
+    CGFloat height = [self _aquaRoundedBezelHeight];
 
-    CGContextBeginPath(context);
-    CGContextAddArc(context, CGRectGetMaxX(frame) - radius,
-                    CGRectGetMinY(frame) + radius, radius, M_PI_2, M_PI_2 * 3,
-                    YES);
-    CGContextAddArc(context, CGRectGetMinX(frame) + radius,
-                    CGRectGetMinY(frame) + radius, radius, M_PI_2 * 3, M_PI_2,
-                    YES);
-    CGContextClosePath(context);
-    CGContextFillPath(context);
+    if (NSHeight(frame) <= height)
+        return frame;
+
+    CGFloat above = ceil((NSHeight(frame) - height) / 2);
+
+    frame.origin.y += [control isFlipped] ? above : NSHeight(frame) - height - above;
+    frame.size.height = height;
+    return frame;
+}
+
+- (void) _drawSquareBezelInRect: (NSRect) frame inView: (NSView *) control {
+    [[control graphicsStyle] drawTextFieldBorderInRect: frame bezeledNotLine: YES enabled: [self isEnabled]];
 }
 
 - (void) drawWithFrame: (NSRect) frame inView: (NSView *) control {
@@ -395,34 +477,25 @@ static void drawRoundedBezel(CGContextRef context, CGRect frame) {
         switch ([self bezelStyle]) {
         default:
         case NSTextFieldSquareBezel:
-            [[control graphicsStyle] drawTextFieldBorderInRect: frame
-                                                bezeledNotLine: YES];
+            [self _drawSquareBezelInRect: frame inView: control];
             backRect = NSInsetRect(backRect, -1, -1);
             break;
 
-        case NSTextFieldRoundedBezel:;
-            CGContextRef context =
-                    [[NSGraphicsContext currentContext] graphicsPort];
-            NSRect roundedFrame = frame;
-
-            roundedFrame.size.height--;
-            [[NSColor darkGrayColor] setFill];
-            drawRoundedBezel(context, roundedFrame);
-
-            roundedFrame.origin.y += 1;
-            [[NSColor lightGrayColor] setFill];
-            drawRoundedBezel(context, roundedFrame);
-
-            roundedFrame = NSInsetRect(roundedFrame, 1, 1);
-            [[NSColor whiteColor] setFill];
-            drawRoundedBezel(context, roundedFrame);
+        case NSTextFieldRoundedBezel:
+            // QUIRK: the rounded bezel has a 4 point radius on macOS 10.14, not that of a capsule; see
+            // -drawRoundedTextFieldBezelInRect:radius:enabled:
+            [[control graphicsStyle] drawRoundedTextFieldBezelInRect: [self _aquaRoundedBezelRectForFrame: frame
+                                                                                                  inView: control]
+                                                              radius: 4
+                                                             enabled: [self isEnabled]];
             break;
         }
 
     } else {
         if ([self isBordered]) {
             [[control graphicsStyle] drawTextFieldBorderInRect: frame
-                                                bezeledNotLine: NO];
+                                                bezeledNotLine: NO
+                                                       enabled: [self isEnabled]];
             backRect = NSInsetRect(backRect, -1, -1);
         }
     }
@@ -446,14 +519,14 @@ static void drawRoundedBezel(CGContextRef context, CGRect frame) {
 @implementation NSTextFieldCell (Bindings)
 
 - (CGFloat) _fontSize {
-    return [_font pointSize];
+    return [NS_EXTRA(NSCell, self)->_font pointSize];
 }
 - (void) _setFontSize: (CGFloat) fontSize {
-    NSString *fontName = [_font fontName];
+    NSString *fontName = [NS_EXTRA(NSCell, self)->_font fontName];
     [self setFont: [NSFont fontWithName: fontName size: fontSize]];
 }
 - (NSString *) _fontFamilyName {
-    return [_font familyName];
+    return [NS_EXTRA(NSCell, self)->_font familyName];
 }
 - (void) _setFontFamilyName: (NSString *) familyName {
     if (!familyName) {
@@ -462,7 +535,7 @@ static void drawRoundedBezel(CGContextRef context, CGRect frame) {
 
     NSLog(@"_setFontFamilyName: %@", familyName);
 
-    CGFloat currentSize = [_font pointSize];
+    CGFloat currentSize = [NS_EXTRA(NSCell, self)->_font pointSize];
     [self setFont: [NSFont fontWithName: familyName size: currentSize]];
 }
 

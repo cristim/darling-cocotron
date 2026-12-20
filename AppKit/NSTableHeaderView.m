@@ -20,20 +20,43 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSCell.h>
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSCursor.h>
+#import <AppKit/NSFontManager.h>
 #import <AppKit/NSGraphics.h>
+#import <AppKit/NSGraphicsStyle.h>
+#import <AppKit/NSImage.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSScrollView.h>
 #import <AppKit/NSTableColumn.h>
 #import <AppKit/NSTableHeaderView.h>
+#import <AppKit/NSTableHeaderCell.h>
 #import <AppKit/NSTableView.h>
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSSortDescriptor.h>
+#import <AppKit/NSLinkedOnOrAfter.h>
 
 @interface NSTableView (NSTableView_private)
 - (void) noteColumnDidResizeWithOldWidth: (CGFloat) oldWidth;
+- (void) _noteColumn: (NSTableColumn *) column didResizeFromWidth: (CGFloat) oldWidth;
+- (void) _sizeColumnToFit: (NSInteger) columnIndex;
+- (void) _moveColumn: (NSInteger) columnIndex toColumn: (NSInteger) newIndex notify: (BOOL) notify;
+- (void) _noteColumnDidMoveFrom: (NSInteger) oldIndex to: (NSInteger) newIndex;
 @end
 
 @implementation NSTableHeaderView
+
+// QUIRK: the default height of a table header is 25 points for a program built against the 10.11 SDK or later and
+// 17 for one built against an older SDK; a header view made with -init has it too. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 (tier 2): the header of a new table, of one in a scroll view, and a view
+// from -[[NSTableHeaderView alloc] init], in programs recording SDK 10.9 and 10.10 (17) and 10.11 and later (25).
+// Test: tests/appkit-table-header-default-height.m
++ (CGFloat) _defaultHeight {
+    return NSProgramLinkedOnOrAfterSDK(NS_SDK_VERSION_MACOSX_10_11) ? 25.0 : 17.0;
+}
+
+- init {
+    return [self initWithFrame: NSMakeRect(0, 0, 0, [NSTableHeaderView _defaultHeight])];
+}
 
 - initWithCoder: (NSCoder *) coder {
     [super initWithCoder: coder];
@@ -41,6 +64,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([coder allowsKeyedCoding]) {
         // NSKeyedUnarchiver *keyed=(NSKeyedUnarchiver *)coder;
         // nothing
+    } else {
+        _tableView = [coder decodeObject];
     }
     return self;
 }
@@ -100,29 +125,75 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return NSNotFound;
 }
 
+// The column the table is sorted by: the one whose sort descriptor prototype has the key of the table's first
+// sort descriptor.
+- (NSTableColumn *) _primarySortedColumn: (BOOL *) ascending {
+    NSSortDescriptor *primary = [[_tableView sortDescriptors] firstObject];
+    NSString *key = [primary key];
+
+    if (key == nil)
+        return nil;
+    for (NSTableColumn *column in [_tableView tableColumns]) {
+        if ([[[column sortDescriptorPrototype] key] isEqualToString: key]) {
+            *ascending = [primary ascending];
+            return column;
+        }
+    }
+    return nil;
+}
+
+// QUIRK: the header shows the column the table is sorted by (see -_primarySortedColumn:) with a bold title and
+// draws its indicator with -drawSortIndicatorWithFrame:inView:ascending:priority:, instead of an indicator image
+// set for that column; the highlighted table column also has a bold title, without any other change. Evidence:
+// black-box renders on macOS 10.14.4 (tier 2): after -setSortDescriptors: whose first key matches a column's
+// prototype, that column's title is bold and a dark chevron is drawn although -indicatorImageInTableColumn: is nil,
+// also when NSAscendingSortIndicator is set as its indicator image; a descriptor matching no column changes nothing;
+// -setHighlightedTableColumn: makes only the title bold. Test: appkit-table-header-aqua.m (test_quirk_sorted_column)
 - (void) drawRect: (NSRect) rect {
     NSArray *tableColumns = [_tableView tableColumns];
     NSInteger i, count = [tableColumns count];
     NSRect columnRect = _bounds;
     NSSize spacing = [_tableView intercellSpacing];
-
-    // fixes a bizarre drawing bug i couldn't otherwise track down;
-    // uncomment to notice a 1-pixel wide white line just inside
-    // the NSDrawButton bezel of the rightmost NSTableHeaderCell
-    // NSDrawButton(_bounds, _bounds);
+    BOOL ascending = YES;
+    NSTableColumn *sorted = [self _primarySortedColumn: &ascending];
 
     for (i = 0; i < count; ++i) {
         NSTableColumn *column = [tableColumns objectAtIndex: i];
+        NSTableHeaderCell *cell = [column headerCell];
+        BOOL bold = column == sorted || column == [_tableView highlightedTableColumn];
+        NSFont *font = nil;
 
         columnRect.size.width = [column width] + spacing.width;
-        [[column headerCell]
-                setHighlighted:
-                        [_tableView isColumnSelected:
-                                            [[_tableView tableColumns]
-                                                    indexOfObject: column]]];
-        [[column headerCell] setControlView: self];
-        [[column headerCell] drawWithFrame: columnRect inView: self];
+        // A selected column shows highlighted
+        [cell setHighlighted: [_tableView isColumnSelected: i]];
+        [cell setControlView: self];
+        if (bold) {
+            font = [[cell font] retain];
+            [cell setFont: [[NSFontManager sharedFontManager] convertFont: font toHaveTrait: NSBoldFontMask]];
+        }
+        [cell drawWithFrame: columnRect inView: self];
+        if (bold) {
+            [cell setFont: font];
+            [font release];
+        }
+
+        if (column == sorted &&
+            [cell respondsToSelector: @selector(drawSortIndicatorWithFrame:inView:ascending:priority:)]) {
+            [cell drawSortIndicatorWithFrame: columnRect inView: self ascending: ascending priority: 0];
+        } else {
+            NSImage *indicator = [_tableView indicatorImageInTableColumn: column];
+
+            if (indicator != nil && [cell respondsToSelector: @selector(sortIndicatorRectForBounds:)])
+                [[self graphicsStyle] drawTableViewHeaderIndicatorImage: indicator
+                                                                  inRect: [cell sortIndicatorRectForBounds: columnRect]];
+        }
         columnRect.origin.x += [column width] + spacing.width;
+    }
+
+    // Right of the last column the header continues, with its lines but without a separator (macOS 10.14.4)
+    if (NSMinX(columnRect) < NSMaxX(_bounds)) {
+        columnRect.size.width = NSMaxX(_bounds) - NSMinX(columnRect);
+        [[self graphicsStyle] drawTableViewCornerInRect: columnRect];
     }
 }
 
@@ -140,7 +211,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                  fromView: nil];
     NSInteger clickedColumn = [self columnAtPoint: location];
 
-    if ([[_tableView delegate] respondsToSelector: @selector
+    if (clickedColumn != NSNotFound &&
+        [[_tableView delegate] respondsToSelector: @selector
                                (tableView:mouseDownInHeaderOfTableColumn:)])
         [[_tableView delegate] tableView: _tableView
                 mouseDownInHeaderOfTableColumn:
@@ -166,6 +238,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
                 if (![resizingColumn isResizable])
                     return;
+
+                // Double-clicking the divider fits the column to its contents
+                if ([theEvent clickCount] == 2) {
+                    [_tableView _sizeColumnToFit: i - 1];
+                    return;
+                }
 
                 _resizedColumn = i - 1;
                 location = [self convertPoint: [theEvent locationInWindow]
@@ -202,12 +280,54 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
                 [[self window] invalidateCursorRectsForView: self];
 
-                [_tableView
-                        noteColumnDidResizeWithOldWidth: resizedColumnWidth];
+                [_tableView _noteColumn: resizingColumn didResizeFromWidth: resizedColumnWidth];
 
                 _resizedColumn = -1;
                 return;
             }
+        }
+    }
+
+    if (clickedColumn == NSNotFound)
+        return;
+
+    // Dragging a header cell moves its column when the table allows reordering
+    if ([_tableView allowsColumnReordering]) {
+        id delegate = [_tableView delegate];
+        BOOL dragged = NO, mayMove = YES;
+        NSInteger current = clickedColumn;
+        NSPoint start = location;
+
+        do {
+            theEvent = [[self window] nextEventMatchingMask: NSLeftMouseUpMask | NSLeftMouseDraggedMask];
+            NSPoint point = [self convertPoint: [theEvent locationInWindow] fromView: nil];
+
+            if ([theEvent type] != NSLeftMouseDragged)
+                break;
+            if (!dragged) {
+                if (fabs(point.x - start.x) < 3.0)
+                    continue;
+                dragged = YES;
+                // The delegate is first asked about the column as a whole
+                if ([delegate respondsToSelector: @selector(tableView:shouldReorderColumn:toColumn:)])
+                    mayMove = [delegate tableView: _tableView shouldReorderColumn: clickedColumn toColumn: -1];
+            }
+            if (mayMove) {
+                NSInteger target = [self columnAtPoint: point];
+
+                if (target != NSNotFound && target != current &&
+                    (![delegate respondsToSelector: @selector(tableView:shouldReorderColumn:toColumn:)] ||
+                     [delegate tableView: _tableView shouldReorderColumn: current toColumn: target])) {
+                    [_tableView _moveColumn: current toColumn: target notify: NO];
+                    current = target;
+                }
+            }
+        } while ([theEvent type] != NSLeftMouseUp);
+
+        if (dragged) {
+            if (current != clickedColumn)
+                [_tableView _noteColumnDidMoveFrom: clickedColumn to: current];
+            return;
         }
     }
 
@@ -240,6 +360,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         } else
             [_tableView selectColumn: clickedColumn byExtendingSelection: NO];
     }
+
+    if ([[_tableView delegate] respondsToSelector: @selector(tableView:didClickTableColumn:)])
+        [[_tableView delegate] tableView: _tableView
+                     didClickTableColumn: [[_tableView tableColumns] objectAtIndex: clickedColumn]];
 
     [[[_tableView tableColumns] objectAtIndex: clickedColumn] _sort];
 }

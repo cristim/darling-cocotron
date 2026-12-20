@@ -17,33 +17,64 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <Foundation/NSObject.h>
 
 @class NSAffineTransform;
 
-typedef enum {
-    NSMoveToBezierPathElement,
-    NSLineToBezierPathElement,
-    NSCurveToBezierPathElement,
-    NSClosePathBezierPathElement,
-} NSBezierPathElement;
+NS_ASSUME_NONNULL_BEGIN
 
-typedef enum {
-    NSMiterLineJoinStyle,
-    NSRoundLineJoinStyle,
-    NSBevelLineJoinStyle,
-} NSLineJoinStyle;
+typedef NS_ENUM(NSInteger, NSBezierPathElement) {
+    NSBezierPathElementMoveTo,
+    NSBezierPathElementLineTo,
+    NSBezierPathElementCurveTo,
+    NSBezierPathElementClosePath,
+};
 
-typedef enum {
-    NSButtLineCapStyle,
-    NSRoundLineCapStyle,
-    NSSquareLineCapStyle,
-} NSLineCapStyle;
+// Names used before the modern spellings; plain constants, so Swift does not see them.
+enum {
+    NSMoveToBezierPathElement = NSBezierPathElementMoveTo,
+    NSLineToBezierPathElement = NSBezierPathElementLineTo,
+    NSCurveToBezierPathElement = NSBezierPathElementCurveTo,
+    NSClosePathBezierPathElement = NSBezierPathElementClosePath,
+};
 
-typedef enum {
-    NSNonZeroWindingRule,
-    NSEvenOddWindingRule,
-} NSWindingRule;
+typedef NS_ENUM(NSUInteger, NSLineJoinStyle) {
+    NSLineJoinStyleMiter,
+    NSLineJoinStyleRound,
+    NSLineJoinStyleBevel,
+};
+
+// Names used before the modern spellings; plain constants, so Swift does not see them.
+enum {
+    NSMiterLineJoinStyle = NSLineJoinStyleMiter,
+    NSRoundLineJoinStyle = NSLineJoinStyleRound,
+    NSBevelLineJoinStyle = NSLineJoinStyleBevel,
+};
+
+typedef NS_ENUM(NSUInteger, NSLineCapStyle) {
+    NSLineCapStyleButt,
+    NSLineCapStyleRound,
+    NSLineCapStyleSquare,
+};
+
+// Names used before the modern spellings; plain constants, so Swift does not see them.
+enum {
+    NSButtLineCapStyle = NSLineCapStyleButt,
+    NSRoundLineCapStyle = NSLineCapStyleRound,
+    NSSquareLineCapStyle = NSLineCapStyleSquare,
+};
+
+typedef NS_ENUM(NSUInteger, NSWindingRule) {
+    NSWindingRuleNonZero,
+    NSWindingRuleEvenOdd,
+};
+
+// Names used before the modern spellings; plain constants, so Swift does not see them.
+enum {
+    NSNonZeroWindingRule = NSWindingRuleNonZero,
+    NSEvenOddWindingRule = NSWindingRuleEvenOdd,
+};
 
 @interface NSBezierPath : NSObject <NSCopying> {
     NSUInteger _capacityOfElements;
@@ -69,6 +100,7 @@ typedef enum {
     unsigned _windingRuleIsDefault : 1;
     unsigned _lineCapStyleIsDefault : 1;
     unsigned _lineJoinStyleIsDefault : 1;
+    NS_LEGACY_IVAR_PAD(_NSBezierPathReserved, 20)
 }
 
 + (NSBezierPath *) bezierPath;
@@ -78,19 +110,13 @@ typedef enum {
                                      xRadius: (CGFloat) xRadius
                                      yRadius: (CGFloat) yRadius;
 
-+ (CGFloat) defaultLineWidth;
-+ (CGFloat) defaultMiterLimit;
-+ (CGFloat) defaultFlatness;
-+ (NSWindingRule) defaultWindingRule;
-+ (NSLineCapStyle) defaultLineCapStyle;
-+ (NSLineJoinStyle) defaultLineJoinStyle;
+@property(class) CGFloat defaultLineWidth;
+@property(class) CGFloat defaultMiterLimit;
+@property(class) CGFloat defaultFlatness;
+@property(class) NSWindingRule defaultWindingRule;
+@property(class) NSLineCapStyle defaultLineCapStyle;
+@property(class) NSLineJoinStyle defaultLineJoinStyle;
 
-+ (void) setDefaultLineWidth: (CGFloat) width;
-+ (void) setDefaultMiterLimit: (CGFloat) limit;
-+ (void) setDefaultFlatness: (CGFloat) flatness;
-+ (void) setDefaultWindingRule: (NSWindingRule) rule;
-+ (void) setDefaultLineCapStyle: (NSLineCapStyle) style;
-+ (void) setDefaultLineJoinStyle: (NSLineJoinStyle) style;
 
 + (void) fillRect: (NSRect) rect;
 + (void) strokeRect: (NSRect) rect;
@@ -98,34 +124,27 @@ typedef enum {
 + (void) drawPackedGlyphs: (const char *) packed atPoint: (NSPoint) point;
 + (void) clipRect: (NSRect) rect;
 
-- (CGFloat) lineWidth;
-- (CGFloat) miterLimit;
-- (CGFloat) flatness;
-- (NSWindingRule) windingRule;
-- (NSLineCapStyle) lineCapStyle;
-- (NSLineJoinStyle) lineJoinStyle;
+@property(nonatomic) CGFloat lineWidth;
+@property(nonatomic) CGFloat miterLimit;
+@property(nonatomic) CGFloat flatness;
+@property(nonatomic) NSWindingRule windingRule;
+@property(nonatomic) NSLineCapStyle lineCapStyle;
+@property(nonatomic) NSLineJoinStyle lineJoinStyle;
 
-- (void) getLineDash: (CGFloat *) dashes
-               count: (int *) count
-               phase: (CGFloat *) phase;
+- (void) getLineDash: (nullable CGFloat *) dashes
+               count: (null_unspecified int *) count
+               phase: (nullable CGFloat *) phase;
 
-- (BOOL) cachesBezierPath;
+@property(nonatomic) BOOL cachesBezierPath;
 
 - (int) elementCount;
 - (NSBezierPathElement) elementAtIndex: (int) index;
 - (NSBezierPathElement) elementAtIndex: (int) index
-                      associatedPoints: (NSPoint *) points;
+                      associatedPoints: (null_unspecified NSPoint *) points;
 
-- (void) setLineWidth: (CGFloat) width;
-- (void) setMiterLimit: (CGFloat) limit;
-- (void) setFlatness: (CGFloat) flatness;
-- (void) setWindingRule: (NSWindingRule) rule;
-- (void) setLineCapStyle: (NSLineCapStyle) style;
-- (void) setLineJoinStyle: (NSLineJoinStyle) style;
-- (void) setLineDash: (const CGFloat *) dashes
+- (void) setLineDash: (nullable const CGFloat *) dashes
                count: (int) count
                phase: (CGFloat) phase;
-- (void) setCachesBezierPath: (BOOL) flag;
 
 - (BOOL) isEmpty;
 - (NSRect) bounds;
@@ -145,7 +164,7 @@ typedef enum {
                 controlPoint1: (NSPoint) cp1
                 controlPoint2: (NSPoint) cp2;
 
-- (void) appendBezierPathWithPoints: (NSPoint *) points count: (unsigned) count;
+- (void) appendBezierPathWithPoints: (null_unspecified NSPoint *) points count: (unsigned) count;
 - (void) appendBezierPathWithRect: (NSRect) rect;
 - (void) appendBezierPathWithOvalInRect: (NSRect) rect;
 - (void) appendBezierPathWithArcFromPoint: (NSPoint) point
@@ -172,7 +191,7 @@ typedef enum {
 
 - (void) transformUsingAffineTransform: (NSAffineTransform *) matrix;
 - (void) removeAllPoints;
-- (void) setAssociatedPoints: (NSPoint *) points atIndex: (int) index;
+- (void) setAssociatedPoints: (null_unspecified NSPoint *) points atIndex: (int) index;
 
 - (NSBezierPath *) bezierPathByFlatteningPath;
 - (NSBezierPath *) bezierPathByReversingPath;
@@ -184,3 +203,5 @@ typedef enum {
 - (void) setClip;
 
 @end
+
+NS_ASSUME_NONNULL_END

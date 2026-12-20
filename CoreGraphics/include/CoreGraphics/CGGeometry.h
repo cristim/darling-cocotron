@@ -1,3 +1,6 @@
+#ifndef CGGEOMETRY_H
+#define CGGEOMETRY_H
+
 /* Copyright (c) 2006-2007 Christopher J. W. Lloyd
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
@@ -23,32 +26,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <stdbool.h>
 
 #include <CoreGraphics/CGBase.h>
-
-struct CGPoint {
-    CGFloat x;
-    CGFloat y;
-};
-typedef struct CGPoint CGPoint;
-
-struct CGSize {
-    CGFloat width;
-    CGFloat height;
-};
-typedef struct CGSize CGSize;
-
-#define CGVECTOR_DEFINED 1
-
-struct CGVector {
-    CGFloat dx;
-    CGFloat dy;
-};
-typedef struct CGVector CGVector;
-
-struct CGRect {
-    CGPoint origin;
-    CGSize size;
-};
-typedef struct CGRect CGRect;
 
 typedef CF_ENUM(uint32_t, CGRectEdge) {
     CGRectMinXEdge,
@@ -119,8 +96,13 @@ COREGRAPHICS_EXPORT bool CGRectIsNull(CGRect rect);
 COREGRAPHICS_EXPORT CGRect CGRectUnion(CGRect a, CGRect b);
 COREGRAPHICS_EXPORT CGRect CGRectIntersection(CGRect a, CGRect b);
 COREGRAPHICS_EXPORT CGRect CGRectIntegral(CGRect rect);
+COREGRAPHICS_EXPORT CGRect CGRectStandardize(CGRect rect);
 
 COREGRAPHICS_EXPORT bool CGRectContainsRect(CGRect a, CGRect b);
+
+COREGRAPHICS_EXPORT void CGRectDivide(CGRect rect, CGRect *slice,
+                                      CGRect *remainder, CGFloat amount,
+                                      CGRectEdge edge);
 
 CFDictionaryRef CGPointCreateDictionaryRepresentation(CGPoint point);
 bool CGPointMakeWithDictionaryRepresentation(CFDictionaryRef dict,
@@ -132,3 +114,5 @@ bool CGSizetMakeWithDictionaryRepresentation(CFDictionaryRef dict,
 
 CFDictionaryRef CGRectCreateDictionaryRepresentation(CGRect rect);
 bool CGRectMakeWithDictionaryRepresentation(CFDictionaryRef dict, CGRect *rect);
+
+#endif /* CGGEOMETRY_H */

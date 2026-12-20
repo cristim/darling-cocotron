@@ -18,9 +18,18 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSCell.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSControl.h>
 
-enum {
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSUInteger, NSSegmentSwitchTracking) {
+    NSSegmentSwitchTrackingSelectOne,
+    NSSegmentSwitchTrackingSelectAny,
+    NSSegmentSwitchTrackingMomentary
+};
+
+typedef NS_ENUM(NSInteger, NSSegmentStyle) {
     NSSegmentStyleAutomatic = 0,
     NSSegmentStyleRounded = 1,
     NSSegmentStyleTexturedRounded = 2,
@@ -29,40 +38,51 @@ enum {
     NSSegmentStyleCapsule = 5,
     NSSegmentStyleSmallSquare = 6,
 };
-typedef NSInteger NSSegmentStyle;
 
-@interface NSSegmentedControl : NSControl
+typedef NS_ENUM(NSInteger, NSSegmentDistribution) {
+    NSSegmentDistributionFit = 0,
+    NSSegmentDistributionFill,
+    NSSegmentDistributionFillEqually,
+    NSSegmentDistributionFillProportionally,
+};
 
-- (NSInteger) segmentCount;
-- (NSSegmentStyle) segmentStyle;
+// Legacy ObjC ABI (i386): instance size must stay 0x6c, Apple's; an
+// application's subclass is laid out right after it. New state goes to a
+// side structure, never to a larger ivar block.
+@interface NSSegmentedControl : NSControl {
+    NS_LEGACY_IVAR_PAD(_NSSegmentedControlReserved1, 16)
+}
+
+@property(nonatomic) NSInteger segmentCount;
+@property(nonatomic) NSSegmentStyle segmentStyle;
+@property(nonatomic) NSSegmentSwitchTracking trackingMode;
 
 - (NSInteger) tagForSegment: (NSInteger) segment;
-- (NSImage *) imageForSegment: (NSInteger) segment;
+- (nullable NSImage *) imageForSegment: (NSInteger) segment;
 - (BOOL) isEnabledForSegment: (NSInteger) segment;
-- (NSString *) labelForSegment: (NSInteger) segment;
-- (NSMenu *) menuForSegment: (NSInteger) segment;
-- (NSString *) toolTipForSegment: (NSInteger) segment;
+- (nullable NSString *) labelForSegment: (NSInteger) segment;
+- (nullable NSMenu *) menuForSegment: (NSInteger) segment;
+- (nullable NSString *) toolTipForSegment: (NSInteger) segment;
 - (CGFloat) widthForSegment: (NSInteger) segment;
 - (NSImageScaling) imageScalingForSegment: (NSInteger) segment;
 
-- (NSInteger) selectedSegment;
+@property(nonatomic) NSInteger selectedSegment;
 - (BOOL) isSelectedForSegment: (NSInteger) segment;
 
-- (void) setSegmentCount: (NSInteger) count;
-- (void) setSegmentStyle: (NSSegmentStyle) value;
 
 - (void) setTag: (NSInteger) tag forSegment: (NSInteger) segment;
-- (void) setImage: (NSImage *) image forSegment: (NSInteger) segment;
+- (void) setImage: (nullable NSImage *) image forSegment: (NSInteger) segment;
 - (void) setEnabled: (BOOL) enabled forSegment: (NSInteger) segment;
 - (void) setLabel: (NSString *) label forSegment: (NSInteger) segment;
-- (void) setMenu: (NSMenu *) menu forSegment: (NSInteger) segment;
-- (void) setToolTip: (NSString *) string forSegment: (NSInteger) segment;
+- (void) setMenu: (nullable NSMenu *) menu forSegment: (NSInteger) segment;
+- (void) setToolTip: (nullable NSString *) string forSegment: (NSInteger) segment;
 - (void) setWidth: (CGFloat) width forSegment: (NSInteger) segment;
 - (void) setImageScaling: (NSImageScaling) value
               forSegment: (NSInteger) segment;
 
 - (BOOL) selectSegmentWithTag: (NSInteger) tag;
 - (void) setSelected: (BOOL) flag forSegment: (NSInteger) segment;
-- (void) setSelectedSegment: (NSInteger) segment;
 
 @end
+
+NS_ASSUME_NONNULL_END

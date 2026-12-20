@@ -309,11 +309,21 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
             // Draw the gutter and checkmark (if any)
             CENTER_PART_RECT_VERTICALLY(
                     [[self graphicsStyle] menuItemGutterSize]);
-            if ([item state] || _initialSelectedIndex == i) {
+            NSImage *stateImage = nil;
+            if ([item state] == NSControlStateValueOn)
+                stateImage = [item onStateImage];
+            else if ([item state] == NSControlStateValueMixed)
+                stateImage = [item mixedStateImage];
+            else if (_initialSelectedIndex == i)
+                stateImage = [item onStateImage];
+            else
+                stateImage = [item offStateImage];
+            if (stateImage != nil) {
                 [[self graphicsStyle] drawMenuGutterInRect: partRect];
-                [[self graphicsStyle] drawMenuCheckmarkInRect: partRect
-                                                      enabled: showsEnabled
-                                                     selected: selected];
+                [[self graphicsStyle] drawMenuStateImage: stateImage
+                                                 inRect: partRect
+                                                enabled: showsEnabled
+                                               selected: selected];
             }
 
             partRect.origin.x += [[self graphicsStyle] menuItemGutterGap];
@@ -517,7 +527,6 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
     } state = STATE_FIRSTMOUSEDOWN;
     NSPoint firstLocation, point = [event locationInWindow];
     NSInteger initialSelectedIndex = _selectedIndex;
-    firstLocation = point;
 
     // Make sure we get mouse moved events, too, so we can respond apporpiately
     // to click-click actions as well as of click-and-drag
@@ -526,6 +535,9 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
 
     // point comes in on controls window
     point = [[event window] convertBaseToScreen: point];
+    // Movement is measured against the pointer's screen position, which is
+    // what -[NSEvent mouseLocation] gives below.
+    firstLocation = point;
     point = [[self window] convertScreenToBase: point];
     point = [self convertPoint: point fromView: nil];
 

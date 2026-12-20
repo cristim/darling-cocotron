@@ -18,17 +18,39 @@
 */
 
 #import <AppKit/NSVisualEffectView.h>
+#import <AppKit/NSColor.h>
+#import <AppKit/NSGraphics.h>
 
 @implementation NSVisualEffectView
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+@synthesize material = _material;
+@synthesize blendingMode = _blendingMode;
+@synthesize state = _state;
+@synthesize maskImage = _maskImage;
+@synthesize emphasized = _emphasized;
+
+- (void) dealloc {
+    [_maskImage release];
+    [super dealloc];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (instancetype) initWithFrame: (NSRect) frame {
+    self = [super initWithFrame: frame];
+    if (self) {
+        _material = NSVisualEffectMaterialWindowBackground;
+        _blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        _state = NSVisualEffectStateFollowsWindowActiveState;
+    }
+    return self;
+}
+
+- (BOOL) isOpaque {
+    return YES;
+}
+
+- (void) drawRect: (NSRect) rect {
+    [[NSColor windowBackgroundColor] setFill];
+    NSRectFill(rect);
 }
 
 @end

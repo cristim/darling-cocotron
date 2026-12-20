@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSAttributedString.h>
 #import <AppKit/NSFont.h>
 #import <AppKit/NSFontFamily.h>
 #import <AppKit/NSFontManager.h>
@@ -27,6 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSNibLoading.h>
 #import <AppKit/NSRaise.h>
+#import <Onyx2D/O2Font_freetype.h>
 
 @implementation NSFontManager
 
@@ -62,12 +64,20 @@ static Class _fontPanelFactory;
     return _delegate;
 }
 
+- target {
+    return _target;
+}
+
 - (SEL) action {
     return _action;
 }
 
 - (void) setDelegate: delegate {
     _delegate = delegate;
+}
+
+- (void) setTarget: target {
+    _target = target;
 }
 
 - (void) setAction: (SEL) value {
@@ -160,6 +170,18 @@ static Class _fontPanelFactory;
 
 - (NSArray *) availableMembersOfFontFamily: (NSString *) familyName {
     NSMutableArray *result = [NSMutableArray array];
+    if (familyName == nil)
+        return result;
+    // -fontFamilyWithName: pretends to have any family, which would list the
+    // fallback font's faces for a name that is not installed.
+    if (![[NSFontFamily allFontFamilyNames] containsObject: familyName]) {
+        // The families every macOS provides (Times, Helvetica, ...) have members
+        // when an installed family stands in for them.
+        NSString *installed = O2FontCopyInstalledFamilyForStandardFamily(familyName);
+        if (installed == nil)
+            return result;
+        familyName = [installed autorelease];
+    }
     NSFontFamily *family = [NSFontFamily fontFamilyWithName: familyName];
     NSArray *typefaces = [family typefaces];
     int i, count = [typefaces count];
@@ -168,13 +190,22 @@ static Class _fontPanelFactory;
         NSFontTypeface *typeface = [typefaces objectAtIndex: i];
         NSString *name = [typeface name];
         NSString *traitName = [typeface traitName];
+        NSFontTraitMask traits = [typeface traits];
+        // The weight scale runs from 0 to 15, 5 being the normal weight and 9
+        // bold.
+        int weight = (traits & NSBoldFontMask) ? 9 : 5;
+
+        if (name == nil)
+            name = familyName;
+        if (traitName == nil)
+            traitName = @"Regular";
 
         // Callers expect an array of four objects
         [result addObject: [NSArray arrayWithObjects: name, traitName,
                                                       [NSNumber
-                                                              numberWithInt: 0],
+                                                              numberWithInt: weight],
                                                       [NSNumber
-                                                              numberWithInt: 0],
+                                                              numberWithUnsignedInteger: traits],
                                                       nil]];
     }
 
@@ -282,10 +313,28 @@ static Class _fontPanelFactory;
     return _panel;
 }
 
+- (void) dealloc {
+    [NS_EXTRA(NSFontManager, self)->_fontMenu release];
+    NS_EXTRA_FREE(NSFontManager, self);
+    [super dealloc];
+}
+
+- (void) setFontMenu: (NSMenu *) newMenu {
+    newMenu = [newMenu retain];
+    [NS_EXTRA(NSFontManager, self)->_fontMenu release];
+    NS_EXTRA(NSFontManager, self)->_fontMenu = newMenu;
+}
+
+- (NSMenu *) fontMenu: (BOOL) create {
+    // GUESS: the documentation says create == YES builds the menu when there is none; Darling
+    // has no default Font menu, so this answers nil then, as it does for create == NO.
+    return NS_EXTRA(NSFontManager, self)->_fontMenu;
+}
+
 - (BOOL) sendAction {
     return [NSApp sendAction: _action
-                          to: nil
-                        from: [NSFontManager sharedFontManager]];
+                          to: _target
+                        from: self];
 }
 
 - (BOOL) isEnabled {
@@ -366,6 +415,12 @@ static Class _fontPanelFactory;
     [self _configureMenu: [NSApp mainMenu] forFont: font];
 }
 
+- (void) setSelectedAttributes: (NSDictionary *) attributes isMultiple: (BOOL) flag {
+    NSFont *font = [attributes objectForKey: NSFontAttributeName];
+    if (font != nil)
+        [self setSelectedFont: font isMultiple: flag];
+}
+
 - (void) _udpdateSelectedFont {
     if (_selectedFont) {
         NSFont *font = [self convertFont: _selectedFont];
@@ -432,7 +487,7 @@ static Class _fontPanelFactory;
              toHaveTrait: (NSFontTraitMask) addTraits
 {
     NSFontFamily *family =
-            [NSFontFamily fontFamilyWithTypefaceName: [font fontName]];
+            [NSFontFamily fontFamilyForFontName: [font fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [font fontName]];
     NSFontTraitMask traits = [typeface traits];
 
@@ -464,7 +519,7 @@ static Class _fontPanelFactory;
     }
 
     NSFontFamily *family =
-            [NSFontFamily fontFamilyWithTypefaceName: [font fontName]];
+            [NSFontFamily fontFamilyForFontName: [font fontName]];
     NSFontTypeface *typeface = [family typefaceWithName: [font fontName]];
     NSFontTraitMask traits = [typeface traits];
     NSFontTypeface *newface;
@@ -477,6 +532,12 @@ static Class _fontPanelFactory;
         traits &= ~NSBoldFontMask;
     if (addTraits & NSUnitalicFontMask)
         traits &= ~NSItalicFontMask;
+
+    // A font that already has the requested traits is returned as it is: the
+    // face found for the trait mask can be another face of the family, with a
+    // different name.
+    if (traits == [typeface traits] && typeface != nil)
+        return font;
 
     newface = [family typefaceWithTraits: traits];
 
@@ -497,6 +558,8 @@ static Class _fontPanelFactory;
     NSFontFamily *family = [NSFontFamily fontFamilyWithName: [font familyName]];
     NSFontTypeface *typeface = [family typefaceWithName: [font fontName]];
     NSFontTraitMask traits = [typeface traits];
+    if ((traits & trait) == 0)
+        return font; // it has none of these traits already
     traits &= ~trait; // remove the traits
     NSFontTypeface *newface;
 

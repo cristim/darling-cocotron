@@ -19,23 +19,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSMenuItemCell.h>
 
+#import <AppKit/AppKitIvarLayout.h>
 @class NSMenuItem;
 
-typedef enum {
+APPKIT_EXPORT NSNotificationName NSPopUpButtonCellWillPopUpNotification;
+
+typedef NS_ENUM(NSUInteger, NSPopUpArrowPosition) {
     NSPopUpNoArrow = 0,
     NSPopUpArrowAtCenter = 1,
     NSPopUpArrowAtBottom = 2
-} NSPopUpArrowPosition;
+};
 
+// Legacy ObjC ABI (i386): instance size must stay 0x80, Apple's; an
+// application's subclass is laid out right after it. New state goes to a
+// side structure, never to a larger ivar block.
 @interface NSPopUpButtonCell : NSMenuItemCell {
     NSMenu *_menu;
     NSInteger _selectedIndex;
-    BOOL _pullsDown;
-    BOOL _autoenablesItems;
-    BOOL _usesItemFromMenu;
-    NSPopUpArrowPosition _arrowPosition;
-    NSRectEdge _preferredEdge;
-    BOOL _syncTitleNeeded;
+    NS_EXTRA_IVARS_BEGIN(NSPopUpButtonCell)
+        BOOL _pullsDown;
+        BOOL _autoenablesItems;
+        BOOL _usesItemFromMenu;
+        NSPopUpArrowPosition _arrowPosition;
+        NSRectEdge _preferredEdge;
+        BOOL _syncTitleNeeded;
+        BOOL _altersStateOfSelectedItem;
+    NS_EXTRA_IVARS_END(NSPopUpButtonCell)
 }
 
 - initTextCell: (NSString *) string pullsDown: (BOOL) pullDown;
@@ -45,6 +54,9 @@ typedef enum {
 - (NSMenu *) menu;
 - (BOOL) autoenablesItems;
 - (NSRectEdge) preferredEdge;
+- (BOOL) usesItemFromMenu;
+// Whether the selected item of a pop-up (not pull-down) menu is the one with the on state.
+@property BOOL altersStateOfSelectedItem;
 
 - (NSArray *) itemArray;
 - (NSInteger) numberOfItems;
@@ -68,6 +80,7 @@ typedef enum {
 - (void) setMenu: (NSMenu *) menu;
 - (void) setAutoenablesItems: (BOOL) value;
 - (void) setPreferredEdge: (NSRectEdge) edge;
+- (void) setUsesItemFromMenu: (BOOL) flag;
 
 - (void) addItemWithTitle: (NSString *) title;
 - (void) addItemsWithTitles: (NSArray *) titles;

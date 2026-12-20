@@ -18,15 +18,52 @@
 */
 
 #import <Foundation/NSObject.h>
+#import <AppKit/AppKitIvarLayout.h>
+#include <sys/types.h>
 
-typedef enum {
+@class NSString, NSURL, NSImage;
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, NSApplicationActivationPolicy) {
     NSApplicationActivationPolicyRegular,
     NSApplicationActivationPolicyAccessory,
     NSApplicationActivationPolicyProhibited
-} NSApplicationActivationPolicy;
+};
 
-@interface NSRunningApplication : NSObject
+typedef NS_OPTIONS(NSUInteger, NSApplicationActivationOptions) {
+    NSApplicationActivateAllWindows = 1 << 0,
+    NSApplicationActivateIgnoringOtherApps = 1 << 1,
+};
+
+@interface NSRunningApplication : NSObject {
+    pid_t _processIdentifier;
+    NS_LEGACY_IVAR_PAD(_NSRunningApplicationReserved, 72)
+}
 
 + (NSArray<NSRunningApplication *> *) runningApplicationsWithBundleIdentifier: (NSString *) bundleIdentifier;
++ (nullable instancetype) runningApplicationWithProcessIdentifier: (pid_t) pid;
++ (__kindof NSRunningApplication *) currentApplication;
+
+@property(readonly) pid_t processIdentifier;
+@property(nullable, readonly, copy) NSString *bundleIdentifier;
+@property(nullable, readonly, copy) NSString *localizedName;
+@property(readonly, getter=isTerminated) BOOL terminated;
+// Whether this is the application that has the input focus, and the one that owns the menu bar.
+@property(readonly, getter=isActive) BOOL active;
+@property(readonly) BOOL ownsMenuBar;
+@property(readonly, getter=isHidden) BOOL hidden;
+@property(readonly) NSApplicationActivationPolicy activationPolicy;
+@property(nullable, readonly, copy) NSURL *bundleURL;
+@property(nullable, readonly, strong) NSImage *icon;
+
+- (BOOL) activateWithOptions: (NSApplicationActivationOptions) options;
+- (BOOL) hide;
+- (BOOL) unhide;
+- (BOOL) terminate;
+- (BOOL) activateFromApplication: (NSRunningApplication *) application
+                         options: (NSApplicationActivationOptions) options;
 
 @end
+
+NS_ASSUME_NONNULL_END

@@ -27,15 +27,120 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSScroller.h>
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSUserDefaults.h>
+
+// Private: coordinates a scroll view's two scrollers. Apps create one, set its
+// delegate and ask for the scroller layout direction.
+@interface NSScrollerImpPair : NSObject {
+    id _delegate;
+    NSScrollerStyle _scrollerStyle;
+    id _verticalScrollerImp;
+    id _horizontalScrollerImp;
+}
+@property (assign) id delegate;
+@property NSScrollerStyle scrollerStyle;
+@property (retain) id verticalScrollerImp;
+@property (retain) id horizontalScrollerImp;
+@end
+
+@implementation NSScrollerImpPair
+
+@synthesize delegate = _delegate;
+@synthesize scrollerStyle = _scrollerStyle;
+@synthesize verticalScrollerImp = _verticalScrollerImp;
+@synthesize horizontalScrollerImp = _horizontalScrollerImp;
+
+- (void) dealloc {
+    [_verticalScrollerImp release];
+    [_horizontalScrollerImp release];
+    [super dealloc];
+}
+
+- (instancetype) init {
+    self = [super init];
+    if (self != nil)
+        _scrollerStyle = [NSScroller preferredScrollerStyle];
+    return self;
+}
+
++ (NSUserInterfaceLayoutDirection) scrollerLayoutDirection {
+    return NSUserInterfaceLayoutDirectionLeftToRight;
+}
+
+- (void) flashScrollers {
+    // Legacy scrollers remain visible; refresh both painters when an app
+    // requests the transient overlay flash used by Apple's implementation.
+    [_verticalScrollerImp setNeedsDisplay: YES];
+    [_horizontalScrollerImp setNeedsDisplay: YES];
+}
+
+- (void) contentAreaDidResize {
+    [_verticalScrollerImp setNeedsDisplay: YES];
+    [_horizontalScrollerImp setNeedsDisplay: YES];
+}
+
+- (void) movedToNewWindow {
+    // Scroller appearance may change with its window. Both painters should be
+    // redrawn after a scroll view is attached to another window.
+    [self contentAreaDidResize];
+}
+
+- (void) mouseExitedContentArea {
+    // Legacy scrollers do not use hover visibility, but the painters need a
+    // redraw after a tracking transition.
+    [self contentAreaDidResize];
+}
+
+- (void) contentAreaWillDraw {
+    // Legacy scrollers paint with their owning view's display pass.
+}
+
+- (void) contentAreaScrolled {
+    // Clients report each scroll through this, with no argument, so the imp
+    // pair redraws its painters.
+    [self contentAreaDidResize];
+}
+
+@end
 
 @implementation NSScroller
+
+// Operated at once: the click that activates the window is delivered to it
+// (see -[NSWindow sendEvent:]).
+- (BOOL) acceptsFirstMouse: (NSEvent *) event {
+    return YES;
+}
+
+NS_EXTRA_DEALLOC(NSScroller)
 
 + (CGFloat) scrollerWidth {
     return [[NSDisplay currentDisplay] scrollerWidth];
 }
 
 + (NSScrollerStyle) preferredScrollerStyle {
-    NSUnimplementedMethod();
+    // The "Show scroll bars" setting. Its automatic choice depends on
+    // whether a trackpad is in use, which is not known here, so it gives
+    // the scrollers a mouse gets.
+    NSString *setting = [[NSUserDefaults standardUserDefaults]
+            stringForKey: @"AppleShowScrollBars"];
+
+    if ([setting isEqualToString: @"WhenScrolling"])
+        return NSScrollerStyleOverlay;
+    return NSScrollerStyleLegacy;
+}
+
+// Legacy scrollers are 15 points thick for the regular control size and 11 for the small and mini sizes;
+// overlay scrollers are 16 and 14 points.
+// QUIRK: the widths are not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2), probe
+// mac-probes/aqua-scroller-divider.m. Test: tests/appkit-scroller-parts.m (test_quirk_scroller_widths)
++ (CGFloat) scrollerWidthForControlSize: (NSControlSize) controlSize
+                          scrollerStyle: (NSScrollerStyle) scrollerStyle
+{
+    BOOL regular = controlSize == NSControlSizeRegular;
+
+    if (scrollerStyle == NSScrollerStyleOverlay)
+        return regular ? 16 : 14;
+    return regular ? 15 : 11;
 }
 /* OS X has a global default "AppleScrollBarVariant" with the values: Single,
  DoubleMin, DoubleMax, and DoubleBoth This controls the default position of the
@@ -61,21 +166,48 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
     [super initWithCoder: coder];
 
     if ([coder allowsKeyedCoding]) {
-        sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
+        NS_EXTRA(NSScroller, self)->sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
         _floatValue = 0;
         _knobProportion = 0;
         [self checkSpaceForParts];
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        // Layout per class version as recorded from Mac archives: the target, the value,
+        // the knob proportion and the action, then up to version 16 a short and from 17
+        // two separate bytes. The first byte and the short have an unknown meaning. In
+        // the second byte, bits 5-6 hold the control size and the low two bits the arrows
+        // position (only the values for the default and for none were observed).
+        NSInteger version = [coder versionForClassName: @"NSScroller"];
+        NS_EXTRA(NSScroller, self)->sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
+        _floatValue = 0;
+        _knobProportion = 0;
+
+        id target = [coder decodeObject];
+        float floatVal = 0, knobProp = 0;
+        SEL action = NULL;
+        char unknownByte = 0, flagsByte = 0;
+
+        if (version >= 17) {
+            [coder decodeValuesOfObjCTypes: "ff:", &floatVal, &knobProp, &action];
+            [coder decodeValuesOfObjCTypes: "c", &unknownByte];
+            [coder decodeValuesOfObjCTypes: "c", &flagsByte];
+        } else {
+            short unknownShort = 0;
+            [coder decodeValuesOfObjCTypes: "ff:s", &floatVal, &knobProp, &action, &unknownShort];
+        }
+        _floatValue = floatVal;
+        _knobProportion = knobProp;
+        NS_EXTRA(NSScroller, self)->_controlSize = (NSControlSize) ((flagsByte >> 5) & 3);
+        NS_EXTRA(NSScroller, self)->_arrowsPosition = (flagsByte & 3) == 2 ? NSScrollerArrowsNone : NSScrollerArrowsMaxEnd;
+        [self setTarget: target];
+        [self setAction: action];
+        [self checkSpaceForParts];
     }
     return self;
 }
 
 - initWithFrame: (NSRect) frame {
     [super initWithFrame: frame];
-    sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
+    NS_EXTRA(NSScroller, self)->sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
     _floatValue = 0;
     _knobProportion = 0;
     [self checkSpaceForParts];
@@ -94,38 +226,39 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
     return NO;
 }
 
-- (void) setFrame: (NSRect) frame {
-    [super setFrame: frame];
+// -setFrame: goes through -setFrameSize: as well.
+- (void) setFrameSize: (NSSize) size {
+    [super setFrameSize: size];
     [self checkSpaceForParts];
 }
 
 - (id) target {
-    return _target;
+    return NS_EXTRA(NSScroller, self)->_target;
 }
 
 - (void) setTarget: (id) target {
-    _target = target;
+    NS_EXTRA(NSScroller, self)->_target = target;
 }
 
 - (SEL) action {
-    return _action;
+    return NS_EXTRA(NSScroller, self)->_action;
 }
 
 - (void) setAction: (SEL) action {
-    _action = action;
+    NS_EXTRA(NSScroller, self)->_action = action;
 }
 
 - (BOOL) isEnabled {
-    return _isEnabled;
+    return NS_EXTRA(NSScroller, self)->_isEnabled;
 }
 
 - (void) setEnabled: (BOOL) flag {
-    _isEnabled = flag;
+    NS_EXTRA(NSScroller, self)->_isEnabled = flag;
     [self setNeedsDisplay: YES];
 }
 
 - (BOOL) isVertical {
-    return sFlags.isHoriz ? NO : YES;
+    return NS_EXTRA(NSScroller, self)->sFlags.isHoriz ? NO : YES;
 }
 
 - (float) floatValue {
@@ -136,16 +269,40 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
     return _knobProportion;
 }
 
+- (void) setKnobProportion: (CGFloat) proportion {
+    _knobProportion = MIN(1.0, MAX(0.0, proportion));
+    [self setNeedsDisplay: YES];
+}
+
 - (NSScrollArrowPosition) arrowsPosition {
-    return _arrowsPosition;
+    return NS_EXTRA(NSScroller, self)->_arrowsPosition;
+}
+
+- (NSControlTint) controlTint {
+    return NS_EXTRA(NSScroller, self)->_controlTint;
+}
+
+- (void) setControlTint: (NSControlTint) tint {
+    NS_EXTRA(NSScroller, self)->_controlTint = tint;
+    [self setNeedsDisplay: YES];
 }
 
 - (NSControlSize) controlSize {
-    return _controlSize;
+    return NS_EXTRA(NSScroller, self)->_controlSize;
 }
 
 - (NSScrollerStyle) scrollerStyle {
-    return _scrollerStyle;
+    return NS_EXTRA(NSScroller, self)->_scrollerStyle;
+}
+
+- (NSScrollerKnobStyle) knobStyle {
+    return NS_EXTRA(NSScroller, self)->_knobStyle;
+}
+
+- (id) scrollerImp {
+    // Cocotron draws the scroller directly; there is no separate painter
+    // object as in AppKit's private NSScrollerImp implementation.
+    return self;
 }
 
 
@@ -185,16 +342,21 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
 }
 
 - (void) setArrowsPosition: (NSScrollArrowPosition) position {
-    _arrowsPosition = position;
+    NS_EXTRA(NSScroller, self)->_arrowsPosition = position;
 }
 
 - (void) setControlSize: (NSControlSize) value {
-    _controlSize = value;
+    NS_EXTRA(NSScroller, self)->_controlSize = value;
     [self setNeedsDisplay: YES];
 }
 
 - (void) setScrollerStyle: (NSScrollerStyle) style {
-    _scrollerStyle = style;
+    NS_EXTRA(NSScroller, self)->_scrollerStyle = style;
+}
+
+- (void) setKnobStyle: (NSScrollerKnobStyle) style {
+    NS_EXTRA(NSScroller, self)->_knobStyle = style;
+    [self setNeedsDisplay: YES];
 }
 
 - (NSRect) frameOfDecrementPage {
@@ -249,143 +411,123 @@ static inline CGFloat roundFloat(CGFloat value) {
     return (int) value;
 }
 
+// The scroller's own geometry along its length: the knob's travel starts and ends two points inside the
+// slot, and the knob is as long as the knob proportion of that travel, and at least 20 points.
+// QUIRK: not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2) of the part
+// rectangles of enabled legacy scrollers 60, 120 and 300 points long, with knob proportions 0.05 to 1 and
+// values 0, 0.25, 0.5 and 1 (probe mac-probes/ua5-scroller-parts.m): the knob is floor(proportion x
+// (length - 4)) long, 20 at least; its position is 2 + (length - 4 - length of knob before rounding) x
+// value, rounded up; the page before it ends at that position rounded down and the
+// page after it starts at the end of the knob rounded up. A scroller shows no arrow buttons (the line
+// parts are empty), also when it is not enabled, and its knob rectangle is the same when it is not
+// enabled. Known deviation: where the position has a fraction, macOS rounds it up or down by a rule not
+// found, so the knob can be one point off. Test: tests/appkit-scroller-parts.m (test_quirk_scroller_part_geometry)
+static void scrollerKnobGeometry(CGFloat length, CGFloat proportion, CGFloat value, CGFloat *knobStart,
+                                 CGFloat *knobLength, CGFloat *positionBeforeRounding,
+                                 CGFloat *lengthBeforeRounding) {
+    CGFloat travel = MAX(length - 4, 0);
+    CGFloat rawLength = MIN(MAX(proportion * travel, 20), MAX(travel, 0));
+    CGFloat rawStart = 2 + (travel - rawLength) * value;
+
+    *lengthBeforeRounding = rawLength;
+    *positionBeforeRounding = rawStart;
+    *knobLength = floor(rawLength);
+    *knobStart = ceil(rawStart);
+}
+
 - (NSRect) rectForPart: (NSScrollerPart) part {
     NSRect bounds = [self bounds];
-    NSRect decLine = bounds;
-    NSRect incLine;
-    NSRect knobSlot = bounds;
-    NSRect knob;
-    NSRect result = NSZeroRect;
+    BOOL vertical = [self isVertical];
+    CGFloat length = vertical ? bounds.size.height : bounds.size.width;
+    CGFloat knobStart, knobLength, rawStart, rawLength;
 
-    if ([self isVertical]) {
-        if (_arrowsPosition == NSScrollerArrowsNone) {
-            decLine = NSZeroRect;
-            incLine = NSZeroRect;
-        } else {
-            decLine.size.height = decLine.size.width;
-            if (decLine.size.height * 2 > bounds.size.height)
-                decLine.size.height = floor(bounds.size.height / 2);
+    scrollerKnobGeometry(length, _knobProportion, _floatValue, &knobStart, &knobLength, &rawStart, &rawLength);
 
-            incLine = decLine;
-
-            if (appleScrollBarVariant(self) == NSAppleScrollBarVariantSingle) {
-                incLine.origin.y = bounds.size.height - incLine.size.height;
-                knobSlot.origin.y += decLine.size.height;
-                knobSlot.size.height -=
-                        decLine.size.height + incLine.size.height;
-            } else {
-                knobSlot.size.height -=
-                        decLine.size.height + incLine.size.height;
-
-                if (_arrowsPosition == NSScrollerArrowsMaxEnd) {
-                    incLine.origin.y = bounds.size.height - incLine.size.height;
-                    decLine.origin.y = incLine.origin.y - decLine.size.height;
-                } else if (_arrowsPosition == NSScrollerArrowsMinEnd) {
-                    incLine.origin.y = NSMaxY(decLine);
-                    knobSlot.origin.y = NSMaxY(incLine);
-                }
-            }
-        }
-
-        knob = knobSlot;
-        knob.size.height = roundFloat(knobSlot.size.height * _knobProportion);
-        if (knob.size.height < knob.size.width)
-            knob.size.height = knob.size.width;
-        knob.origin.y +=
-                floor((knobSlot.size.height - knob.size.height) * _floatValue);
-
-        if (floor(knob.size.height) >= floor(knobSlot.size.height))
-            knob = NSZeroRect;
-    } else {
-        if (_arrowsPosition == NSScrollerArrowsNone) {
-            decLine = NSZeroRect;
-            incLine = NSZeroRect;
-        } else {
-            decLine.size.width = decLine.size.height;
-            if (decLine.size.width * 2 > bounds.size.width)
-                decLine.size.width = floor(bounds.size.width / 2);
-
-            incLine = decLine;
-            incLine.origin.x = bounds.size.width - incLine.size.width;
-        }
-
-        knobSlot.origin.x += decLine.size.width;
-        knobSlot.size.width -= decLine.size.width + incLine.size.width;
-
-        knob = knobSlot;
-        knob.size.width = roundFloat(knobSlot.size.width * _knobProportion);
-        if (knob.size.width < knob.size.height)
-            knob.size.width = knob.size.height;
-        knob.origin.x +=
-                floor((knobSlot.size.width - knob.size.width) * _floatValue);
-        if (floor(knob.size.width) >= floor(knobSlot.size.width))
-            knob = NSZeroRect;
-    }
+    CGFloat start = 0, size = 0;
 
     switch (part) {
-    case NSScrollerNoPart:
-        result = NSZeroRect;
-        break;
-
-    case NSScrollerKnob:
-        result = [self isEnabled] ? knob : NSZeroRect;
-        break;
-
     case NSScrollerKnobSlot:
-        result = knobSlot;
+        start = 0;
+        size = length;
         break;
-
-    case NSScrollerIncrementLine:
-        result = incLine;
+    case NSScrollerKnob:
+        start = knobStart;
+        size = knobLength;
         break;
-
-    case NSScrollerDecrementLine:
-        result = decLine;
-        break;
-
-    case NSScrollerIncrementPage:
-        result = [self frameOfIncrementPage];
-        break;
-
     case NSScrollerDecrementPage:
-        result = [self frameOfDecrementPage];
+        start = 0;
+        size = floor(rawStart);
+        break;
+    case NSScrollerIncrementPage: {
+        CGFloat end = ceil(rawStart + rawLength);
+
+        start = end;
+        size = MAX(length - end, 0);
         break;
     }
-
-    result = [self centerScanRect: result];
-
-    return result;
+    default:
+        return NSZeroRect;
+    }
+    if (vertical)
+        return NSMakeRect(bounds.origin.x, bounds.origin.y + start, bounds.size.width, size);
+    return NSMakeRect(bounds.origin.x + start, bounds.origin.y, size, bounds.size.height);
 }
 
 - (void) checkSpaceForParts {
-    sFlags.partsUsable = NSAllScrollerParts;
+    NS_EXTRA(NSScroller, self)->sFlags.partsUsable = NSAllScrollerParts;
 }
 
 - (NSUsableScrollerParts) usableParts {
-    return sFlags.partsUsable;
+    return NS_EXTRA(NSScroller, self)->sFlags.partsUsable;
 }
 
 - (void) highlight: (BOOL) flag {
-    if (_isHighlighted != flag) {
-        _isHighlighted = flag;
+    if (NS_EXTRA(NSScroller, self)->_isHighlighted != flag) {
+        NS_EXTRA(NSScroller, self)->_isHighlighted = flag;
         [self setNeedsDisplay: YES];
     }
 }
 
 - (void) drawKnobSlotInRect: (NSRect) rect highlight: (BOOL) flag {
+    if (!NSIsEmptyRect(rect))
+        [[self graphicsStyle] drawScrollerTrackInRect: rect vertical: [self isVertical]];
 }
 
 - (void) drawParts {
     // do nothing
 }
 
+// The knob is drawn for the scroller artwork of the control size and style, which lies against the far edge
+// (the right, or the bottom) of the scroller; a thinner scroller cuts off the near side of it.
+// QUIRK: not documented. Evidence: macOS 10.14.4 draws a regular knob in an 11 point scroller and a small
+// one in a 15 point scroller that way (tier 2, probe mac-probes/aqua-scroller-divider-mixed.m).
+// Test: tests/appkit-scroller-parts.m (test_quirk_scroller_control_sizes)
+- (NSRect) _knobArtworkRect: (NSRect) knob {
+    CGFloat thickness = [NSScroller scrollerWidthForControlSize: [self controlSize]
+                                                  scrollerStyle: [self scrollerStyle]];
+
+    if ([self isVertical]) {
+        knob.origin.x = NSMaxX(knob) - thickness;
+        knob.size.width = thickness;
+    } else {
+        knob.origin.y = NSMaxY(knob) - thickness;
+        knob.size.height = thickness;
+    }
+    return knob;
+}
+
 - (void) drawKnob {
     NSRect knob = [self rectForPart: NSScrollerKnob];
 
-    if (!NSIsEmptyRect(knob))
+    if (![self isEnabled] || NSIsEmptyRect(knob))
+        return;
+    knob = [self _knobArtworkRect: knob];
+    if ([self scrollerStyle] == NSScrollerStyleOverlay)
+        [[self graphicsStyle] drawOverlayScrollerKnobInRect: knob vertical: [self isVertical]];
+    else
         [[self graphicsStyle] drawScrollerKnobInRect: knob
                                             vertical: [self isVertical]
-                                           highlight: _isHighlighted];
+                                           highlight: NS_EXTRA(NSScroller, self)->_isHighlighted];
 }
 
 - (void) drawArrow: (NSScrollerArrow) arrow highlight: (BOOL) highlight {
@@ -402,53 +544,38 @@ static inline CGFloat roundFloat(CGFloat value) {
 }
 
 - (void) drawRect: (NSRect) rect {
-    NSRect decPage = [self rectForPart: NSScrollerDecrementPage];
-    NSRect incPage = [self rectForPart: NSScrollerIncrementPage];
-    NSRect slot = [self rectForPart: NSScrollerKnobSlot];
-    NSRect knob = [self rectForPart: NSScrollerKnob];
-    BOOL high;
-
-    high = (_hitPart == NSScrollerIncrementLine) && _isHighlighted;
-    [self drawArrow: NSScrollerIncrementArrow highlight: high];
-    high = (_hitPart == NSScrollerDecrementLine) && _isHighlighted;
-    [self drawArrow: NSScrollerDecrementArrow highlight: high];
-
-    if (!NSIsEmptyRect(decPage))
-        [[self graphicsStyle] drawScrollerTrackInRect: decPage
-                                             vertical: [self isVertical]
-                                             upOrLeft: YES];
-
-    if (!NSIsEmptyRect(incPage))
-        [[self graphicsStyle] drawScrollerTrackInRect: incPage
-                                             vertical: [self isVertical]
-                                             upOrLeft: NO];
-
-    if (NSIsEmptyRect(knob) && !NSIsEmptyRect(slot))
-        [[self graphicsStyle] drawScrollerTrackInRect: slot
-                                             vertical: [self isVertical]];
+    // No arrow buttons: the line parts are empty, so nothing is drawn for them. An overlay scroller shows
+    // only its knob, over the content.
+    if ([self scrollerStyle] == NSScrollerStyleLegacy)
+        [self drawKnobSlotInRect: [self rectForPart: NSScrollerKnobSlot] highlight: NO];
 
     [self drawKnob];
 }
 
 - (NSScrollerPart) hitPart {
-    return _hitPart;
+    return NS_EXTRA(NSScroller, self)->_hitPart;
 }
 
 - (NSScrollerPart) testPart: (NSPoint) point {
-    int part;
+    // The parts that lie inside the knob slot come before it, since the slot contains them. The
+    // NSScrollerPart constants are not in this order, so they are listed rather than counted.
+    static const NSScrollerPart order[] = {
+        NSScrollerIncrementLine, NSScrollerDecrementLine, NSScrollerKnob,
+        NSScrollerIncrementPage, NSScrollerDecrementPage, NSScrollerKnobSlot};
+    size_t i;
 
-    _hitPart = NSScrollerNoPart;
+    NS_EXTRA(NSScroller, self)->_hitPart = NSScrollerNoPart;
 
-    for (part = NSScrollerIncrementLine; part <= NSScrollerKnobSlot; part++) {
-        NSRect rect = [self rectForPart: part];
+    for (i = 0; i < sizeof(order) / sizeof(order[0]); i++) {
+        NSRect rect = [self rectForPart: order[i]];
 
         if (NSMouseInRect(point, rect, [self isFlipped])) {
-            _hitPart = part;
+            NS_EXTRA(NSScroller, self)->_hitPart = order[i];
             break;
         }
     }
 
-    return _hitPart;
+    return NS_EXTRA(NSScroller, self)->_hitPart;
 }
 
 - (void) trackKnob: (NSEvent *) event {
@@ -459,10 +586,11 @@ static inline CGFloat roundFloat(CGFloat value) {
     CGFloat totalSize;
     CGFloat startFloatValue = _floatValue;
 
+    // The knob travels from two points inside one end of the slot to two points inside the other.
     if ([self isVertical])
-        totalSize = slotRect.size.height - knobRect.size.height;
+        totalSize = slotRect.size.height - 4 - knobRect.size.height;
     else
-        totalSize = slotRect.size.width - knobRect.size.width;
+        totalSize = slotRect.size.width - 4 - knobRect.size.width;
 
     do {
         NSPoint point;
@@ -489,7 +617,7 @@ static inline CGFloat roundFloat(CGFloat value) {
 
         [self setNeedsDisplay: YES];
 
-        [self sendAction: _action to: _target];
+        [self sendAction: NS_EXTRA(NSScroller, self)->_action to: NS_EXTRA(NSScroller, self)->_target];
 
     } while ([event type] != NSLeftMouseUp);
 }
@@ -500,11 +628,11 @@ static inline CGFloat roundFloat(CGFloat value) {
 
     // fixup to make paging behavior available via the Alt key, like NEXTSTEP
     if (([event modifierFlags] & NSAlternateKeyMask) &&
-        (_hitPart == NSScrollerIncrementLine))
-        _hitPart = NSScrollerIncrementPage;
+        (NS_EXTRA(NSScroller, self)->_hitPart == NSScrollerIncrementLine))
+        NS_EXTRA(NSScroller, self)->_hitPart = NSScrollerIncrementPage;
     else if (([event modifierFlags] & NSAlternateKeyMask) &&
-             (_hitPart == NSScrollerDecrementLine))
-        _hitPart = NSScrollerDecrementPage;
+             (NS_EXTRA(NSScroller, self)->_hitPart == NSScrollerDecrementLine))
+        NS_EXTRA(NSScroller, self)->_hitPart = NSScrollerDecrementPage;
 
     // scroll every 1/2 second...
     [NSEvent startPeriodicEventsAfterDelay: 0.0 withPeriod: 0.05];
@@ -515,7 +643,7 @@ static inline CGFloat roundFloat(CGFloat value) {
 
         [self highlight: NSMouseInRect(point, rect, [self isFlipped])];
         if (NSMouseInRect(point, rect, [self isFlipped]))
-            [self sendAction: _action to: _target];
+            [self sendAction: NS_EXTRA(NSScroller, self)->_action to: NS_EXTRA(NSScroller, self)->_target];
 
         event = [[self window] nextEventMatchingMask: NSPeriodicMask |
                                                       NSLeftMouseUpMask |
@@ -559,10 +687,10 @@ static inline CGFloat roundFloat(CGFloat value) {
 
             // knobRect may now be different
             knobRect = [self rectForPart: NSScrollerKnob];
-            _hitPart = NSScrollerKnobSlot; // for scroll-to-click
+            NS_EXTRA(NSScroller, self)->_hitPart = NSScrollerKnobSlot; // for scroll-to-click
 
             [self highlight: YES];
-            [self sendAction: _action to: _target];
+            [self sendAction: NS_EXTRA(NSScroller, self)->_action to: NS_EXTRA(NSScroller, self)->_target];
         }
 
         event = [[self window] nextEventMatchingMask: NSLeftMouseUpMask |
@@ -622,8 +750,10 @@ static inline CGFloat roundFloat(CGFloat value) {
             _floatValue = 1.0;
 
         [self setNeedsDisplay: YES];
-        [self sendAction: _action to: _target];
+        [self sendAction: NS_EXTRA(NSScroller, self)->_action to: NS_EXTRA(NSScroller, self)->_target];
     }
 }
 
 @end
+
+NSNotificationName const NSPreferredScrollerStyleDidChangeNotification = @"NSPreferredScrollerStyleDidChangeNotification";

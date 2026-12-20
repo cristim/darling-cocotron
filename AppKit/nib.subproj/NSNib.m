@@ -26,17 +26,37 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSNibLoading.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSTableCornerView.h>
+#import <AppKit/NSToolbar.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSProcessInfo.h>
 #import <Foundation/NSURL.h>
+#import <UIFoundation/UIFoundation.h>
+#import <UIFoundation/UINibDecoder.h>
+#include <string.h>
 
 NSString *const NSNibOwner = @"NSOwner";
 NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
+
+@interface NSToolbar (NSNibConnections)
+- (void) _nibDidConnectObjects;
+@end
+
+// NSArchiver data starts with its typedstream signature; anything else is a keyed archive or a
+// NIBArchive.
+static BOOL NSNibDataIsKeyed(NSData *data) {
+    static const char typedstream[] = "\x04\x0bstreamtyped";
+    return !([data length] >= sizeof(typedstream) - 1 &&
+             memcmp([data bytes], typedstream, sizeof(typedstream) - 1) == 0);
+}
 
 @implementation NSNib
 
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         _data = [[coder decodeObjectForKey: @"NSNibFileData"] retain];
+        // A nib archived inside another nib (the nib of a table's cell views, for one) is
+        // instantiated like any other nib, so it has to know which kind of archive it holds.
+        _flags._isKeyed = NSNibDataIsKeyed(_data);
 
         // TODO: NSNibFileIsKeyed
         // NSNibFileUseParentBundle
@@ -63,6 +83,32 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
     return self;
 }
 
+// Nibs built for newer systems sit next to the plain keyedobjects.nib as keyedobjects-<version>.nib,
+// where the version is the minimum system version written as MMmmpp (101300 for 10.13). Returns
+// the newest one that this system can read, or nil when there is none.
++ (NSString *) _versionedKeyedObjectsPathInDirectory: (NSString *) directory {
+    NSOperatingSystemVersion os = [[NSProcessInfo processInfo] operatingSystemVersion];
+    long current = os.majorVersion * 10000 + os.minorVersion * 100 + os.patchVersion;
+    NSString *best = nil;
+    long bestVersion = 0;
+
+    for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath: directory
+                                                                               error: NULL]) {
+        if (![name hasPrefix: @"keyedobjects-"] || ![name hasSuffix: @".nib"])
+            continue;
+        NSString *digits = [name substringWithRange: NSMakeRange(13, [name length] - 13 - 4)];
+        NSScanner *scanner = [NSScanner scannerWithString: digits];
+        long long version;
+        if (![scanner scanLongLong: &version] || ![scanner isAtEnd] || version <= 0)
+            continue;
+        if (version <= current && version > bestVersion) {
+            best = name;
+            bestVersion = (long) version;
+        }
+    }
+    return best != nil ? [directory stringByAppendingPathComponent: best] : nil;
+}
+
 - initWithContentsOfFile: (NSString *) path {
 
     NIBDEBUG(@"initWithContentsOfFile: %@", path);
@@ -76,8 +122,10 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         return nil;
     }
     if (isDirectory) {
-        objects = [[path stringByAppendingPathComponent: @"keyedobjects"]
-                stringByAppendingPathExtension: @"nib"];
+        objects = [NSNib _versionedKeyedObjectsPathInDirectory: path];
+        if (objects == nil)
+            objects = [[path stringByAppendingPathComponent: @"keyedobjects"]
+                    stringByAppendingPathExtension: @"nib"];
 
         if ([[NSFileManager defaultManager] fileExistsAtPath: objects])
             _flags._isKeyed = TRUE;
@@ -102,6 +150,18 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
 
     _allObjects = [NSMutableArray new];
 
+    return self;
+}
+
+- initWithNibData: (NSData *) data bundle: (NSBundle *) bundle {
+    if (data == nil) {
+        [self release];
+        return nil;
+    }
+    _data = [data copy];
+    // The bundle is not kept, as for a nib read from a file.
+    _flags._isKeyed = NSNibDataIsKeyed(_data);
+    _allObjects = [NSMutableArray new];
     return self;
 }
 
@@ -148,10 +208,7 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
     return object;
 }
 
-- (void) unarchiver: (NSKeyedUnarchiver *) unarchiver
-        willReplaceObject: object
-               withObject: replacement
-{
+- (void) _replaceDecodedObject: object withObject: replacement {
     if (object != nil && replacement != nil) {
         NSUInteger index = [_allObjects indexOfObjectIdenticalTo: object];
         if (index != NSNotFound)
@@ -159,27 +216,66 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
     }
 }
 
+- (void) unarchiver: (NSKeyedUnarchiver *) unarchiver
+        willReplaceObject: object
+               withObject: replacement
+{
+    [self _replaceDecodedObject: object withObject: replacement];
+}
+
 - (NSDictionary *) externalNameTable {
     return _nameTable;
 }
 
 - (BOOL) instantiateNibWithExternalNameTable: (NSDictionary *) nameTable {
-
     NIBDEBUG(@"instantiateNibWithExternalNameTable: %@", nameTable);
 
+    _nameTable = [nameTable retain];
+    @try {
+        return [self _instantiateWithNameTable];
+    } @finally {
+        [_nameTable release];
+        _nameTable = nil;
+    }
+}
+
+- (BOOL) _instantiateWithNameTable {
     NSIBObjectData *objectData;
     @autoreleasepool {
-        _nameTable = [nameTable retain];
-
         NSCoder *unarchiver;
         int i, count;
         NSMenu *menu;
         NSArray *topLevelObjects;
 
-        if (_flags._isKeyed) {
-            NSKeyedUnarchiver *keyed;
-            unarchiver = keyed = [[[NSKeyedUnarchiver alloc]
-                    initForReadingWithData: _data] autorelease];
+        BOOL isNibArchive = UIDataLooksLikeNibArchive(_data);
+
+        if (isNibArchive) {
+            // The compact binary format ibtool writes for current deployment targets.
+            UINibDecoder *decoder = [[[UINibDecoder alloc] initForReadingWithData: _data] autorelease];
+            unarchiver = decoder;
+            [decoder setDelegate: (id) self];
+            [decoder setClass: [NSTableCornerView class]
+                 forClassName: @"_NSCornerView"];
+            [decoder setClass: [NSNibHelpConnector class]
+                 forClassName: @"NSIBHelpConnector"];
+
+            // Like macOS, a nib that cannot be read fails to instantiate without raising.
+            @try {
+                objectData = [decoder decodeObjectForKey: @"IB.objectdata"];
+            } @catch (NSException *exception) {
+                objectData = nil;
+            }
+        } else if (_flags._isKeyed) {
+            NSKeyedUnarchiver *keyed = nil;
+            @try {
+                keyed = [[[NSKeyedUnarchiver alloc] initForReadingWithData: _data] autorelease];
+            } @catch (NSException *exception) {
+                // Like the NIBArchive path: data that is not an archive (such as an empty file)
+                // fails to instantiate without raising.
+                return NO;
+            }
+            unarchiver = keyed;
+
             [keyed setDelegate: self];
 
             /*
@@ -187,10 +283,11 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
             - utf8 in the multinational panel
             - misaligned objects in boxes everywhere
             */
+
             [keyed setClass: [NSTableCornerView class]
-                    forClassName: @"_NSCornerView"];
+               forClassName: @"_NSCornerView"];
             [keyed setClass: [NSNibHelpConnector class]
-                    forClassName: @"NSIBHelpConnector"];
+               forClassName: @"NSIBHelpConnector"];
 
             objectData = [keyed decodeObjectForKey: @"IB.objectdata"];
         } else {
@@ -206,7 +303,38 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
             objectData = [unkeyed decodeObject];
         }
 
+        if (![objectData isKindOfClass: [NSIBObjectData class]])
+            return NO;
+
+        // NSArchiver data has no decoding delegate to collect the objects as they are decoded;
+        // the objects of the object table stand in for them, with the owner taking the place
+        // of its placeholder.
+        NSArray *unkeyedObjects = nil;
+        id formerOwner = nil;
+        if (!isNibArchive && !_flags._isKeyed) {
+            unkeyedObjects = [[objectData allObjects] retain];
+            formerOwner = [[objectData rootObject] retain];
+        }
+
         [objectData buildConnectionsWithNameTable: _nameTable];
+
+        // A toolbar asks its delegate for its default items once the delegate's own outlets are
+        // connected, before anything is awakened.
+        for (id object in _allObjects)
+            if ([object isKindOfClass: [NSToolbar class]])
+                [(NSToolbar *) object _nibDidConnectObjects];
+
+        if (unkeyedObjects != nil) {
+            id owner = [objectData rootObject];
+            for (id object in unkeyedObjects)
+                [_allObjects addObject: (object == formerOwner && owner != nil) ? owner : object];
+            // The owner is among the objects that are awakened even when the object table does
+            // not list its placeholder.
+            if (owner != nil && [_allObjects indexOfObjectIdenticalTo: owner] == NSNotFound)
+                [_allObjects addObject: owner];
+            [unkeyedObjects release];
+            [formerOwner release];
+        }
         if ((menu = [objectData mainMenu]) != nil) {
             // Rename the first item to have the application name.
             if ([menu numberOfItems] > 0) {
@@ -220,6 +348,14 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         }
 
         topLevelObjects = [objectData topLevelObjects];
+        // Objects the caller passed in stand for nib placeholders; like File's Owner they
+        // aren't top-level objects of the nib.
+        NSArray *externalObjects = [_nameTable allValues];
+        NSMutableArray *nibTopLevelObjects = [NSMutableArray array];
+        for (id object in topLevelObjects)
+            if ([externalObjects indexOfObjectIdenticalTo: object] == NSNotFound)
+                [nibTopLevelObjects addObject: object];
+        topLevelObjects = nibTopLevelObjects;
 
         // Top-level objects are always retained - this echoes observed Cocoa
         // behaviour
@@ -256,9 +392,6 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
         [[objectData visibleWindows]
                 makeObjectsPerformSelector: @selector(makeKeyAndOrderFront:)
                                 withObject: nil];
-
-        [_nameTable release];
-        _nameTable = nil;
     }
 
     return (objectData != nil);
@@ -268,26 +401,30 @@ NSString *const NSNibTopLevelObjects = @"NSNibTopLevelObjects";
 
     NIBDEBUG(@"instantiateNibWithOwner: %@ topLevelObjects: ", owner);
 
-    NSMutableArray *topLevelObjects =
-            (objects != NULL ? [[NSMutableArray alloc] init] : nil);
+    NSMutableArray *topLevelObjects = [[NSMutableArray alloc] init];
+    // The owner goes last so a nil owner doesn't drop the array from the table.
     NSDictionary *nameTable = [NSDictionary
-            dictionaryWithObjectsAndKeys: owner, NSNibOwner, topLevelObjects,
-                                          NSNibTopLevelObjects, nil];
+            dictionaryWithObjectsAndKeys: topLevelObjects, NSNibTopLevelObjects,
+                                          owner, NSNibOwner, nil];
     BOOL result = [self instantiateNibWithExternalNameTable: nameTable];
 
-    if (objects != NULL) {
-        if (result)
-            *objects = [NSArray arrayWithArray: topLevelObjects];
-        [topLevelObjects release];
-    }
+    if (objects != NULL && result)
+        *objects = [NSArray arrayWithArray: topLevelObjects];
+    [topLevelObjects release];
 
     return result;
 }
 
-#warning -[NSNib instantiateWithOwner:topLevelObjects:] method makes darling be a zombie process and need to restart device
+- (BOOL) instantiateWithOwner: (id) owner topLevelObjects: (NSArray **) objects {
+    NSArray *topLevelObjects = nil;
+    if (![self instantiateNibWithOwner: owner topLevelObjects: &topLevelObjects])
+        return NO;
 
-/* - (BOOL) instantiateWithOwner: (id) owner topLevelObjects: (NSArray **) objects {
-    return [self instantiateNibWithOwner: owner topLevelObjects: objects];
-} */
+    // Unlike instantiateNibWithOwner:, the caller doesn't own the top-level objects.
+    [topLevelObjects makeObjectsPerformSelector: @selector(autorelease)];
+    if (objects != NULL)
+        *objects = topLevelObjects;
+    return YES;
+}
 
 @end

@@ -19,19 +19,27 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSControl.h>
 #import <AppKit/NSSliderCell.h>
+#import <AppKit/NSLevelIndicatorCell.h>
+
+typedef NS_ENUM(NSInteger, NSLevelIndicatorPlaceholderVisibility) {
+    NSLevelIndicatorPlaceholderVisibilityAutomatic = 0,
+    NSLevelIndicatorPlaceholderVisibilityAlways = 1,
+    NSLevelIndicatorPlaceholderVisibilityWhileEditing = 2,
+};
 
 @interface NSLevelIndicator : NSControl
 
-- (double) minValue;
-- (double) maxValue;
+@property NSLevelIndicatorStyle levelIndicatorStyle;
+@property(nullable, strong) NSImage *ratingImage;
+@property(nullable, strong) NSImage *ratingPlaceholderImage;
+@property double minValue;
+@property double maxValue;
 - (double) warningValue;
 - (double) criticalValue;
 - (int) numberOfTickMarks;
 - (int) numberOfMajorTickMarks;
 - (NSTickMarkPosition) tickMarkPosition;
 
-- (void) setMinValue: (double) value;
-- (void) setMaxValue: (double) value;
 - (void) setWarningValue: (double) value;
 - (void) setCriticalValue: (double) value;
 - (void) setNumberOfTickMarks: (int) count;

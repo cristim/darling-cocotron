@@ -17,10 +17,13 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSActionCell.h>
 #import <AppKit/NSImageCell.h>
 
 @class NSSound;
+
+NS_ASSUME_NONNULL_BEGIN
 
 enum {
     NSNoCellMask = 0x00,
@@ -30,66 +33,105 @@ enum {
     NSChangeBackgroundCellMask = 0x08,
 };
 
-typedef enum {
-    NSMomentaryLightButton = 0,
-    NSPushOnPushOffButton = 1,
-    NSToggleButton = 2,
-    NSSwitchButton = 3,
-    NSRadioButton = 4,
-    NSMomentaryChangeButton = 5,
-    NSOnOffButton = 6,
-    NSMomentaryPushInButton = 7,
-    // deprecated values
+typedef NS_ENUM(NSUInteger, NSButtonType) {
+    NSButtonTypeMomentaryLight = 0,
+    NSButtonTypePushOnPushOff = 1,
+    NSButtonTypeToggle = 2,
+    NSButtonTypeSwitch = 3,
+    NSButtonTypeRadio = 4,
+    NSButtonTypeMomentaryChange = 5,
+    NSButtonTypeOnOff = 6,
+    NSButtonTypeMomentaryPushIn = 7,
+    NSButtonTypeAccelerator = 8,
+    NSButtonTypeMultiLevelAccelerator = 9,
+};
+
+// Names used before the modern spellings; plain constants, so Swift does not see them.
+enum {
+    NSMomentaryLightButton = NSButtonTypeMomentaryLight,
+    NSPushOnPushOffButton = NSButtonTypePushOnPushOff,
+    NSToggleButton = NSButtonTypeToggle,
+    NSSwitchButton = NSButtonTypeSwitch,
+    NSRadioButton = NSButtonTypeRadio,
+    NSMomentaryChangeButton = NSButtonTypeMomentaryChange,
+    NSOnOffButton = NSButtonTypeOnOff,
+    NSMomentaryPushInButton = NSButtonTypeMomentaryPushIn,
     NSMomentaryPushButton = 0,
-    NSMomentaryLight = 7
-} NSButtonType;
+    NSMomentaryLight = 7,
+};
 
-typedef enum {
-    NSRoundedBezelStyle = 1,
-    NSRegularSquareBezelStyle = 2,
-    NSThickSquareBezelStyle = 3,
-    NSThickerSquareBezelStyle = 4,
-    NSDisclosureBezelStyle = 5,
-    NSShadowlessSquareBezelStyle = 6,
-    NSCircularBezelStyle = 7,
-    NSTexturedSquareBezelStyle = 8,
-    NSHelpButtonBezelStyle = 9,
-    NSSmallSquareBezelStyle = 10,
-    NSTexturedRoundedBezelStyle = 11,
-    NSRoundRectBezelStyle = 12,
-    NSRecessedBezelStyle = 13,
-    NSRoundedDisclosureBezelStyle = 14,
-} NSBezelStyle;
+typedef NS_ENUM(NSUInteger, NSBezelStyle) {
+    NSBezelStyleRounded = 1,
+    NSBezelStyleRegularSquare = 2,
+    NSBezelStyleThickSquare = 3,
+    NSBezelStyleThickerSquare = 4,
+    NSBezelStyleDisclosure = 5,
+    NSBezelStyleShadowlessSquare = 6,
+    NSBezelStyleCircular = 7,
+    NSBezelStyleTexturedSquare = 8,
+    NSBezelStyleHelpButton = 9,
+    NSBezelStyleSmallSquare = 10,
+    NSBezelStyleTexturedRounded = 11,
+    NSBezelStyleRoundRect = 12,
+    NSBezelStyleRecessed = 13,
+    NSBezelStyleRoundedDisclosure = 14,
+    NSBezelStyleInline = 15,
+};
 
-typedef enum {
+// Names used before the modern spellings; plain constants, so Swift does not see them.
+enum {
+    NSRoundedBezelStyle = NSBezelStyleRounded,
+    NSRegularSquareBezelStyle = NSBezelStyleRegularSquare,
+    NSDisclosureBezelStyle = NSBezelStyleDisclosure,
+    NSShadowlessSquareBezelStyle = NSBezelStyleShadowlessSquare,
+    NSCircularBezelStyle = NSBezelStyleCircular,
+    NSTexturedSquareBezelStyle = NSBezelStyleTexturedSquare,
+    NSHelpButtonBezelStyle = NSBezelStyleHelpButton,
+    NSSmallSquareBezelStyle = NSBezelStyleSmallSquare,
+    NSTexturedRoundedBezelStyle = NSBezelStyleTexturedRounded,
+    NSRoundRectBezelStyle = NSBezelStyleRoundRect,
+    NSRecessedBezelStyle = NSBezelStyleRecessed,
+    NSRoundedDisclosureBezelStyle = NSBezelStyleRoundedDisclosure,
+    NSInlineBezelStyle = NSBezelStyleInline,
+    NSThickSquareBezelStyle = NSBezelStyleThickSquare,
+    NSThickerSquareBezelStyle = NSBezelStyleThickerSquare,
+};
+
+typedef NS_ENUM(NSUInteger, NSGradientType) {
     NSGradientNone = 0,
     NSGradientConcaveWeak = 1,
     NSGradientConcaveStrong = 2,
     NSGradientConvexWeak = 3,
     NSGradientConvexStrong = 4,
-} NSGradientType;
+};
 
+// Legacy ObjC ABI (i386): instance size must stay 0x44, Apple's; the ivars
+// before the extras sit at Apple's offsets. Add new state to the extra
+// struct, never as an ivar.
 @interface NSButtonCell : NSActionCell {
-    NSImage *_normalImage;
     NSString *_alternateTitle;
-    NSImage *_alternateImage;
-    int _imagePosition;
-    unsigned _highlightsBy : 4;
-    unsigned _showsStateBy : 4;
-    NSBezelStyle _bezelStyle;
-    BOOL _isTransparent;
-    BOOL _imageDimsWhenDisabled;
-    NSString *_keyEquivalent;
-    unsigned _keyEquivalentModifierMask;
-    BOOL _showsBorderOnlyWhileMouseInside;
     NSSound *_sound;
-    NSGradientType _gradientType;
-    NSImageScaling _imageScaling;
-    NSFont *_keyEquivalentFont;
-    NSColor *_backgroundColor;
-    float _periodicDelay, _periodicInterval;
-    NSImage *_alternateImageOrKeyEquivalentFont;
-    NSUInteger _bcFlags;
+    NSString *_keyEquivalent;
+    NS_LEGACY_IVAR_PAD(_NSButtonCellReserved1, 12)
+    NSImage *_normalImage;
+    NS_EXTRA_IVARS_BEGIN(NSButtonCell)
+        NSImage *_alternateImage;
+        int _imagePosition;
+        unsigned _highlightsBy : 4;
+        unsigned _showsStateBy : 4;
+        NSBezelStyle _bezelStyle;
+        BOOL _isTransparent;
+        BOOL _imageDimsWhenDisabled;
+        unsigned _keyEquivalentModifierMask;
+        BOOL _showsBorderOnlyWhileMouseInside;
+        NSGradientType _gradientType;
+        NSImageScaling _imageScaling;
+        NSFont *_keyEquivalentFont;
+        NSColor *_backgroundColor;
+        float _periodicDelay, _periodicInterval;
+        NSImage *_alternateImageOrKeyEquivalentFont;
+        NSUInteger _bcFlags;
+    NS_EXTRA_IVARS_END(NSButtonCell)
 }
 
 - (BOOL) isTransparent;
@@ -97,7 +139,7 @@ typedef enum {
 - (NSCellImagePosition) imagePosition;
 - (NSString *) title;
 - (NSString *) alternateTitle;
-- (NSImage *) alternateImage;
+- (nullable NSImage *) alternateImage;
 - (NSAttributedString *) attributedTitle;
 - (NSAttributedString *) attributedAlternateTitle;
 - (int) highlightsBy;
@@ -106,20 +148,20 @@ typedef enum {
 - (unsigned) keyEquivalentModifierMask;
 - (NSBezelStyle) bezelStyle;
 - (BOOL) showsBorderOnlyWhileMouseInside;
-- (NSSound *) sound;
+- (nullable NSSound *) sound;
 - (NSGradientType) gradientType;
 - (NSImageScaling) imageScaling;
 - (BOOL) isOpaque;
-- (NSFont *) keyEquivalentFont;
-- (NSColor *) backgroundColor;
+- (nullable NSFont *) keyEquivalentFont;
+- (nullable NSColor *) backgroundColor;
 - (void) getPeriodicDelay: (float *) delay interval: (float *) interval;
 
 - (void) setTransparent: (BOOL) flag;
 - (void) setKeyEquivalent: (NSString *) keyEquivalent;
 - (void) setImagePosition: (NSCellImagePosition) position;
-- (void) setTitle: (NSString *) title;
+- (void) setTitle: (nullable NSString *) title;
 - (void) setAlternateTitle: (NSString *) title;
-- (void) setAlternateImage: (NSImage *) image;
+- (void) setAlternateImage: (nullable NSImage *) image;
 - (void) setAttributedTitle: (NSAttributedString *) title;
 - (void) setAttributedAlternateTitle: (NSAttributedString *) title;
 - (void) setHighlightsBy: (int) type;
@@ -129,15 +171,15 @@ typedef enum {
 - (void) setBezelStyle: (NSBezelStyle) bezelStyle;
 - (void) setButtonType: (NSButtonType) buttonType;
 - (void) setShowsBorderOnlyWhileMouseInside: (BOOL) show;
-- (void) setSound: (NSSound *) sound;
+- (void) setSound: (nullable NSSound *) sound;
 - (void) setGradientType: (NSGradientType) value;
-- (void) setBackgroundColor: (NSColor *) value;
+- (void) setBackgroundColor: (nullable NSColor *) value;
 - (void) setImageScaling: (NSImageScaling) value;
-- (void) setKeyEquivalentFont: (NSFont *) value;
+- (void) setKeyEquivalentFont: (nullable NSFont *) value;
 - (void) setKeyEquivalentFont: (NSString *) value size: (CGFloat) size;
 - (void) setPeriodicDelay: (float) delay interval: (float) interval;
 
-- (void) performClick: sender;
+- (void) performClick: (nullable id) sender;
 
 - (void) drawBezelWithFrame: (NSRect) rect inView: (NSView *) view;
 - (void) drawImage: (NSImage *) image
@@ -151,3 +193,5 @@ typedef enum {
 - (void) mouseExited: (NSEvent *) event;
 
 @end
+
+NS_ASSUME_NONNULL_END

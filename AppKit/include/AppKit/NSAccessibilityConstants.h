@@ -3,12 +3,15 @@
 #import <AppKit/NSAttributedString.h>
 
 typedef NSString *NSAccessibilityActionName;
+typedef NSString *NSAccessibilityAttributeName;
+typedef NSString *NSAccessibilitySubrole;
 
 APPKIT_EXPORT NSString *const NSAccessibilityChildrenAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityContentsAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityDescriptionAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityEnabledAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityFocusedAttribute;
+APPKIT_EXPORT NSString *const NSAccessibilityRequiredAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityHelpAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityMaxValueAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityMinValueAttribute;
@@ -26,6 +29,7 @@ APPKIT_EXPORT NSString *const NSAccessibilityValueAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityValueDescriptionAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityVisibleChildrenAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityWindowAttribute;
+APPKIT_EXPORT NSString *const NSAccessibilityIdentifierAttribute;
 
 APPKIT_EXPORT NSString *const NSAccessibilityInsertionPointLineNumberAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityNumberOfCharactersAttribute;
@@ -72,6 +76,7 @@ APPKIT_EXPORT NSString *const NSAccessibilityVisibleNameKey;
 
 APPKIT_EXPORT NSString *const NSAccessibilityCancelButtonAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityCloseButtonAttribute;
+APPKIT_EXPORT NSString *const NSAccessibilityFullScreenButtonAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityDefaultButtonAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityGrowAreaAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityMainAttribute;
@@ -230,12 +235,16 @@ APPKIT_EXPORT NSAccessibilityRole const NSAccessibilityLevelIndicatorRole;
 APPKIT_EXPORT NSString *const NSAccessibilityLinkRole;
 APPKIT_EXPORT NSString *const NSAccessibilityListRole;
 APPKIT_EXPORT NSString *const NSAccessibilityMatteRole;
+APPKIT_EXPORT NSAccessibilityRole const NSAccessibilityMenuBarItemRole;
 APPKIT_EXPORT NSString *const NSAccessibilityMenuBarRole;
 APPKIT_EXPORT NSString *const NSAccessibilityMenuButtonRole;
 APPKIT_EXPORT NSString *const NSAccessibilityMenuItemRole;
 APPKIT_EXPORT NSString *const NSAccessibilityMenuRole;
 APPKIT_EXPORT NSString *const NSAccessibilityOutlineRole;
 APPKIT_EXPORT NSString *const NSAccessibilityPopUpButtonRole;
+APPKIT_EXPORT NSString *const NSAccessibilityPopoverRole;
+APPKIT_EXPORT NSString *const NSAccessibilityChildrenInNavigationOrderAttribute;
+APPKIT_EXPORT NSString *const NSAccessibilityDateTimeComponentsAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityProgressIndicatorRole;
 APPKIT_EXPORT NSString *const NSAccessibilityRadioButtonRole;
 APPKIT_EXPORT NSString *const NSAccessibilityRadioGroupRole;
@@ -275,6 +284,7 @@ APPKIT_EXPORT NSString *const NSAccessibilitySecureTextFieldSubrole;
 APPKIT_EXPORT NSString *const NSAccessibilityStandardWindowSubrole;
 APPKIT_EXPORT NSString *const NSAccessibilitySystemDialogSubrole;
 APPKIT_EXPORT NSString *const NSAccessibilitySystemFloatingWindowSubrole;
+APPKIT_EXPORT NSString *const NSAccessibilityTabButtonSubrole;
 APPKIT_EXPORT NSString *const NSAccessibilityTableRowSubrole;
 APPKIT_EXPORT NSString *const NSAccessibilityTextAttachmentSubrole;
 APPKIT_EXPORT NSString *const NSAccessibilityTextLinkSubrole;

@@ -18,6 +18,14 @@
 */
 
 #import <AppKit/NSTouchBarItem.h>
+#import <AppKit/AppKitIvarLayout.h>
 
-@interface NSGroupTouchBarItem : NSTouchBarItem
+@class NSTouchBar;
+
+@interface NSGroupTouchBarItem : NSTouchBarItem {
+    NSTouchBar *_groupTouchBar;
+    NS_LEGACY_IVAR_PAD(_NSGroupTouchBarItemReserved, 20)
+}
++ (instancetype) alertStyleGroupItemWithIdentifier: (NSTouchBarItemIdentifier) identifier;
+@property(retain) NSTouchBar *groupTouchBar;
 @end

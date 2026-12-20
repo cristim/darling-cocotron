@@ -17,11 +17,14 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSSpellProtocol.h>
 #import <AppKit/NSView.h>
 
 @class NSColor, NSFont;
 @protocol NSTextDelegate;
+
+NS_ASSUME_NONNULL_BEGIN
 
 enum {
     NSEnterCharacter = 0x0003,
@@ -37,13 +40,29 @@ enum {
     NSParagraphSeparatorCharacter = 0x2029
 };
 
-typedef enum {
-    NSLeftTextAlignment,
-    NSRightTextAlignment,
-    NSCenterTextAlignment,
-    NSJustifiedTextAlignment,
-    NSNaturalTextAlignment
-} NSTextAlignment;
+#if !__NSTEXT_ALIGNMENT_SHARED_SECTION__
+#define __NSTEXT_ALIGNMENT_SHARED_SECTION__ 1
+typedef NS_ENUM(NSInteger, NSTextAlignment) {
+    NSTextAlignmentLeft      = 0,
+#if TARGET_ABI_USES_IOS_VALUES
+    NSTextAlignmentCenter    = 1,
+    NSTextAlignmentRight     = 2,
+#else /* !TARGET_ABI_USES_IOS_VALUES */
+    NSTextAlignmentRight     = 1,
+    NSTextAlignmentCenter    = 2,
+#endif
+    NSTextAlignmentJustified = 3,
+    NSTextAlignmentNatural   = 4
+};
+#endif // !__NSTEXT_ALIGNMENT_SHARED_SECTION__
+
+enum {
+    NSLeftTextAlignment = NSTextAlignmentLeft,
+    NSRightTextAlignment = NSTextAlignmentRight,
+    NSCenterTextAlignment = NSTextAlignmentCenter,
+    NSJustifiedTextAlignment = NSTextAlignmentJustified,
+    NSNaturalTextAlignment = NSTextAlignmentNatural
+};
 
 enum {
     NSIllegalTextMovement = 0x00,
@@ -58,99 +77,111 @@ enum {
     NSOtherTextMovement = 0
 };
 
-typedef enum {
-    NSWritingDirectionNatural = -1,
-    NSWritingDirectionLeftToRight,
-    NSWritingDirectionRightToLeft,
-} NSWritingDirection;
+#if !__NSWRITING_DIRECTION_SHARED_SECTION__
+#define __NSWRITING_DIRECTION_SHARED_SECTION__ 1
+typedef NS_ENUM(NSInteger, NSWritingDirection) {
+    NSWritingDirectionNatural       = -1,
+    NSWritingDirectionLeftToRight   = 0,
+    NSWritingDirectionRightToLeft   = 1
+};
+#endif // !__NSWRITING_DIRECTION_SHARED_SECTION__
 
 APPKIT_EXPORT NSString *const NSTextDidBeginEditingNotification;
 APPKIT_EXPORT NSString *const NSTextDidEndEditingNotification;
 APPKIT_EXPORT NSString *const NSTextDidChangeNotification;
 
-@interface NSText : NSView <NSChangeSpelling, NSIgnoreMisspelledWords>
+typedef NS_ENUM(NSInteger, NSTextMovement) {
+    NSTextMovementReturn = 0x10,
+    NSTextMovementTab = 0x11,
+    NSTextMovementBacktab = 0x12,
+    NSTextMovementLeft = 0x13,
+    NSTextMovementRight = 0x14,
+    NSTextMovementUp = 0x15,
+    NSTextMovementDown = 0x16,
+    NSTextMovementCancel = 0x17,
+    NSTextMovementOther = 0,
+};
 
-- (instancetype) initWithCoder: (NSCoder *) coder;
+// Legacy ObjC ABI (i386): instance size must stay 0x54, Apple's. The word is
+// NSTextView's pointer to its extra state (Apple's NSText has a word of its
+// own for what NSTextView keeps).
+@interface NSText : NSView <NSChangeSpelling, NSIgnoreMisspelledWords> {
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSTextView)
+}
+
+- (nullable instancetype) initWithCoder: (NSCoder *) coder;
 - (instancetype) initWithFrame: (NSRect) frameRect;
 
-- delegate;
-- (NSString *) string;
-- (NSData *) RTFFromRange: (NSRange) range;
-- (NSData *) RTFDFromRange: (NSRange) range;
+- (null_unspecified id) delegate;
+@property(nonatomic, copy) NSString *string;
+- (nullable NSData *) RTFFromRange: (NSRange) range;
+- (nullable NSData *) RTFDFromRange: (NSRange) range;
 
-- (BOOL) isEditable;
-- (BOOL) isSelectable;
-- (BOOL) isRichText;
-- (BOOL) isFieldEditor;
-- (BOOL) usesFontPanel;
-- (BOOL) importsGraphics;
+@property(nonatomic, getter=isEditable) BOOL editable;
+@property(nonatomic, getter=isSelectable) BOOL selectable;
+@property(nonatomic, getter=isRichText) BOOL richText;
+@property(nonatomic, getter=isFieldEditor) BOOL fieldEditor;
+@property(nonatomic) BOOL usesFontPanel;
+@property(nonatomic) BOOL importsGraphics;
 
-- (NSFont *) font;
-- (NSTextAlignment) alignment;
+@property(nullable, nonatomic, retain) NSFont *font;
+@property(nonatomic) NSTextAlignment alignment;
 
-- (NSColor *) textColor;
+@property(nullable, nonatomic, retain) NSColor *textColor;
 
-- (BOOL) drawsBackground;
-- (NSColor *) backgroundColor;
+@property(nonatomic) BOOL drawsBackground;
+@property(nullable, nonatomic, retain) NSColor *backgroundColor;
 
-- (BOOL) isHorizontallyResizable;
-- (BOOL) isVerticallyResizable;
-- (NSSize) maxSize;
-- (NSSize) minSize;
+@property(nonatomic, getter=isHorizontallyResizable) BOOL horizontallyResizable;
+@property(nonatomic, getter=isVerticallyResizable) BOOL verticallyResizable;
+@property(nonatomic) NSSize maxSize;
+@property(nonatomic) NSSize minSize;
 
-- (NSRange) selectedRange;
+@property(nonatomic) NSRange selectedRange;
 
-- (void) setDelegate: delegate;
-- (void) setString: (NSString *) string;
+- (void) setDelegate: (null_unspecified id) delegate;
 
 - (void) replaceCharactersInRange: (NSRange) range
                        withString: (NSString *) string;
 
 - (BOOL) readRTFDFromFile: (NSString *) path;
+- (BOOL) writeRTFDToFile: (NSString *) path atomically: (BOOL) atomically;
 - (void) replaceCharactersInRange: (NSRange) range withRTF: (NSData *) rtf;
 - (void) replaceCharactersInRange: (NSRange) range withRTFD: (NSData *) rtfd;
 
-- (void) setEditable: (BOOL) flag;
-- (void) setSelectable: (BOOL) flag;
-- (void) setRichText: (BOOL) flag;
-- (void) setFieldEditor: (BOOL) flag;
-- (void) setUsesFontPanel: (BOOL) value;
-- (void) setImportsGraphics: (BOOL) value;
 
-- (void) setFont: (NSFont *) font;
 - (void) setFont: (NSFont *) font range: (NSRange) range;
-- (void) setAlignment: (NSTextAlignment) alignment;
+- (void) setBaseWritingDirection: (NSWritingDirection) direction
+                           range: (NSRange) range;
+@property(nonatomic) NSWritingDirection baseWritingDirection;
 
-- (void) setTextColor: (NSColor *) color;
-- (void) setTextColor: (NSColor *) color range: (NSRange) range;
+- (void) setTextColor: (nullable NSColor *) color range: (NSRange) range;
 
-- (void) setDrawsBackground: (BOOL) flag;
-- (void) setBackgroundColor: (NSColor *) color;
 
-- (void) setHorizontallyResizable: (BOOL) flag;
-- (void) setVerticallyResizable: (BOOL) flag;
-- (void) setMaxSize: (NSSize) size;
-- (void) setMinSize: (NSSize) size;
 
-- (void) setSelectedRange: (NSRange) range;
 
 - (void) sizeToFit;
 
 - (void) scrollRangeToVisible: (NSRange) range;
 
-- (void) changeFont: (id) sender;
-- (void) alignCenter: sender;
-- (void) alignLeft: sender;
-- (void) alignRight: sender;
-- (void) underline: sender;
-- (void) selectAll: sender;
-- (void) delete: sender;
-- (void) toggleRuler: sender;
-- (void) copyRuler: sender;
-- (void) pasteRuler: sender;
+- (void) changeFont: (nullable id) sender;
+- (void) alignCenter: (nullable id) sender;
+- (void) alignLeft: (nullable id) sender;
+- (void) alignRight: (nullable id) sender;
+- (void) underline: (nullable id) sender;
+- (void) superscript: (nullable id) sender;
+- (void) subscript: (nullable id) sender;
+- (void) unscript: (nullable id) sender;
+- (void) copyFont: (nullable id) sender;
+- (void) pasteFont: (nullable id) sender;
+- (void) selectAll: (nullable id) sender;
+- (void) delete: (nullable id) sender;
+- (void) toggleRuler: (nullable id) sender;
+- (void) copyRuler: (nullable id) sender;
+- (void) pasteRuler: (nullable id) sender;
 
-- (void) showGuessPanel: sender;
-- (void) checkSpelling: sender;
+- (void) showGuessPanel: (nullable id) sender;
+- (void) checkSpelling: (nullable id) sender;
 
 @end
 
@@ -173,3 +204,11 @@ APPKIT_EXPORT NSString *const NSTextDidChangeNotification;
 - (void) textDidChange: (NSNotification *) notification;
 
 @end
+
+@interface NSText (NSRTFDWriting)
+- (BOOL) writeRTFDToFile: (NSString *) path atomically: (BOOL) atomically;
+@end
+
+APPKIT_EXPORT NSString * const NSTextMovementUserInfoKey;
+
+NS_ASSUME_NONNULL_END

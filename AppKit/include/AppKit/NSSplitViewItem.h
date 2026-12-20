@@ -18,8 +18,50 @@
 */
 
 #import <AppKit/AppKitExport.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <Foundation/Foundation.h>
+#import <AppKit/NSLayoutConstraint.h>
 
-@interface NSSplitViewItem : NSObject <NSCoding>
+@class NSViewController;
+
+typedef NS_ENUM(NSInteger, NSSplitViewItemBehavior) {
+    NSSplitViewItemBehaviorDefault,
+    NSSplitViewItemBehaviorSidebar,
+    NSSplitViewItemBehaviorContentList,
+};
+
+typedef NS_ENUM(NSInteger, NSSplitViewItemCollapseBehavior) {
+    NSSplitViewItemCollapseBehaviorDefault,
+    NSSplitViewItemCollapseBehaviorPreferResizingSplitViewWithFixedSiblings,
+    NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView,
+    NSSplitViewItemCollapseBehaviorUseConstraints,
+};
+
+@interface NSSplitViewItem : NSObject <NSCoding> {
+    NS_LEGACY_IVAR_PAD(_NSSplitViewItemReserved, 4)
+    NS_EXTRA_IVARS_BEGIN(NSSplitViewItem)
+    NSViewController *_viewController;
+    NSSplitViewItemBehavior _behavior;
+    BOOL _collapsed;
+    BOOL _canCollapse;
+    NSLayoutPriority _holdingPriority;
+    NS_EXTRA_IVARS_END(NSSplitViewItem)
+}
+
++ (instancetype) splitViewItemWithViewController: (NSViewController *) viewController;
+// A collapsible item whose holding priority is NSLayoutPriorityDefaultLow + 10.
++ (instancetype) sidebarWithViewController: (NSViewController *) viewController;
++ (instancetype) contentListWithViewController: (NSViewController *) viewController;
+
+@property(readonly) NSSplitViewItemBehavior behavior;
+
+@property(retain) NSViewController *viewController;
+// Stored only: the split view doesn't hide or resize a collapsed item's view.
+@property(getter=isCollapsed) BOOL collapsed;
+@property BOOL canCollapse;
+@property NSLayoutPriority holdingPriority;
+
+// Changes apply immediately; there are no animations.
+- (instancetype) animator;
 
 @end

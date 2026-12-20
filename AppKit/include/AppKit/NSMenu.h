@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/AppKitExport.h>
 #import <Foundation/Foundation.h>
 #import <AppKit/NSUserInterfaceItemIdentification.h>
@@ -25,57 +26,90 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @protocol NSMenuDelegate;
 
+NS_ASSUME_NONNULL_BEGIN
+
 APPKIT_EXPORT const NSNotificationName NSMenuWillSendActionNotification;
 APPKIT_EXPORT const NSNotificationName NSMenuDidSendActionNotification;
 APPKIT_EXPORT const NSNotificationName NSMenuDidBeginTrackingNotification;
 APPKIT_EXPORT const NSNotificationName NSMenuDidEndTrackingNotification;
+APPKIT_EXPORT const NSNotificationName NSMenuDidAddItemNotification;
+APPKIT_EXPORT const NSNotificationName NSMenuDidRemoveItemNotification;
+APPKIT_EXPORT const NSNotificationName NSMenuDidChangeItemNotification;
 
+typedef NS_ENUM(NSInteger, NSMenuSelectionMode) {
+    NSMenuSelectionModeAutomatic = 0,
+    NSMenuSelectionModeSelectOne = 1,
+    NSMenuSelectionModeSelectAny = 2,
+};
+
+typedef NS_OPTIONS(NSUInteger, NSMenuProperties) {
+    NSMenuPropertyItemTitle = 1 << 0,
+    NSMenuPropertyItemAttributedTitle = 1 << 1,
+    NSMenuPropertyItemKeyEquivalent = 1 << 2,
+    NSMenuPropertyItemImage = 1 << 3,
+    NSMenuPropertyItemEnabled = 1 << 4,
+    NSMenuPropertyItemAccessibilityDescription = 1 << 5,
+};
+
+// Legacy ObjC ABI (i386): instance size must stay 0x1c, Apple's; the ivars
+// before the extras sit at Apple's offsets. Add new state to the extra
+// struct, never as an ivar.
 @interface NSMenu : NSObject <NSCopying, NSUserInterfaceItemIdentification> {
     NSMenu *_supermenu;
     NSString *_title;
-    NSString *_name;
-    NSMutableArray *_itemArray;
-    BOOL _autoenablesItems;
-    id<NSMenuDelegate> _delegate;
-    BOOL _showsStateColumn;
-    NSUserInterfaceItemIdentifier _identifier;
+    NS_LEGACY_IVAR_PAD(_NSMenuReserved1, 12)
+    NS_EXTRA_IVARS_BEGIN(NSMenu)
+        NSString *_name;
+        NSMutableArray *_itemArray;
+        BOOL _autoenablesItems;
+        id<NSMenuDelegate> _delegate;
+        BOOL _showsStateColumn;
+        NSUserInterfaceItemIdentifier _identifier;
+    NS_EXTRA_IVARS_END(NSMenu)
 }
 
 @property BOOL showsStateColumn;
 
-+ (void) popUpContextMenu: (NSMenu *) menu
-                withEvent: (NSEvent *) event
-                  forView: (NSView *) view;
++ (void) popUpContextMenu: (NSMenu*) menu
+                withEvent: (NSEvent*) event
+                  forView: (NSView*) view;
 
-+ (NSZone *) menuZone;
++ (null_unspecified NSZone *) menuZone;
 
-- initWithTitle: (NSString *) title;
++ (BOOL) menuBarVisible;
++ (void) setMenuBarVisible: (BOOL) visible;
 
-- (NSMenu *) supermenu;
-- (NSString *) title;
-- (NSInteger) numberOfItems;
-- (NSArray *) itemArray;
-- (BOOL) autoenablesItems;
+- (BOOL) popUpMenuPositioningItem: (nullable NSMenuItem *) item
+                       atLocation: (NSPoint) location
+                           inView: (nullable NSView *) view;
 
-- (NSMenuItem *) itemAtIndex: (NSInteger) index;
-- (NSMenuItem *) itemWithTag: (NSInteger) tag;
-- (NSMenuItem *) itemWithTitle: (NSString *) title;
+- (void) cancelTracking;
+- (void) cancelTrackingWithoutAnimation;
+
+- (instancetype) initWithTitle: (NSString *) title;
+
+@property(nullable, nonatomic, retain) NSMenu *supermenu;
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, readonly) NSInteger numberOfItems;
+- (NSArray<NSMenuItem *> *) itemArray;
+@property(nonatomic) BOOL autoenablesItems;
+
+- (nullable NSMenuItem *) itemAtIndex: (NSInteger) index;
+- (nullable NSMenuItem *) itemWithTag: (NSInteger) tag;
+- (nullable NSMenuItem *) itemWithTitle: (NSString *) title;
 
 - (NSInteger) indexOfItem: (NSMenuItem *) item;
 - (NSInteger) indexOfItemWithTag: (NSInteger) tag;
 - (NSInteger) indexOfItemWithTitle: (NSString *) title;
-- (NSInteger) indexOfItemWithRepresentedObject: object;
-- (NSInteger) indexOfItemWithTarget: (id) target andAction: (SEL) action;
-- (NSInteger) indexOfItemWithSubmenu: (NSMenu *) menu;
+- (NSInteger) indexOfItemWithRepresentedObject: (nullable id) object;
+- (NSInteger) indexOfItemWithTarget: (nullable id) target andAction: (nullable SEL) action;
+- (NSInteger) indexOfItemWithSubmenu: (nullable NSMenu *) menu;
 
-- (void) setSupermenu: (NSMenu *) value;
-- (void) setTitle: (NSString *) title;
-- (void) setAutoenablesItems: (BOOL) flag;
 - (void) setMenuChangedMessagesEnabled: (BOOL) flag;
 
 - (void) addItem: (NSMenuItem *) item;
 - (NSMenuItem *) addItemWithTitle: (NSString *) title
-                           action: (SEL) action
+                           action: (nullable SEL) action
                     keyEquivalent: (NSString *) keyEquivalent;
 
 - (void) removeAllItems; // private, don't use outside framework
@@ -84,20 +118,23 @@ APPKIT_EXPORT const NSNotificationName NSMenuDidEndTrackingNotification;
 
 - (void) insertItem: (NSMenuItem *) item atIndex: (NSInteger) index;
 - (NSMenuItem *) insertItemWithTitle: (NSString *) title
-                              action: (SEL) action
+                              action: (nullable SEL) action
                        keyEquivalent: (NSString *) keyEquivalent
                              atIndex: (NSInteger) index;
 
-- (void) setSubmenu: (NSMenu *) submenu forItem: (NSMenuItem *) item;
+- (void) setSubmenu: (nullable NSMenu *) submenu forItem: (NSMenuItem *) item;
 
 - (void) update;
 
 - (void) itemChanged: (NSMenuItem *) item;
+- (void) performActionForItemAtIndex: (NSInteger) index;
 
 - (BOOL) performKeyEquivalent: (NSEvent *) event;
 
-- (void) setDelegate: (id<NSMenuDelegate>) object;
-- (id<NSMenuDelegate>) delegate;
+@property(nullable, nonatomic, assign) id<NSMenuDelegate> delegate;
+
+// The size the menu has when it is shown as a pop-up, in points.
+@property(readonly) NSSize size;
 
 @end
 
@@ -110,19 +147,21 @@ APPKIT_EXPORT const NSNotificationName NSMenuDidEndTrackingNotification;
 @optional
 
 - (NSRect) confinementRectForMenu: (NSMenu *) menu
-                         onScreen: (NSScreen *) screen;
-- (BOOL) menuHasKeyEquivalent: (NSMenu *) menu
-                     forEvent: (NSEvent *) event
-                       target: (id *) target
-                       action: (SEL *) action;
-- (void) menuNeedsUpdate: (NSMenu *) menu;
+                         onScreen: (nullable NSScreen *) screen;
+- (BOOL) menuHasKeyEquivalent: (NSMenu*) menu
+                     forEvent: (NSEvent*) event
+                       target: (_Nullable id* _Nonnull) target
+                       action: (_Nullable SEL* _Nonnull) action;
+- (void) menuNeedsUpdate: (NSMenu*) menu;
 - (void) menuWillOpen: (NSMenu *) menu;
 - (void) menuDidClose: (NSMenu *) menu;
-- (NSInteger) numberOfItemsInMenu: (NSMenu *) menu;
-- (void) menu: (NSMenu *) menu willHighlightItem: (NSMenuItem *) item;
-- (BOOL) menu: (NSMenu *) menu
-          updateItem: (NSMenuItem *) item
+- (NSInteger) numberOfItemsInMenu: (NSMenu*) menu;
+- (void) menu: (NSMenu *) menu willHighlightItem: (nullable NSMenuItem *) item;
+- (BOOL) menu: (NSMenu*) menu
+          updateItem: (NSMenuItem*) item
              atIndex: (NSInteger) index
         shouldCancel: (BOOL) shouldCancel;
 
 @end
+
+NS_ASSUME_NONNULL_END

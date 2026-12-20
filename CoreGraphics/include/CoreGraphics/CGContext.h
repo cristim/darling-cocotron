@@ -1,3 +1,6 @@
+#ifndef CGCONTEXT_H
+#define CGCONTEXT_H
+
 /* Copyright (c) 2006-2007 Christopher J. W. Lloyd
 
 Permission is hereby granted,free of charge,to any person obtaining a copy of
@@ -41,34 +44,23 @@ typedef enum {
     kCGEncodingMacRoman,
 } CGTextEncoding;
 
-typedef enum {
-    kCGLineCapButt,
-    kCGLineCapRound,
-    kCGLineCapSquare,
-} CGLineCap;
-
-typedef enum {
-    kCGLineJoinMiter,
-    kCGLineJoinRound,
-    kCGLineJoinBevel,
-} CGLineJoin;
-
-typedef enum {
+typedef CF_ENUM(int32_t, CGPathDrawingMode) {
     kCGPathFill,
     kCGPathEOFill,
     kCGPathStroke,
     kCGPathFillStroke,
     kCGPathEOFillStroke
-} CGPathDrawingMode;
+};
 
-typedef enum {
+typedef CF_ENUM(int32_t, CGInterpolationQuality) {
     kCGInterpolationDefault,
     kCGInterpolationNone,
     kCGInterpolationLow,
     kCGInterpolationHigh,
-} CGInterpolationQuality;
+    kCGInterpolationMedium = 4,
+};
 
-typedef enum {
+typedef CF_ENUM(int32_t, CGBlendMode) {
     // seperable
     kCGBlendModeNormal,
     kCGBlendModeMultiply,
@@ -97,10 +89,10 @@ typedef enum {
     kCGBlendModeDestinationIn,
     kCGBlendModeDestinationOut,
     kCGBlendModeDestinationAtop,
-    kCGBlendModeXOR,
+    kCGBlendModeXOR CF_SWIFT_NAME(xor),
     kCGBlendModePlusDarker,
     kCGBlendModePlusLighter,
-} CGBlendMode;
+};
 
 typedef int CGTextDrawingMode;
 
@@ -114,6 +106,9 @@ COREGRAPHICS_EXPORT void CGContextSetAllowsAntialiasing(CGContextRef context,
 // layers
 COREGRAPHICS_EXPORT void
 CGContextBeginTransparencyLayer(CGContextRef context, CFDictionaryRef unused);
+COREGRAPHICS_EXPORT void
+CGContextBeginTransparencyLayerWithRect(CGContextRef context, CGRect rect,
+                                        CFDictionaryRef auxiliaryInfo);
 COREGRAPHICS_EXPORT void CGContextEndTransparencyLayer(CGContextRef context);
 
 // path
@@ -155,7 +150,8 @@ COREGRAPHICS_EXPORT void CGContextAddArcToPoint(CGContextRef context,
 COREGRAPHICS_EXPORT void CGContextAddEllipseInRect(CGContextRef context,
                                                    CGRect rect);
 
-COREGRAPHICS_EXPORT void CGContextAddPath(CGContextRef context, CGPathRef path);
+COREGRAPHICS_EXPORT void CGContextAddPath(CGContextRef context, CGPathRef path)
+    CF_SWIFT_NAME(CGContext.addPath(self:_:));
 
 COREGRAPHICS_EXPORT void
 CGContextReplacePathWithStrokedPath(CGContextRef context);
@@ -163,8 +159,10 @@ COREGRAPHICS_EXPORT CGPathRef CGContextCopyPath(CGContextRef context);
 
 // gstate
 
-COREGRAPHICS_EXPORT void CGContextSaveGState(CGContextRef context);
-COREGRAPHICS_EXPORT void CGContextRestoreGState(CGContextRef context);
+COREGRAPHICS_EXPORT void CGContextSaveGState(CGContextRef context)
+    CF_SWIFT_NAME(CGContext.saveGState(self:));
+COREGRAPHICS_EXPORT void CGContextRestoreGState(CGContextRef context)
+    CF_SWIFT_NAME(CGContext.restoreGState(self:));
 
 COREGRAPHICS_EXPORT CGAffineTransform
 CGContextGetUserSpaceToDeviceSpaceTransform(CGContextRef context);
@@ -238,7 +236,8 @@ COREGRAPHICS_EXPORT void CGContextSetFillColor(CGContextRef context,
 COREGRAPHICS_EXPORT void CGContextSetFillColorWithColor(CGContextRef context,
                                                         CGColorRef color);
 COREGRAPHICS_EXPORT void CGContextSetGrayFillColor(CGContextRef context,
-                                                   CGFloat gray, CGFloat alpha);
+                                                   CGFloat gray, CGFloat alpha)
+    CF_SWIFT_NAME(CGContext.setFillColor(self:gray:alpha:));
 COREGRAPHICS_EXPORT void CGContextSetRGBFillColor(CGContextRef context,
                                                   CGFloat r, CGFloat g,
                                                   CGFloat b, CGFloat alpha);
@@ -337,7 +336,8 @@ COREGRAPHICS_EXPORT void CGContextFillEllipseInRect(CGContextRef context,
                                                     CGRect rect);
 
 COREGRAPHICS_EXPORT void CGContextDrawPath(CGContextRef context,
-                                           CGPathDrawingMode pathMode);
+                                           CGPathDrawingMode pathMode)
+    CF_SWIFT_NAME(CGContext.drawPath(self:using:));
 COREGRAPHICS_EXPORT void CGContextStrokePath(CGContextRef context);
 COREGRAPHICS_EXPORT void CGContextFillPath(CGContextRef context);
 COREGRAPHICS_EXPORT void CGContextEOFillPath(CGContextRef context);
@@ -431,3 +431,5 @@ CGContextShowGlyphsAtPositions(CGContextRef c,
                                size_t count);
 
 CF_IMPLICIT_BRIDGING_DISABLED
+
+#endif /* CGCONTEXT_H */

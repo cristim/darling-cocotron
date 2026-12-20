@@ -24,12 +24,18 @@ include_directories(
 set(QuartzCore_sources
 	CAAnimationGroup.m
 	CAAnimation.m
+	CADisplayLink.m
 	CABase.m
 	CABasicAnimation.m
+	CAKeyframeAnimation.m
 	CAContext.m
+	CAEDRMetadata.m
 	CAEmitterCell.m
 	CAEmitterLayer.m
+	CAFrameRateRange.m
 	CALayerContext.m
+	CALayerPlane.m
+	CAKeyedCoding.m
 	CALayer.m
 	CALayerHost.m
 	CATextLayer.m
@@ -58,6 +64,7 @@ set(QuartzCore_sources
 	CAFilter.m
 	CAGradientLayer.m
 	CAShapeLayer.m
+	CATiledLayer.m
 	CAMediaTiming.m
 	CAReplicatorLayer.m
 	CAScrollLayer.m
@@ -81,7 +88,7 @@ generate_sdk_framework(QuartzCore
 )
 
 if (BUILD_METAL)
-	set(QUARTZCORE_LINK_INDIUM_PRIVATE indium_private)
+	set(QUARTZCORE_LINK_INDIUM_PRIVATE indium_private indium_kit_private)
 else()
 	set(QUARTZCORE_LINK_INDIUM_PRIVATE "")
 endif()
@@ -100,6 +107,9 @@ add_framework(QuartzCore
 		Onyx2D
 		OpenGL
 		CoreGraphics
+		IOSurface
+		CoreText
+		ImageIO
 		Metal_private
 		${QUARTZCORE_LINK_INDIUM_PRIVATE}
 		cxx
@@ -116,7 +126,7 @@ set_target_properties(QuartzCore
 		CXX_STANDARD_REQUIRED ON
 )
 
-add_dependencies(QuartzCore CoreImage CoreVideo)
+add_dependencies(QuartzCore CoreImage CoreVideo IOSurface)
 
 target_include_directories(QuartzCore PUBLIC
 	include

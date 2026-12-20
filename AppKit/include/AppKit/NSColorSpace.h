@@ -18,19 +18,47 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <ApplicationServices/ApplicationServices.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <Foundation/NSObject.h>
+
+typedef NS_ENUM(NSInteger, NSColorSpaceModel) {
+    NSColorSpaceModelUnknown = -1,
+    NSColorSpaceModelGray,
+    NSColorSpaceModelRGB,
+    NSColorSpaceModelCMYK,
+    NSColorSpaceModelLAB,
+    NSColorSpaceModelDeviceN,
+    NSColorSpaceModelIndexed,
+    NSColorSpaceModelPatterned,
+};
 
 @interface NSColorSpace : NSObject {
     CGColorSpaceRef _cgColorSpace;
+    NS_LEGACY_IVAR_PAD(_NSColorSpaceReserved, 28)
 }
 
 @property(class, strong, readonly) NSColorSpace *deviceRGBColorSpace;
 @property(class, strong, readonly) NSColorSpace *sRGBColorSpace;
+@property(class, strong, readonly) NSColorSpace *displayP3ColorSpace;
+@property(class, strong, readonly) NSColorSpace *genericRGBColorSpace;
+@property(class, strong, readonly) NSColorSpace *genericGrayColorSpace;
+@property(class, strong, readonly) NSColorSpace *genericGamma22GrayColorSpace;
+@property(class, strong, readonly) NSColorSpace *extendedSRGBColorSpace;
+@property(class, strong, readonly) NSColorSpace *deviceGrayColorSpace;
+@property(class, strong, readonly) NSColorSpace *deviceCMYKColorSpace;
+@property(class, strong, readonly) NSColorSpace *genericCMYKColorSpace;
+@property(class, strong, readonly) NSColorSpace *adobeRGB1998ColorSpace;
 
 + (NSColorSpace *) deviceRGBColorSpace;
 
 - initWithCGColorSpace: (CGColorSpaceRef) cgColorSpace;
+- (nullable instancetype) initWithICCProfileData: (NSData *) iccData;
 
 - (CGColorSpaceRef) CGColorSpace;
+
+@property(nullable, readonly, copy) NSString *localizedName;
+@property(readonly) NSColorSpaceModel colorSpaceModel;
+@property(readonly) NSInteger numberOfColorComponents;
+@property(nullable, readonly, copy) NSData *ICCProfileData;
 
 @end

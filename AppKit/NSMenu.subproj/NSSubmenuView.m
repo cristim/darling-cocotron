@@ -25,8 +25,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @implementation NSSubmenuView
 
 #define MIN_TITLE_KEY_GAP 8
-#define WINDOW_BORDER_THICKNESS 3
+// The menu's frame line is one point wide; the item rows start 5 points below the top and end 5 points above the
+// bottom, and the selection runs the full width of the menu.
+#define WINDOW_BORDER_THICKNESS 1
+#define WINDOW_VERTICAL_PADDING 5
 #define IMAGE_TITLE_GAP 8
+// A menu with a submenu item has a column at the right for the arrow, as wide as the column for the key equivalents or
+// wider (the two share it). Measured on macOS 10.14.4 and 26.7.3 with -[NSMenu size]: a menu with a submenu item
+// is 39 (10.14.4) or 31 (26.7.3) points wider than the same menu without one; the wider value is used.
+#define SUBMENU_COLUMN_WIDTH 39
 
 - (NSSize) sizeForMenuItemImage: (NSMenuItem *) item {
     NSSize result = NSZeroSize;
@@ -76,6 +83,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     CGFloat maxTitleWidth = 0.0f;
     BOOL anItemHasAnImage = NO;
     CGFloat maxKeyWidth = 0.0f;
+    BOOL anItemHasSubmenu = NO;
     CGFloat totalHeight = 0.0f;
     NSSize gutterSize = [[self graphicsStyle] menuItemGutterSize];
     NSSize rightArrowSize = [[self graphicsStyle] menuItemBranchArrowSize];
@@ -106,6 +114,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 maxKeyWidth = MAX(maxKeyWidth, size.width);
                 height = MAX(height, size.height);
             }
+            if ([item hasSubmenu])
+                anItemHasSubmenu = YES;
             height = MAX(height, gutterSize.height);
             height = MAX(height, rightArrowSize.height);
 
@@ -119,15 +129,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (anItemHasAnImage)
         result.width += IMAGE_TITLE_GAP;
     result.width += maxTitleWidth;
-    if (maxKeyWidth > 0.0f) {
-        result.width += MIN_TITLE_KEY_GAP;
-        result.width += maxKeyWidth;
-    }
+    CGFloat rightColumn = 0.0f;
+    if (maxKeyWidth > 0.0f)
+        rightColumn = MIN_TITLE_KEY_GAP + maxKeyWidth;
+    if (anItemHasSubmenu)
+        rightColumn = MAX(rightColumn, SUBMENU_COLUMN_WIDTH);
+    result.width += rightColumn;
     result.width += rightArrowSize.width;
 
     // border. Magic constants that may not be right for Win7 vs XP
     result.width += WINDOW_BORDER_THICKNESS * 2;
-    result.height += WINDOW_BORDER_THICKNESS * 2;
+    result.height += WINDOW_VERTICAL_PADDING * 2;
 
     return result;
 }
@@ -137,7 +149,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     [self initWithFrame: frame];
 
-    _menu = [menu retain];
+    NS_EXTRA(NSView, self)->_menu = [menu retain];
     _selectedItemIndex = NSNotFound;
 
     frame.size = [self sizeForMenuItems: [self visibleItemArray]];
@@ -151,7 +163,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 static NSRect boundsToTitleAreaRect(NSRect rect) {
-    return NSInsetRect(rect, WINDOW_BORDER_THICKNESS, WINDOW_BORDER_THICKNESS);
+    return NSInsetRect(rect, WINDOW_BORDER_THICKNESS, WINDOW_VERTICAL_PADDING);
 }
 
 - (CGFloat) heightOfMenuItem: (NSMenuItem *) item {
@@ -204,11 +216,19 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
             // Draw the gutter and checkmark (if any)
             CENTER_PART_RECT_VERTICALLY(
                     [[self graphicsStyle] menuItemGutterSize]);
-            if ([item state]) {
+            NSImage *stateImage = nil;
+            if ([item state] == NSControlStateValueOn)
+                stateImage = [item onStateImage];
+            else if ([item state] == NSControlStateValueMixed)
+                stateImage = [item mixedStateImage];
+            else
+                stateImage = [item offStateImage];
+            if (stateImage != nil) {
                 [[self graphicsStyle] drawMenuGutterInRect: partRect];
-                [[self graphicsStyle] drawMenuCheckmarkInRect: partRect
-                                                      enabled: showsEnabled
-                                                     selected: selected];
+                [[self graphicsStyle] drawMenuStateImage: stateImage
+                                                 inRect: partRect
+                                                enabled: showsEnabled
+                                               selected: selected];
             }
 
             partRect.origin.x += [[self graphicsStyle] menuItemGutterGap];
@@ -283,8 +303,9 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
             if ([item hasSubmenu]) {
                 NSSize branchArrowSize =
                         [[self graphicsStyle] menuItemBranchArrowSize];
-                partRect.origin.x =
-                        origin.x + NSWidth(itemArea) - branchArrowSize.width;
+                partRect.origin.x = origin.x + NSWidth(itemArea) -
+                                    [[self graphicsStyle] menuItemBranchArrowMargins].right -
+                                    branchArrowSize.width;
                 partRect.size.width = branchArrowSize.width;
                 CENTER_PART_RECT_VERTICALLY(branchArrowSize);
                 [[self graphicsStyle] drawMenuBranchArrowInRect: partRect
@@ -298,7 +319,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
 }
 
 - (NSUInteger) itemIndexAtPoint: (NSPoint) point {
-    NSArray *items = [[self menu] itemArray];
+    NSArray *items = [self itemArray];
     NSUInteger i, count = [items count];
     NSRect check = boundsToTitleAreaRect([self bounds]);
 
@@ -317,7 +338,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
 }
 
 - (NSUInteger) itemIndexAtPoint: (NSPoint) point rect: (NSRect*) rect {
-    NSArray *items = [[self menu] itemArray];
+    NSArray *items = [self itemArray];
     NSUInteger i, count = [items count];
     NSRect check = boundsToTitleAreaRect([self bounds]);
 
@@ -337,12 +358,26 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
     return NSNotFound;
 }
 
+- (NSRect) rectForItemAtIndex: (NSUInteger) index {
+    NSArray *items = [self itemArray];
+    NSUInteger i, count = [items count];
+    NSRect rect = boundsToTitleAreaRect([self bounds]);
+
+    for (i = 0; i < count; i++) {
+        rect.size.height = [self heightOfMenuItem: [items objectAtIndex: i]];
+        if (i == index)
+            return rect;
+        rect.origin.y += rect.size.height;
+    }
+    return NSZeroRect;
+}
+
 - (void) positionBranchForSelectedItem: (NSWindow *) branch
                                 screen: (NSScreen *) screen
 {
     NSRect branchFrame = [branch frame];
     NSRect screenVisible = [screen visibleFrame];
-    NSArray *items = [[self menu] itemArray];
+    NSArray *items = [self itemArray];
     NSUInteger i, count = [items count];
     NSRect itemRect = boundsToTitleAreaRect([self bounds]);
     NSPoint topLeft = NSZeroPoint;
@@ -400,6 +435,8 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
         NSMenuItem *item = [items objectAtIndex: _selectedItemIndex];
 
         if ([item hasSubmenu]) {
+            [[item submenu] _updateWithoutSubmenus];
+
             NSMenuWindow *branch =
                     [[NSMenuWindow alloc] initWithMenu: [item submenu]];
 

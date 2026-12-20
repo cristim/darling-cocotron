@@ -1,11 +1,47 @@
 #ifdef __OBJC__
 
 #import <CoreGraphics/CGGeometry.h>
+#import <CoreGraphics/CGImage.h>
 #import <Foundation/Foundation.h>
+
+// Posted, with the subwindow as the object, when the parent window's pixels under it
+// have been redrawn.
+extern NSString *const CGSubWindowBackdropDidChangeNotification;
 
 @interface CGSubWindow : NSObject
 
 - (void *) nativeWindow;
+
+// Whether the owner may draw into the parent window's own drawable instead of
+// this subwindow's while the subwindow covers the whole parent (NO by default).
+- (void) setAllowsParentDrawable: (BOOL) allowed;
+// Whether what the owner draws waits for the display refresh.
+- (void) setSyncsToDisplay: (BOOL) syncs;
+// The parent window's drawable (a CGL window) when the owner may and can draw
+// into it, NULL to draw into -nativeWindow. The parent keeps it. Called again,
+// it re-evaluates, as the subwindow's or its parent's geometry may have changed.
+- (void *) sharedCGLWindow;
+
+// Physical drawable pixels per logical point (1 for unscaled backends).
+- (CGFloat) backingScaleFactor;
+
+// Exact allocated drawable size, or CGSizeZero when this backend does not
+// expose it. Nonzero dimensions must be positive integral physical pixels.
+- (CGSize) drawablePixelSize;
+
+// A native child window cannot blend with its parent, so a layer tree drawn into it
+// shows its transparent areas through to what the parent window has drawn beneath
+// the subwindow, which the owner draws first. Returns a copy of those pixels as a
+// new image to release, or NULL when the backend blends on its own (or has none).
+- (CGImageRef) createBackdropImage;
+
+// Present after a successful drawable swap, on the window/UI thread.
+- (void) flush;
+- (BOOL) requiresMainThreadPresentation;
+
+// Refresh rate in millihertz of the output the window is shown on, or 0 when
+// the backend does not know. The OpenGL layer paces swaps to it.
+- (uint32_t) refreshMillihertz;
 
 - (void) show;
 - (void) hide;

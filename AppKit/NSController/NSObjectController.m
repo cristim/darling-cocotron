@@ -42,6 +42,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             triggerChangeNotificationsForDependentKey: @"contentObject"];
 }
 
+// QUIRK: the controller posts the changes of these keys itself, once per
+// actual change, and observing them leaves the controller's class alone
+// (+automaticallyNotifiesObserversForKey: is NO). Not documented. Evidence:
+// black-box observation on macOS 10.14.4 and 26.7.3 (tier 2).
+// Test: tests/appkit-arraycontroller-kvo.m
++ (BOOL) automaticallyNotifiesObserversForKey: (NSString *) key {
+    static NSSet *manualKeys;
+    if (manualKeys == nil)
+        manualKeys = [[NSSet alloc] initWithObjects: @"content", @"objectClass", @"selectedObjects", @"selection",
+                                                     @"canAdd", @"canRemove", nil];
+    if ([manualKeys containsObject: key])
+        return NO;
+    return [super automaticallyNotifiesObserversForKey: key];
+}
+
 - (id) init {
     if ((self = [super init])) {
         _selection =
@@ -66,6 +81,34 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - initWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding]) {
+        if ((self = [super initWithCoder: coder])) {
+            NSInteger version = [coder versionForClassName: @"NSObjectController"];
+
+            // Class name, the editable and automatically-prepares-content bytes; from
+            // version 1 an object (a Core Data proxy holder, not used here) and a byte of
+            // unknown meaning.
+            char editable = 1, automaticallyPreparesContent = 0;
+            id className = [[coder decodeObject] retain];
+            [coder decodeValuesOfObjCTypes: "cc", &editable, &automaticallyPreparesContent];
+            if (version >= 1) {
+                char unknownByte;
+                [coder decodeObject];
+                [coder decodeValuesOfObjCTypes: "c", &unknownByte];
+            }
+
+            _objectClassName = [className isKindOfClass: [NSString class]] ? [className copy] : nil;
+            [className release];
+            if (_objectClassName == nil)
+                _objectClassName = @"NSMutableDictionary";
+            _editable = editable != 0;
+            _automaticallyPreparesContent = automaticallyPreparesContent != 0;
+            _observedKeys = [[NSCountedSet alloc] init];
+            _selection = [[NSControllerSelectionProxy alloc] initWithController: self];
+        }
+        return self;
+    }
+
     if ((self = [super init])) {
 
         _objectClassName =
@@ -99,12 +142,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setContent: (id) value {
     if (value != _content) {
+        [self willChangeValueForKey: @"content"];
         [self _selectionWillChange];
 
         [_content release];
         _content = [value retain];
 
         [self _selectionDidChange];
+        [self didChangeValueForKey: @"content"];
     }
 }
 
@@ -116,8 +161,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (NSArray *) selectedObjects {
-    NSArray *result = [NSArray arrayWithObject: _content];
-    return result;
+    // No content means no selected objects.
+    if (_content == nil)
+        return [NSArray array];
+    return [NSArray arrayWithObject: _content];
 }
 
 - (id) selection {
@@ -126,6 +173,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (id) _defaultNewObject {
     return [[NSClassFromString(_objectClassName) alloc] init];
+}
+
+- (Class) objectClass {
+    return NSClassFromString(_objectClassName);
+}
+
+- (void) setObjectClass: (Class) objectClass {
+    if (objectClass == [self objectClass])
+        return;
+
+    NSString *name = objectClass != Nil ? [NSStringFromClass(objectClass) copy] : nil;
+
+    [self willChangeValueForKey: @"objectClass"];
+    [_objectClassName release];
+    _objectClassName = name;
+    [self didChangeValueForKey: @"objectClass"];
 }
 
 - (id) newObject {

@@ -20,8 +20,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @class NSFetchRequest;
 
-@interface NSManagedObjectModel : NSObject {
+@interface NSManagedObjectModel : NSObject <NSCoding, NSCopying> {
     NSMutableDictionary *_entities;
+    BOOL _inUse;
     NSMutableDictionary *_fetchRequestTemplates;
     NSSet *_versionIdentifiers;
     NSDictionary *_localizationDictionary;

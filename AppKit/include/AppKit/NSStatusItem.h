@@ -19,28 +19,47 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreFoundation/CFBase.h>
 #import <Foundation/Foundation.h>
+#import <AppKit/NSButton.h>
+NS_ASSUME_NONNULL_BEGIN
+
 #ifdef WIN32
 #import <windows.h>
 #endif
-@class NSStatusBar, NSImage, NSAttributedString, NSMenu, NSView, NSWindow;
+
+typedef NS_OPTIONS(NSUInteger, NSStatusItemBehavior) {
+    NSStatusItemBehaviorRemovalAllowed = (1 << 1),
+    NSStatusItemBehaviorTerminationOnRemoval = (1 << 2),
+};
+
+@class NSStatusBar, NSStatusItem, NSStatusItemNotifier, NSImage, NSAttributedString, NSMenu, NSView, NSWindow, NSStatusBarButton;
+
+@interface NSStatusBarButton : NSButton {
+    BOOL _appearsDisabled;
+    // The item the button belongs to, which shows what the button shows
+    // outside the application. Not retained: the item owns the button.
+    NSStatusItem *_statusItem;
+}
+@property(nonatomic) BOOL appearsDisabled;
+@end
+
 @interface NSStatusItem : NSObject {
-    SEL _action;
     SEL _doubleAction;
-    id _target;
-    // Image-Based Item Vars
-    NSImage *_image;
-    NSImage *_alternateImage;
-    // Text-Based Item Vars
-    NSString *_title;
-    NSAttributedString *_atrTitle;
     // View-Based Item Vars
     NSView *_view;
+    // Modern status item vars
+    NSStatusItemBehavior _behavior;
+    NSStatusBarButton *_button;
+    NSString *_autosaveName;
+    NSString *_defaultAutosaveName;
+    BOOL _visible;
     // Other Vars
     BOOL _highlightMode;
-    BOOL _enabled;
     CGFloat _length;
     NSMenu *_menu;
     NSInteger _actionMask;
+    // Shows the item in the desktop's system tray (NSStatusItemNotifier), nil
+    // without a session bus or once the item is removed.
+    NSStatusItemNotifier *_notifier;
 #ifdef WIN32
     int _trayIconID;
     HICON _trayIcon;
@@ -49,38 +68,35 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 - (NSStatusBar *) statusBar;
 
-- (SEL) action;
-- (void) setAction: (SEL) action;
-- (SEL) doubleAction;
-- (void) setDoubleAction: (SEL) action;
-- (id) target;
-- (void) setTarget: (id) target;
+@property(nonatomic) NSStatusItemBehavior behavior;
 
-- (NSImage *) image;
-- (void) setImage: (NSImage *) image;
-- (NSImage *) alternateImage;
-- (void) setAlternateImage: (NSImage *) image;
+- (nullable NSStatusBarButton *) button;
 
-- (NSString *) title;
-- (void) setTitle: (NSString *) title;
-- (void) setToolTip: (NSString *) toolTip;
-- (NSAttributedString *) attributedTitle;
-- (void) setAttributedTitle: (NSAttributedString *) title;
+@property(null_unspecified, nonatomic, copy) NSString *autosaveName;
 
-- (NSView *) view;
-- (void) setView: (NSView *) view;
+@property(nonatomic, getter=isVisible) BOOL visible;
 
-- (BOOL) highlightMode;
-- (void) setHighlightMode: (BOOL) flag;
+@property(nonatomic) SEL action;
+@property(nonatomic) SEL doubleAction;
+@property(nullable, nonatomic, assign) id target;
 
-- (BOOL) isEnabled;
-- (void) setEnabled: (BOOL) flag;
+@property(nullable, nonatomic, retain) NSImage *image;
+@property(nullable, nonatomic, retain) NSImage *alternateImage;
 
-- (CGFloat) length;
-- (void) setLength: (CGFloat) len;
+@property(nullable, nonatomic, copy) NSString *title;
+- (nullable NSString *) toolTip;
+- (void) setToolTip: (nullable NSString *) toolTip;
+@property(nullable, nonatomic, copy) NSAttributedString *attributedTitle;
 
-- (NSMenu *) menu;
-- (void) setMenu: (NSMenu *) menu;
+@property(nullable, nonatomic, retain) NSView *view;
+
+@property(nonatomic) BOOL highlightMode;
+
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+
+@property(nonatomic) CGFloat length;
+
+@property(nullable, nonatomic, retain) NSMenu *menu;
 
 - (void) popUpStatusItemMenu: (NSMenu *) menu;
 - (NSInteger) sendActionOn: (NSInteger) mask;
@@ -89,3 +105,5 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                          withHighlight: (BOOL) highlight;
 
 @end
+
+NS_ASSUME_NONNULL_END

@@ -69,15 +69,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 + (void) initialize {
     [self setKeys: [NSArray arrayWithObjects: @"content", nil]
             triggerChangeNotificationsForDependentKey: @"contentArray"];
-    [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray",
-                                              @"selectionIndexes", nil]
+    // A change of the selection indexes posts "selection" itself (through
+    // -_selectionWillChange and -_selectionDidChange), so the keys that
+    // follow the selection depend on the indexes, not on "selection" as well:
+    // one change, one notification
+    [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray", nil]
             triggerChangeNotificationsForDependentKey: @"selection"];
     [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray",
-                                              @"selectionIndexes", @"selection",
-                                              nil]
+                                              @"selectionIndexes", nil]
             triggerChangeNotificationsForDependentKey: @"selectionIndex"];
     [self setKeys: [NSArray arrayWithObjects: @"content", @"contentArray",
-                                              @"selectionIndexes", @"selection",
+                                              @"selectionIndexes", @"arrangedObjects",
                                               nil]
             triggerChangeNotificationsForDependentKey: @"selectedObjects"];
 
@@ -89,7 +91,71 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
             triggerChangeNotificationsForDependentKey: @"canSelectPrevious"];
 }
 
+// QUIRK: the controller posts the changes of these keys itself, once per
+// actual change (-setSelectionIndexes: and the other selection setters return
+// BOOL, which automatic notification does not support), and observing them
+// leaves the controller's class alone. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 and 26.7.3 (tier 2).
+// Test: tests/appkit-arraycontroller-kvo.m
++ (BOOL) automaticallyNotifiesObserversForKey: (NSString *) key {
+    static NSSet *manualKeys;
+    if (manualKeys == nil)
+        manualKeys = [[NSSet alloc] initWithObjects: @"selectionIndexes", @"selectionIndex", @"arrangedObjects",
+                                                     @"sortDescriptors", @"filterPredicate", @"avoidsEmptySelection",
+                                                     @"preservesSelection", @"selectsInsertedObjects",
+                                                     @"automaticallyRearrangesObjects",
+                                                     @"clearsFilterPredicateOnInsertion",
+                                                     @"alwaysUsesMultipleValuesMarker", @"canSelectNext", nil];
+    if ([manualKeys containsObject: key])
+        return NO;
+    return [super automaticallyNotifiesObserversForKey: key];
+}
+
 - (id) initWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding]) {
+        if ((self = [super initWithCoder: coder])) {
+            NSInteger version = [coder versionForClassName: @"NSArrayController"];
+            char avoidsEmptySelection = 1, preservesSelection = 1, selectsInsertedObjects = 1, filterRestrictsInsertion = 1;
+            char alwaysUsesMultipleValuesMarker = 0, clearsFilterPredicateOnInsertion = 1;
+            id sortDescriptors = nil, filterPredicate = nil;
+
+            // Four flag bytes, the sort descriptors and, from version 1, the filter predicate
+            // and two more flag bytes; from version 2 a final byte of unknown meaning. Without
+            // the later fields the multiple-values marker is off and filters clear on insertion.
+            [coder decodeValuesOfObjCTypes: "cccc", &avoidsEmptySelection, &preservesSelection, &selectsInsertedObjects,
+                                            &filterRestrictsInsertion];
+            sortDescriptors = [[coder decodeObject] retain];
+            if (version >= 1) {
+                filterPredicate = [[coder decodeObject] retain];
+                [coder decodeValuesOfObjCTypes: "cc", &alwaysUsesMultipleValuesMarker, &clearsFilterPredicateOnInsertion];
+            }
+            if (version >= 2) {
+                char unknownByte;
+                [coder decodeValuesOfObjCTypes: "c", &unknownByte];
+            }
+
+            _flags.avoidsEmptySelection = avoidsEmptySelection != 0;
+            _flags.preservesSelection = preservesSelection != 0;
+            _flags.selectsInsertedObjects = selectsInsertedObjects != 0;
+            _flags.filterRestrictsInsertion = filterRestrictsInsertion != 0;
+            _flags.alwaysUsesMultipleValuesMarker = alwaysUsesMultipleValuesMarker != 0;
+            _flags.clearsFilterPredicateOnInsertion = clearsFilterPredicateOnInsertion != 0;
+            if ([sortDescriptors isKindOfClass: [NSArray class]])
+                _sortDescriptors = [sortDescriptors copy];
+            if ([filterPredicate isKindOfClass: [NSPredicate class]])
+                _filterPredicate = [filterPredicate retain];
+            [sortDescriptors release];
+            [filterPredicate release];
+
+            if ([self automaticallyPreparesContent]) {
+                [self prepareContent];
+            } else {
+                [self _setContentArray: [NSMutableArray array]];
+            }
+        }
+        return self;
+    }
+
     if ((self = [super initWithCoder: coder])) {
         _flags.avoidsEmptySelection =
                 [coder decodeBoolForKey: @"NSAvoidsEmptySelection"];
@@ -149,12 +215,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #pragma mark Managing Sort Descriptors
 
 - (void) setSortDescriptors: (NSArray *) value {
+    if (value == _sortDescriptors || [value isEqualToArray: _sortDescriptors])
+        return;
+
+    [self willChangeValueForKey: @"sortDescriptors"];
     [_sortDescriptors release];
     _sortDescriptors = [value copy];
+    [self didChangeValueForKey: @"sortDescriptors"];
 
-    if ([self automaticallyRearrangesObjects]) {
-        [self rearrangeObjects];
-    }
+    // QUIRK: new sort descriptors rearrange the objects, as a new filter
+    // predicate does, whether or not the controller rearranges automatically.
+    // Not documented. Evidence: black-box observation on macOS 10.14.4 and
+    // 26.7.3 (tier 2). Test: tests/appkit-arraycontroller-kvo.m
+    [self rearrangeObjects];
 }
 
 - (NSArray *) sortDescriptors {
@@ -271,7 +344,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #pragma mark Selection Attributes
 
 - (void) setAvoidsEmptySelection: (BOOL) value {
+    if (_flags.avoidsEmptySelection == (value != NO))
+        return;
+    [self willChangeValueForKey: @"avoidsEmptySelection"];
     _flags.avoidsEmptySelection = value;
+    [self didChangeValueForKey: @"avoidsEmptySelection"];
 }
 
 - (BOOL) avoidsEmptySelection {
@@ -279,7 +356,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setPreservesSelection: (BOOL) value {
+    if (_flags.preservesSelection == (value != NO))
+        return;
+    [self willChangeValueForKey: @"preservesSelection"];
     _flags.preservesSelection = value;
+    [self didChangeValueForKey: @"preservesSelection"];
 }
 
 - (BOOL) preservesSelection {
@@ -287,7 +368,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setAlwaysUsesMultipleValuesMarker: (BOOL) flag {
+    if (_flags.alwaysUsesMultipleValuesMarker == (flag != NO))
+        return;
+    [self willChangeValueForKey: @"alwaysUsesMultipleValuesMarker"];
     _flags.alwaysUsesMultipleValuesMarker = flag;
+    [self didChangeValueForKey: @"alwaysUsesMultipleValuesMarker"];
 }
 
 - (BOOL) alwaysUsesMultipleValuesMarker {
@@ -310,7 +395,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setSelectsInsertedObjects: (BOOL) flag {
+    if (_flags.selectsInsertedObjects == (flag != NO))
+        return;
+    [self willChangeValueForKey: @"selectsInsertedObjects"];
     _flags.selectsInsertedObjects = flag;
+    [self didChangeValueForKey: @"selectsInsertedObjects"];
 }
 
 - (BOOL) selectsInsertedObjects {
@@ -634,7 +723,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #pragma mark Filtering Content
 
 - (void) setClearsFilterPredicateOnInsertion: (BOOL) flag {
+    if (_flags.clearsFilterPredicateOnInsertion == (flag != NO))
+        return;
+    [self willChangeValueForKey: @"clearsFilterPredicateOnInsertion"];
     _flags.clearsFilterPredicateOnInsertion = flag;
+    [self didChangeValueForKey: @"clearsFilterPredicateOnInsertion"];
 }
 
 - (BOOL) clearsFilterPredicateOnInsertion {
@@ -646,9 +739,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setFilterPredicate: (NSPredicate *) value {
+    if (value == _filterPredicate || [value isEqual: _filterPredicate])
+        return;
+
     value = [value copy];
+    [self willChangeValueForKey: @"filterPredicate"];
     [_filterPredicate release];
     _filterPredicate = value;
+    [self didChangeValueForKey: @"filterPredicate"];
     [self rearrangeObjects];
 }
 
@@ -656,7 +754,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #pragma mark Automatic Content Rearranging
 
 - (void) setAutomaticallyRearrangesObjects: (BOOL) flag {
+    if (_flags.automaticallyRearrangesObjects == (flag != NO))
+        return;
+    [self willChangeValueForKey: @"automaticallyRearrangesObjects"];
     _flags.automaticallyRearrangesObjects = flag;
+    [self didChangeValueForKey: @"automaticallyRearrangesObjects"];
 }
 
 - (BOOL) automaticallyRearrangesObjects {

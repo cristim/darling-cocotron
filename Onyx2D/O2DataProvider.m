@@ -28,7 +28,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @implementation O2DataProvider
 
 - initWithData: (NSData *) data {
-    _inputStream = [[NSInputStream inputStreamWithData: data] retain];
+    // Owned outright: a convenience constructor would also leave the stream (and the data or
+    // file it holds) in the autorelease pool until the pool drains, after the provider is gone.
+    _inputStream = [[NSInputStream alloc] initWithData: data];
     [_inputStream open];
     _data = [data retain];
     _isDirectAccess = YES;
@@ -38,10 +40,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - initWithBytes: (const void *) bytes length: (size_t) length {
-    NSData *data = [NSData dataWithBytesNoCopy: (void *) bytes
+    NSData *data = [[NSData alloc] initWithBytesNoCopy: (void *) bytes
                                         length: length
                                   freeWhenDone: NO];
-    return [self initWithData: data];
+    id result = [self initWithData: data];
+    [data release];
+    return result;
 }
 
 - initWithFilename: (const char *) pathCString {
@@ -50,7 +54,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _path = [[[NSFileManager defaultManager]
             stringWithFileSystemRepresentation: pathCString
                                         length: len] copy];
-    _inputStream = [[NSInputStream inputStreamWithFileAtPath: _path] retain];
+    if (![[NSFileManager defaultManager] isReadableFileAtPath: _path]) {
+        // A file that cannot be opened for reading gives no provider.
+        [self release];
+        return nil;
+    }
+    _inputStream = [[NSInputStream alloc] initWithFileAtPath: _path];
     [_inputStream open];
     _data = nil;
     _isDirectAccess = NO;
@@ -60,7 +69,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - initWithURL: (NSURL *) url {
-    NSData *data = [[NSData alloc] initWithContentsOfURL: url];
+    NSData *data = (url != nil) ? [[NSData alloc] initWithContentsOfURL: url] : nil;
+
+    if (data == nil) {
+        // Unreadable or missing file: CGDataProviderCreateWithURL returns NULL.
+        [self release];
+        return nil;
+    }
+
     id result = [self initWithData: data];
 
     [data release];
@@ -72,7 +88,14 @@ O2DataProviderRef
 O2DataProviderCreateWithData(void *info, const void *data, size_t size,
                              O2DataProviderReleaseDataCallback releaseCallback)
 {
-    return [[O2DataProvider alloc] initWithBytes: data length: size];
+    O2DataProvider *provider = [[O2DataProvider alloc] initWithBytes: data length: size];
+    if (provider != nil) {
+        provider->_releaseInfo = info;
+        provider->_releaseData = data;
+        provider->_releaseSize = size;
+        provider->_releaseCallback = releaseCallback;
+    }
+    return provider;
 }
 
 O2DataProviderRef O2DataProviderCreateWithCFData(CFDataRef data) {
@@ -97,8 +120,12 @@ void O2DataProviderRelease(O2DataProviderRef self) {
 }
 
 CFDataRef O2DataProviderCopyData(O2DataProviderRef self) {
+    // CGDataProviderCopyData returns NULL for a NULL provider.
+    if (self == NULL)
+        return NULL;
     if (self->_data != nil)
-        return (CFDataRef)[self->_data copy];
+        return (CFDataRef) [[NSData alloc] initWithBytes: [self->_data bytes]
+                                                length: [self->_data length]];
     else
         return (CFDataRef) [[NSData alloc] initWithContentsOfFile: self->_path];
 }
@@ -108,6 +135,8 @@ CFDataRef O2DataProviderCopyData(O2DataProviderRef self) {
     [_inputStream release];
     [_data release];
     [_path release];
+    if (_releaseCallback != NULL)
+        _releaseCallback(_releaseInfo, _releaseData, _releaseSize);
     [super dealloc];
 }
 

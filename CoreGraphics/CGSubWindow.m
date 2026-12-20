@@ -1,12 +1,32 @@
 #import <CoreGraphics/CGSubWindow.h>
 #import <Onyx2D/O2Exceptions.h>
 
+NSString *const CGSubWindowBackdropDidChangeNotification = @"CGSubWindowBackdropDidChange";
+
 @implementation CGSubWindow
 
 - (void *) nativeWindow {
     O2InvalidAbstractInvocation();
     return NULL;
 }
+
+// Backends without a parent drawable to lend never lend one.
+- (void) setAllowsParentDrawable: (BOOL) allowed {
+}
+
+- (void) setSyncsToDisplay: (BOOL) syncs {
+}
+
+- (void *) sharedCGLWindow {
+    return NULL;
+}
+
+- (CGImageRef) createBackdropImage { return NULL; }
+- (CGFloat) backingScaleFactor { return 1.0; }
+- (CGSize) drawablePixelSize { return CGSizeZero; }
+- (void) flush {}
+- (BOOL) requiresMainThreadPresentation { return NO; }
+- (uint32_t) refreshMillihertz { return 0; }
 
 - (void) show {
     O2InvalidAbstractInvocation();

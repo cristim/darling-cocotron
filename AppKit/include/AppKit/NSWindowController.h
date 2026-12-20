@@ -17,56 +17,72 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
+#import <AppKit/NSNib.h>
 #import <AppKit/NSResponder.h>
 
-@class NSWindow, NSDocument;
+@class NSWindow, NSDocument, NSStoryboard, NSViewController;
+
+// Legacy ObjC ABI (i386): instance size must stay 0x28, Apple's; the ivars
+// before the extras sit at Apple's offsets. Add new state to the extra
+// struct, never as an ivar.
+NS_ASSUME_NONNULL_BEGIN
 
 @interface NSWindowController : NSResponder {
     NSWindow *_window;
     NSString *_nibName;
-    NSString *_nibPath;
-    id _owner;
     NSDocument *_document;
-    BOOL _shouldCloseDocument;
-    BOOL _shouldCascadeWindows;
-    NSString *_windowFrameAutosaveName;
     NSArray *_topLevelObjects;
+    id _owner;
+    NS_LEGACY_IVAR_PAD(_NSWindowControllerReserved1, 4)
+    NSString *_windowFrameAutosaveName;
+    NS_EXTRA_IVARS_BEGIN(NSWindowController)
+        NSString *_nibPath;
+        BOOL _shouldCloseDocument;
+        BOOL _shouldCascadeWindows;
+        NSStoryboard *_storyboard;
+        BOOL _loadingWindowLifecycle;
+        BOOL _loadingWindowNib;
+    NS_EXTRA_IVARS_END(NSWindowController)
 }
 
-- initWithWindow: (NSWindow *) window;
-- initWithWindowNibName: (NSString *) nibName;
-- initWithWindowNibName: (NSString *) nibName owner: owner;
-- initWithWindowNibPath: (NSString *) nibPath owner: owner;
+- (instancetype) initWithWindow: (nullable NSWindow *) window;
+- (instancetype) initWithWindowNibName: (NSNibName) nibName;
+- (instancetype) initWithWindowNibName: (NSNibName) nibName owner: (id) owner;
+- (instancetype) initWithWindowNibPath: (NSString *) nibPath owner: (id) owner;
 
-- (NSWindow *) window;
-- (void) setWindow: (NSWindow *) window;
+@property(nullable, readonly, strong) NSStoryboard *storyboard;
+
+// Loads the window first if it isn't loaded and a nib name is set, as
+// subclasses that build the window in -loadWindow rely on.
+@property(nullable, nonatomic, retain) NSWindow *window;
+@property (nullable, retain) NSViewController *contentViewController;
 
 - (BOOL) isWindowLoaded;
 - (void) loadWindow;
 - (void) windowWillLoad;
 - (void) windowDidLoad;
 
-- (void) showWindow: sender;
+- (void) showWindow: (nullable id) sender;
 
-- (void) setDocument: (NSDocument *) document;
-- document;
+- (void) setDocument: (null_unspecified NSDocument *) document;
+- (nullable id) document;
 - (void) setDocumentEdited: (BOOL) flag;
 
 - (void) close;
-- (BOOL) shouldCloseDocument;
-- (void) setShouldCloseDocument: (BOOL) flag;
+@property(nonatomic) BOOL shouldCloseDocument;
 
-- owner;
-- (NSString *) windowNibName;
-- (NSString *) windowNibPath;
+- (id) owner;
+@property (readonly, copy) NSNibName windowNibName;
+- (nullable NSString *) windowNibPath;
 
-- (void) setShouldCascadeWindows: (BOOL) flag;
-- (BOOL) shouldCascadeWindows;
+@property(nonatomic) BOOL shouldCascadeWindows;
 
-- (void) setWindowFrameAutosaveName: (NSString *) name;
-- (NSString *) windowFrameAutosaveName;
+@property(null_unspecified, nonatomic, copy) NSString *windowFrameAutosaveName;
 
 - (void) synchronizeWindowTitleWithDocumentName;
 - (NSString *) windowTitleForDocumentDisplayName: (NSString *) displayName;
 
 @end
+
+NS_ASSUME_NONNULL_END

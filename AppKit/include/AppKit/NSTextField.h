@@ -17,40 +17,62 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSControl.h>
+#import <AppKit/NSTextFieldCell.h>
+
+// Legacy ObjC ABI (i386): instance size must stay 0x64, Apple's; the ivars
+// before the extras sit at Apple's offsets. Add new state to the extra
+// struct, never as an ivar.
+NS_ASSUME_NONNULL_BEGIN
 
 @interface NSTextField : NSControl {
     id _delegate;
-    SEL _errorAction;
-    CGFloat _preferredMaxLayoutWidth;
+    NS_EXTRA_IVARS_BEGIN(NSTextField)
+        SEL _errorAction;
+        CGFloat _preferredMaxLayoutWidth;
+        BOOL _automaticTextCompletionEnabled;
+        CGFloat _layoutWidth;
+    NS_EXTRA_IVARS_END(NSTextField)
 }
 
 @property CGFloat preferredMaxLayoutWidth;
+@property NSTextFieldBezelStyle bezelStyle;
+@property(getter=isAutomaticTextCompletionEnabled) BOOL automaticTextCompletionEnabled;
 
-- delegate;
-- (void) setDelegate: delegate;
+- (null_unspecified id) delegate;
+- (void) setDelegate: (null_unspecified id) delegate;
 
-- (NSColor *) backgroundColor;
-- (NSColor *) textColor;
-- (BOOL) drawsBackground;
+@property(nullable, nonatomic, retain) NSColor *backgroundColor;
+@property(nullable, nonatomic, retain) NSColor *textColor;
+@property(nonatomic) BOOL drawsBackground;
 
-- (void) setBackgroundColor: (NSColor *) color;
-- (void) setTextColor: (NSColor *) color;
-- (void) setDrawsBackground: (BOOL) flag;
+- (NSTextFieldBezelStyle) bezelStyle;
+- (void) setBezelStyle: (NSTextFieldBezelStyle) style;
+
+@property(nonatomic) BOOL allowsEditingTextAttributes;
 
 - (NSInteger) maximumNumberOfLines;
-- (NSString *) placeholderString;
-- (NSAttributedString *) placeholderAttributedString;
+@property(nullable, copy) NSString *placeholderString;
+@property(nullable, copy) NSAttributedString *placeholderAttributedString;
 
-- (void) selectText: sender;
+- (void) selectText: (nullable id) sender;
 
-- previousText;
-- nextText;
+- (null_unspecified id) previousText;
+- (null_unspecified id) nextText;
 
-- (void) setPreviousText: text;
-- (void) setNextText: text;
+- (void) setPreviousText: (null_unspecified id) text;
+- (void) setNextText: (null_unspecified id) text;
 
-- (void) setTitleWithMnemonic: (NSString *) value;
+- (void) setTitleWithMnemonic: (null_unspecified NSString *) value;
+
+// Convenience constructor for a non-editable, borderless label (10.12)
++ (instancetype) labelWithString: (NSString *) stringValue;
+// Convenience constructors (10.12): a label that wraps and an editable,
+// bezeled text field
++ (instancetype) wrappingLabelWithString: (NSString *) stringValue;
++ (instancetype) textFieldWithString: (NSString *) stringValue;
++ (instancetype) labelWithAttributedString: (NSAttributedString *) attributedStringValue;
 
 @end
 
@@ -59,3 +81,5 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // TODO
 
 @end
+
+NS_ASSUME_NONNULL_END

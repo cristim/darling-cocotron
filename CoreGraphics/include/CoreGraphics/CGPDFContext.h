@@ -27,7 +27,23 @@
 
 COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextKeywords;
 COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextTitle;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextAuthor;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextCreator;
 COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextMediaBox;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextOwnerPassword;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextUserPassword;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextEncryptionKeyLength;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextCropBox;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextBleedBox;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextTrimBox;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextArtBox;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextSubject;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextCreatePDFA;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFContextOutputIntent;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFXInfo;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFXOutputConditionIdentifier;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFXOutputIntentSubtype;
+COREGRAPHICS_EXPORT const CFStringRef kCGPDFXDestinationOutputProfile;
 
 typedef struct CF_BRIDGED_TYPE(id) O2PDFContext *CGPDFContextRef;
 
@@ -37,6 +53,10 @@ COREGRAPHICS_EXPORT CGContextRef
 CGPDFContextCreate(CGDataConsumerRef consumer, const CGRect *mediaBox,
                    CFDictionaryRef auxiliaryInfo);
 COREGRAPHICS_EXPORT void CGPDFContextClose(CGContextRef self);
+COREGRAPHICS_EXPORT void CGPDFContextBeginPage(CGContextRef self,
+                                             CFDictionaryRef pageInfo);
+COREGRAPHICS_EXPORT void CGPDFContextEndPage(CGContextRef self);
+COREGRAPHICS_EXPORT void CGPDFContextSetOutline(CGContextRef context, CFDictionaryRef outline);
 
 CF_IMPLICIT_BRIDGING_DISABLED
 

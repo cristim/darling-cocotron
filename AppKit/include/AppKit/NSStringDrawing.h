@@ -19,7 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/Foundation.h>
 
-enum {
+typedef NS_OPTIONS(NSInteger, NSStringDrawingOptions) {
     NSStringDrawingUsesLineFragmentOrigin = 0x01,
     NSStringDrawingUsesFontLeading = 0x02,
     NSStringDrawingDisableScreenFontSubstitution = 0x04,
@@ -28,7 +28,13 @@ enum {
     NSStringDrawingTruncatesLastVisibleLine = 0x20,
 };
 
-typedef NSInteger NSStringDrawingOptions;
+@interface NSStringDrawingContext : NSObject
+@property CGFloat minimumScaleFactor;
+@property CGFloat minimumTrackingAdjustment;
+@property(readonly) CGFloat actualScaleFactor;
+@property(readonly) CGFloat actualTrackingAdjustment;
+@property(readonly) NSRect totalBounds;
+@end
 
 @interface NSString (NSStringDrawing)
 - (void) drawAtPoint: (NSPoint) point
@@ -39,6 +45,17 @@ typedef NSInteger NSStringDrawingOptions;
 - (NSRect) boundingRectWithSize: (NSSize) size
                         options: (NSStringDrawingOptions) options
                      attributes: (NSDictionary *) attributes;
+- (NSRect) boundingRectWithSize: (NSSize) size
+                        options: (NSStringDrawingOptions) options
+                     attributes: (NSDictionary *) attributes
+                        context: (NSStringDrawingContext *) context;
+- (void) drawWithRect: (NSRect) rect
+              options: (NSStringDrawingOptions) options
+           attributes: (NSDictionary *) attributes;
+- (void) drawWithRect: (NSRect) rect
+              options: (NSStringDrawingOptions) options
+           attributes: (NSDictionary *) attributes
+              context: (NSStringDrawingContext *) context;
 
 @end
 
@@ -46,6 +63,14 @@ typedef NSInteger NSStringDrawingOptions;
 - (void) drawAtPoint: (NSPoint) point;
 - (void) drawInRect: (NSRect) rect;
 - (void) drawWithRect: (NSRect) rect options: (NSStringDrawingOptions) options;
+- (void) drawWithRect: (NSRect) rect
+              options: (NSStringDrawingOptions) options
+              context: (NSStringDrawingContext *) context;
+- (NSRect) boundingRectWithSize: (NSSize) size
+                        options: (NSStringDrawingOptions) options;
+- (NSRect) boundingRectWithSize: (NSSize) size
+                        options: (NSStringDrawingOptions) options
+                        context: (NSStringDrawingContext *) context;
 
 - (NSSize) size;
 

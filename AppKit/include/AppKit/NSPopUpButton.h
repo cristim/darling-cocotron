@@ -17,45 +17,51 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSButton.h>
 #import <AppKit/NSMenuItem.h>
 
+@class NSMenuItem;
+
+NS_ASSUME_NONNULL_BEGIN
+
 APPKIT_EXPORT NSString *const NSPopUpButtonWillPopUpNotification;
 
+// Legacy ObjC ABI (i386): instance size must stay 0x60, Apple's; the ivars
+// before the extras sit at Apple's offsets. Add new state to the extra
+// struct, never as an ivar.
 @interface NSPopUpButton : NSButton {
-    BOOL _observerAdded;
+    NS_EXTRA_IVARS_BEGIN(NSPopUpButton)
+        BOOL _observerAdded;
+    NS_EXTRA_IVARS_END(NSPopUpButton)
 }
-- initWithFrame: (NSRect) frame pullsDown: (BOOL) pullsDown;
+- (instancetype) initWithFrame: (NSRect) frame pullsDown: (BOOL) pullsDown;
 
-- (BOOL) pullsDown;
-- (NSMenu *) menu;
-- (BOOL) autoenablesItems;
-- (NSRectEdge) preferredEdge;
+@property(nonatomic) BOOL pullsDown;
+@property(nullable, nonatomic, retain) NSMenu *menu;
+@property(nonatomic) BOOL autoenablesItems;
+@property(nonatomic) NSRectEdge preferredEdge;
 
-- (NSArray *) itemArray;
+- (NSArray<NSMenuItem *> *) itemArray;
 - (NSInteger) numberOfItems;
 
-- (NSMenuItem *) itemAtIndex: (NSInteger) index;
-- (NSMenuItem *) itemWithTitle: (NSString *) title;
-- (NSMenuItem *) lastItem;
+- (nullable NSMenuItem *) itemAtIndex: (NSInteger) index;
+- (nullable NSMenuItem *) itemWithTitle: (NSString *) title;
+- (nullable NSMenuItem *) lastItem;
 
 - (NSInteger) indexOfItem: (NSMenuItem *) item;
 - (NSInteger) indexOfItemWithTitle: (NSString *) title;
 - (NSInteger) indexOfItemWithTag: (NSInteger) tag;
-- (NSInteger) indexOfItemWithRepresentedObject: object;
-- (NSInteger) indexOfItemWithTarget: target andAction: (SEL) action;
+- (NSInteger) indexOfItemWithRepresentedObject: (nullable id) object;
+- (NSInteger) indexOfItemWithTarget: (nullable id) target andAction: (nullable SEL) action;
 
-- (NSMenuItem *) selectedItem;
-- (NSString *) titleOfSelectedItem;
+- (nullable NSMenuItem *) selectedItem;
+- (nullable NSString *) titleOfSelectedItem;
 - (NSInteger) indexOfSelectedItem;
 
-- (void) setPullsDown: (BOOL) flag;
-- (void) setMenu: (NSMenu *) menu;
-- (void) setAutoenablesItems: (BOOL) value;
-- (void) setPreferredEdge: (NSRectEdge) edge;
 
 - (void) addItemWithTitle: (NSString *) title;
-- (void) addItemsWithTitles: (NSArray *) titles;
+- (void) addItemsWithTitles: (NSArray<NSString *> *) titles;
 
 - (void) removeAllItems;
 - (void) removeItemAtIndex: (NSInteger) index;
@@ -63,14 +69,16 @@ APPKIT_EXPORT NSString *const NSPopUpButtonWillPopUpNotification;
 
 - (void) insertItemWithTitle: (NSString *) title atIndex: (NSInteger) index;
 
-- (void) selectItem: (NSMenuItem *) item;
+- (void) selectItem: (nullable NSMenuItem *) item;
 - (void) selectItemAtIndex: (NSInteger) index;
 - (void) selectItemWithTitle: (NSString *) title;
 - (BOOL) selectItemWithTag: (NSInteger) tag;
 
 - (NSString *) itemTitleAtIndex: (NSInteger) index;
-- (NSArray *) itemTitles;
+- (NSArray<NSString *> *) itemTitles;
 
 - (void) synchronizeTitleAndSelectedItem;
 
 @end
+
+NS_ASSUME_NONNULL_END

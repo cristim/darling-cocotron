@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSPrintInfo.h>
+#import <AppKit/NSPrinter.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
@@ -64,6 +65,18 @@ NSString *const NSPrintSavePath = @"NSPrintSavePath";
     return NSThreadSharedInstance(@"NSPrintInfo");
 }
 
++ (NSPrinter *) defaultPrinter {
+    return [NSPrinter printerWithName: [[NSPrinter printerNames] firstObject]];
+}
+
++ (void) setSharedPrintInfo: (NSPrintInfo *) printInfo {
+    NSMutableDictionary *shared = [[NSThread currentThread] sharedDictionary];
+    if (printInfo != nil)
+        [shared setObject: printInfo forKey: @"NSPrintInfo"];
+    else
+        [shared removeObjectForKey: @"NSPrintInfo"];
+}
+
 - initWithDictionary: (NSDictionary *) dictionary {
     _attributes = [[NSMutableDictionary alloc] initWithDictionary: dictionary];
     return self;
@@ -105,7 +118,14 @@ NSString *const NSPrintSavePath = @"NSPrintSavePath";
 }
 
 - (NSPrinter *) printer {
-    return [_attributes objectForKey: NSPrintPrinter];
+    NSPrinter *printer = [_attributes objectForKey: NSPrintPrinter];
+    if (printer == nil) {
+        printer = [NSPrintInfo defaultPrinter];
+        if (printer != nil) {
+            [_attributes setObject: printer forKey: NSPrintPrinter];
+        }
+    }
+    return printer;
 }
 
 - (NSString *) jobDisposition {
@@ -246,8 +266,40 @@ NSString *const NSPrintSavePath = @"NSPrintSavePath";
                     forKey: NSPrintVerticallyCentered];
 }
 
+// PrintCore is not implemented (its session, page format and settings creators return NULL),
+// so there are no PrintCore objects behind a print info.
+- (void *) PMPrintSession {
+    return NULL;
+}
+
+- (void *) PMPageFormat {
+    return NULL;
+}
+
+- (void *) PMPrintSettings {
+    return NULL;
+}
+
+- (void) updateFromPMPageFormat {
+}
+
+- (void) updateFromPMPrintSettings {
+}
+
 - (void) setUpPrintOperationDefaultValues {
     // do nothing ?
 }
 
 @end
+
+NSPrintInfoAttributeKey const NSPrintReversePageOrder = @"NSReversePageOrder";
+NSPrintInfoAttributeKey const NSPrintPagesAcross = @"NSPagesAcross";
+NSPrintInfoAttributeKey const NSPrintPagesDown = @"NSPagesDown";
+NSPrintInfoAttributeKey const NSPrintTime = @"NSPrintTime";
+NSPrintInfoAttributeKey const NSPrintFaxNumber = @"NSFaxNumber";
+NSPrintInfoAttributeKey const NSPrintJobSavingFileNameExtensionHidden = @"NSJobSavingFileNameExtensionHidden";
+NSString * const NSPrintFormName = @"NSFormName";
+NSString * const NSPrintJobFeatures = @"NSJobFeatures";
+NSString * const NSPrintManualFeed = @"NSPrintManualFeed";
+NSString * const NSPrintPagesPerSheet = @"NSPagesPerSheet";
+NSString * const NSPrintPaperFeed = @"NSPaperFeed";

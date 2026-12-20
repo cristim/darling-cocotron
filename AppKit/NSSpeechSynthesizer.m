@@ -18,12 +18,14 @@
 */
 
 #import <AppKit/NSSpeechSynthesizer.h>
+#import <Foundation/NSArray.h>
 
 NSVoiceGenderName const NSVoiceGenderFemale = @"VoiceGenderFemale";
 NSVoiceGenderName const NSVoiceGenderMale = @"VoiceGenderMale";
 
 NSVoiceAttributeKey const NSVoiceName = @"VoiceName";
 NSVoiceAttributeKey const NSVoiceGender = @"VoiceGender";
+NSVoiceAttributeKey const NSVoiceDemoText = @"VoiceDemoText";
 NSVoiceAttributeKey const NSVoiceLocaleIdentifier = @"VoiceLocaleIdentifier";
 
 NSSpeechPropertyKey const NSSpeechRateProperty = @"rate";
@@ -31,6 +33,20 @@ NSSpeechPropertyKey const NSSpeechPitchBaseProperty = @"pbas";
 NSSpeechPropertyKey const NSSpeechVolumeProperty = @"volm";
 
 @implementation NSSpeechSynthesizer
+
+// There is no speech synthesizer, so there are no voices.
+
++ (NSArray<NSString *> *) availableVoices {
+    return [NSArray array];
+}
+
++ (NSString *) defaultVoice {
+    return nil;
+}
+
++ (NSDictionary<NSVoiceAttributeKey, id> *) attributesForVoice: (NSString *) voice {
+    return nil;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

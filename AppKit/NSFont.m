@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSKeyedArchiver.h>
 
 #import <Onyx2D/O2Font.h>
+#import <CoreText/KTFont.h>
 
 NSNotificationName NSFontSetChangedNotification =
         @"NSFontSetChangedNotification";
@@ -104,6 +105,9 @@ FOUNDATION_EXPORT char *NSUnicodeToSymbol(const unichar *characters,
 
 @end
 #endif
+
+static const CGFloat identityFontMatrix[6] = { 1, 0, 0, 1, 0, 0 };
+const CGFloat *NSFontIdentityMatrix = identityFontMatrix;
 
 @implementation NSFont
 
@@ -187,21 +191,24 @@ static NSLock *_cacheLock = nil;
     NSUInteger i = [self _cacheIndexOfFontWithName: [font fontName]
                                               size: [font pointSize]];
 
-    if (i != NSNotFound)
+    // Screen fonts share the name and size of the cached font without being it.
+    if (i != NSNotFound && _fontCache[i] == font)
         _fontCache[i] = nil;
     [_cacheLock unlock];
 }
 
+// The sizes of the system, small system and label fonts of the Human Interface
+// Guidelines (13, 11 and 10 points), as macOS 10.14.4 and 26.7.3 report them.
 + (CGFloat) systemFontSize {
-    return 12.0;
+    return 13.0;
 }
 
 + (CGFloat) smallSystemFontSize {
-    return 10.0;
+    return 11.0;
 }
 
 + (CGFloat) labelFontSize {
-    return 12.0;
+    return 10.0;
 }
 
 + (CGFloat) systemFontSizeForControlSize: (NSControlSize) size {
@@ -216,6 +223,12 @@ static NSLock *_cacheLock = nil;
     case NSMiniControlSize:
         return 9.0;
     }
+}
+
+// The font factory methods take 0 or a negative size to mean the default size
+// of the font they return.
+static CGFloat sizeOrDefault(CGFloat size, CGFloat defaultSize) {
+    return size > 0 ? size : defaultSize;
 }
 
 + (NSFont *) _uiFontOfType: (CTFontUIFontType) type
@@ -250,37 +263,46 @@ static NSLock *_cacheLock = nil;
 
 + (NSFont *) controlContentFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontControlContentFontType
-                          size: (size == 0) ? 12.0 : size
+                          size: sizeOrDefault(size, 12.0)
                   fallbackName: @"San Francisco"];
 }
 
 + (NSFont *) labelFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontLabelFontType
-                          size: (size == 0) ? 12.0 : size
+                          size: sizeOrDefault(size, [self labelFontSize])
                   fallbackName: @"San Francisco"];
 }
 
+// QUIRK: menuFontOfSize: with size 0 gives 13 points, while the menu item UI font
+// type of Core Text defaults to 14; menuBarFontOfSize: gives 14 on 10.14 (13 on
+// macOS 26; we follow 10.14). Not documented. Evidence: black-box observation
+// on macOS 10.14.4 and 26.7.3 (tier 2), probe mac-probes/aqua-metric-followups.m
+// of the research notes. Test: appkit-font-default-sizes.m (test_quirk_menu_fonts)
 + (NSFont *) menuFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontMenuItemFontType
-                          size: size
+                          size: sizeOrDefault(size, 13.0)
                   fallbackName: @"San Francisco"];
 }
 
 + (NSFont *) menuBarFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontMenuTitleFontType
-                          size: size
+                          size: sizeOrDefault(size, 14.0)
                   fallbackName: @"San Francisco"];
 }
 
 + (NSFont *) messageFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontSystemFontType
-                          size: (size == 0) ? 12.0 : size
+                          size: sizeOrDefault(size, [self systemFontSize])
                   fallbackName: @"San Francisco"];
 }
 
+// QUIRK: the palette and tool tip fonts default to 11 points. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+// mac-probes/aqua-metric-followups.m of the research notes.
+// Test: appkit-font-default-sizes.m (test_quirk_palette_tooltip_fonts)
 + (NSFont *) paletteFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontPaletteFontType
-                          size: (size == 0) ? 12.0 : size
+                          size: sizeOrDefault(size, 11.0)
                   fallbackName: @"San Francisco"];
 }
 
@@ -288,26 +310,62 @@ static NSLock *_cacheLock = nil;
     return [self messageFontOfSize: size];
 }
 
++ (NSFont *) systemFontOfSize: (CGFloat) size weight: (NSFontWeight) weight {
+    // Only the regular and bold system faces are available; semibold and
+    // heavier weights get the bold one.
+    if (weight >= NSFontWeightSemibold)
+        return [self boldSystemFontOfSize: size];
+    return [self systemFontOfSize: size];
+}
+
++ (NSFont *) monospacedSystemFontOfSize: (CGFloat) size
+                                 weight: (NSFontWeight) weight {
+    NSFont *font = [self userFixedPitchFontOfSize: size];
+
+    // As with the proportional system font, only regular and bold faces are
+    // looked for; semibold and heavier weights get the bold one.
+    if (weight >= NSFontWeightSemibold)
+        font = [[NSFontManager sharedFontManager] convertFont: font
+                                                  toHaveTrait: NSBoldFontMask];
+    return font;
+}
+
++ (NSFont *) monospacedDigitSystemFontOfSize: (CGFloat) size
+                                      weight: (NSFontWeight) weight {
+    // No tabular-figures variant available; the proportional system font is
+    // the closest faithful stand-in.
+    return [self systemFontOfSize: size weight: weight];
+}
+
+// The title bar font is the window title UI font: regular, 13 points by default
+// (macOS 10.14.4).
 + (NSFont *) titleBarFontOfSize: (CGFloat) size {
-    return [self boldSystemFontOfSize: size];
+    return [self _uiFontOfType: kCTFontWindowTitleFontType
+                          size: sizeOrDefault(size, [self systemFontSize])
+                  fallbackName: @"San Francisco"];
 }
 
 + (NSFont *) toolTipsFontOfSize: (CGFloat) size {
     return [self _uiFontOfType: kCTFontToolTipFontType
-                          size: (size == 0) ? 10. : size
+                          size: sizeOrDefault(size, 11.0)
                   fallbackName: @"San Francisco"];
 }
 
 + (NSFont *) userFontOfSize: (CGFloat) size {
     return [NSFont fontWithName: [O2Font postscriptNameForDisplayName:
                                                  @"San Francisco"]
-                           size: (size == 0) ? 12.0 : size];
+                           size: sizeOrDefault(size, 12.0)];
 }
 
+// QUIRK: the fixed pitch user font defaults to 10 points on 10.14 (11 on macOS
+// 26; we follow 10.14), as the fixed pitch UI font type of Core Text does. Not
+// documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3
+// (tier 2), probe mac-probes/aqua-metric-followups.m of the research notes.
+// Test: appkit-font-default-sizes.m (test_quirk_user_fonts)
 + (NSFont *) userFixedPitchFontOfSize: (CGFloat) size {
     return [NSFont
             fontWithName: [O2Font postscriptNameForDisplayName: @"Courier New"]
-                    size: (size == 0) ? 12.0 : size];
+                    size: sizeOrDefault(size, 10.0)];
 }
 
 + (void) setUserFont: (NSFont *) value {
@@ -324,6 +382,10 @@ static NSLock *_cacheLock = nil;
 
 + (void) setPreferredFontNames: (NSArray *) fontNames {
     [O2Font setPreferredFontNames: fontNames];
+}
+
++ (BOOL) supportsSecureCoding {
+    return YES;
 }
 
 - (void) encodeWithCoder: (NSCoder *) coder {
@@ -349,7 +411,7 @@ static NSLock *_cacheLock = nil;
 
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
-        NSString *fontName = [keyed decodeObjectForKey: @"NSName"];
+        NSString *fontName = [keyed decodeObjectOfClass: [NSString class] forKey: @"NSName"];
 #ifndef DARLING
         name = [[NSFont nibFontTranslator] translateFromNibFontName: fontName];
 #else
@@ -370,42 +432,48 @@ static NSLock *_cacheLock = nil;
                 } ff;
 
                 ff.dword = NSSwapBigIntToHost(matrixBytes[i]);
-                _matrix[i] = ff.flt;
+                NS_EXTRA(NSFont, self)->_matrix[i] = ff.flt;
             }
         }
     } else {
         NSInteger version = [coder versionForClassName: @"NSFont"];
 
-        NSLog(@"NSFont version is %ld\n", (long) version);
-
         unsigned int fFlags = 0;
         bool f2;
         unsigned int fx;
         if (version >= 21) {
-            NSUnarchiver *una = (NSUnarchiver *) coder;
+            // The name is a property list; four separate byte reads follow the size.
             name = [coder decodePropertyList];
 
             float flt;
+            char byteFx = 0, byteFlags = 0, byteF2 = 0, byteF3 = 0;
             [coder decodeValuesOfObjCTypes: "f", &flt];
-            fx = [una decodeByte] != 0;
+            [coder decodeValuesOfObjCTypes: "c", &byteFx];
+            fx = byteFx != 0;
 
-            fFlags = [una decodeByte];
+            [coder decodeValuesOfObjCTypes: "c", &byteFlags];
+            fFlags = (unsigned char) byteFlags;
             fFlags <<= 13;
 
-            f2 = [una decodeByte] != 0;
-            uint8_t f3 = [una decodeByte];
+            [coder decodeValuesOfObjCTypes: "c", &byteF2];
+            f2 = byteF2 != 0;
+            [coder decodeValuesOfObjCTypes: "c", &byteF3];
 
-            fFlags |= f3 << 1;
+            fFlags |= ((unsigned char) byteF3) << 1;
 
             size = flt;
+            if (![name isKindOfClass: [NSString class]])
+                [NSException raise: NSInvalidArgumentException format: @"NSFont: the archived font has no name"];
         } else {
-            char *nameStr;
+            char *nameStr = NULL;
             float flt;
             unsigned short flags1, flags2;
 
             [coder decodeValuesOfObjCTypes: (version == 2) ? "%fss" : "*fss",
                                             &nameStr, &flt, &flags1, &flags2];
 
+            if (nameStr == NULL)
+                [NSException raise: NSInvalidArgumentException format: @"NSFont: the archived font has no name"];
             name = [NSString stringWithCString: nameStr
                                       encoding: NSASCIIStringEncoding];
             free(nameStr);
@@ -419,7 +487,6 @@ static NSLock *_cacheLock = nil;
             size = flt;
         }
 
-        NSLog(@"fFlags = 0x%x, fx = %d\n", fFlags, fx);
         if (!(fFlags & 0x2000)) {
             if (f2) {
                 // TODO: Do some transform of flt
@@ -428,15 +495,13 @@ static NSLock *_cacheLock = nil;
                 float transform[6];
                 [coder decodeArrayOfObjCType: "f" count: 6 at: transform];
                 for (int i = 0; i < 6; i++)
-                    _matrix[i] = transform[i];
+                    NS_EXTRA(NSFont, self)->_matrix[i] = transform[i];
             }
         }
 
         if (fx != 0)
             [coder decodeValuesOfObjCTypes: "i", &fx];
     }
-
-    NSLog(@"NSFont decoding done\n");
 
     [self release];
     NSFont *realFont = [[NSFont fontWithName: name size: size] retain];
@@ -449,23 +514,25 @@ static NSLock *_cacheLock = nil;
 - initWithName: (NSString *) name size: (CGFloat) size {
     _name = [name copy];
     _pointSize = size;
-    _matrix[0] = _pointSize;
-    _matrix[1] = 0;
-    _matrix[2] = 0;
-    _matrix[3] = _pointSize;
-    _matrix[4] = 0;
-    _matrix[5] = 0;
+    NS_EXTRA(NSFont, self)->_matrix[0] = _pointSize;
+    NS_EXTRA(NSFont, self)->_matrix[1] = 0;
+    NS_EXTRA(NSFont, self)->_matrix[2] = 0;
+    NS_EXTRA(NSFont, self)->_matrix[3] = _pointSize;
+    NS_EXTRA(NSFont, self)->_matrix[4] = 0;
+    NS_EXTRA(NSFont, self)->_matrix[5] = 0;
 
     if ([_name isEqualToString: @"Symbol"])
-        _encoding = NSSymbolStringEncoding;
+        NS_EXTRA(NSFont, self)->_encoding = NSSymbolStringEncoding;
     else
-        _encoding = NSUnicodeStringEncoding;
+        NS_EXTRA(NSFont, self)->_encoding = NSUnicodeStringEncoding;
 
-    _cgFont = CGFontCreateWithFontName((CFStringRef) _name);
-    if (_cgFont) {
-        _ctFont = CTFontCreateWithGraphicsFont(_cgFont, _pointSize, NULL, NULL);
+    NS_EXTRA(NSFont, self)->_cgFont = CGFontCreateWithFontName((CFStringRef) _name);
+    if (NS_EXTRA(NSFont, self)->_cgFont) {
+        NS_EXTRA(NSFont, self)->_ctFont = CTFontCreateWithGraphicsFont(
+                NS_EXTRA(NSFont, self)->_cgFont, _pointSize, NULL, NULL);
         [[self class] addFontToCache: self];
-        O2FontLog(@"name: %@ _cgFont: %@ _ctFont: %@", name, _cgFont, _ctFont);
+        O2FontLog(@"name: %@ _cgFont: %@ _ctFont: %@", name, NS_EXTRA(NSFont, self)->_cgFont,
+                  NS_EXTRA(NSFont, self)->_ctFont);
     } else {
         [self release];
         self = nil;
@@ -477,13 +544,22 @@ static NSLock *_cacheLock = nil;
     [[self class] removeFontFromCache: self];
 
     [_name release];
-    CGFontRelease(_cgFont);
-    [_ctFont release];
+    if (NS_EXTRA_ALLOCATED(NSFont, self)) {
+        CGFontRelease(NS_EXTRA(NSFont, self)->_cgFont);
+        [NS_EXTRA(NSFont, self)->_ctFont release];
+        for (NSInteger i = 0; i < 4; i++)
+            [NS_EXTRA(NSFont, self)->_screenFonts[i] release];
+    }
+    NS_EXTRA_FREE(NSFont, self);
     [super dealloc];
 }
 
+// A size of 0 or less asks for the default size, 12 points (as on macOS
+// 10.14.4 and 26.7.3). Test: tests/appkit-font-default-size.m
 + (NSFont *) fontWithName: (NSString *) name size: (CGFloat) size {
     NSFont *result;
+
+    size = sizeOrDefault(size, 12.0);
 
     if (name == nil)
         [NSException raise: NSInvalidArgumentException
@@ -506,9 +582,13 @@ static NSLock *_cacheLock = nil;
     return [self fontWithName: name size: matrix[0]];
 }
 
+// A size of 0 or less asks for the descriptor's size, and for the default
+// size when the descriptor has none (as on macOS 10.14.4 and 26.7.3).
+// Test: tests/appkit-font-default-size.m
 + (NSFont *) fontWithDescriptor: (NSFontDescriptor *) descriptor
                            size: (CGFloat) size
 {
+    size = sizeOrDefault(size, [descriptor pointSize]);
 
     NSDictionary *attributes = [descriptor fontAttributes];
     NSString *fontName = [attributes objectForKey: NSFontNameAttribute];
@@ -574,14 +654,14 @@ static NSLock *_cacheLock = nil;
 }
 
 - (const CGFloat *) matrix {
-    return _matrix;
+    return NS_EXTRA(NSFont, self)->_matrix;
 }
 
 - (NSAffineTransform *) textTransform {
     NSAffineTransform *result = [NSAffineTransform transform];
     NSAffineTransformStruct fields = {
-            _matrix[0], _matrix[1], _matrix[2],
-            _matrix[3], _matrix[4], _matrix[5],
+            NS_EXTRA(NSFont, self)->_matrix[0], NS_EXTRA(NSFont, self)->_matrix[1], NS_EXTRA(NSFont, self)->_matrix[2],
+            NS_EXTRA(NSFont, self)->_matrix[3], NS_EXTRA(NSFont, self)->_matrix[4], NS_EXTRA(NSFont, self)->_matrix[5],
     };
 
     [result setTransformStruct: fields];
@@ -590,16 +670,16 @@ static NSLock *_cacheLock = nil;
 }
 
 - (NSFontRenderingMode) renderingMode {
-    NSUnimplementedMethod();
-    return 0;
+    return NS_EXTRA(NSFont, self)->_isScreenFont ? NS_EXTRA(NSFont, self)->_renderingMode
+                                                  : NSFontAntialiasedRenderingMode;
 }
 
 - (NSCharacterSet *) coveredCharacterSet {
-    return O2FontGetCoveredCharacterSet((O2FontRef)_cgFont);
+    return O2FontGetCoveredCharacterSet((O2FontRef)NS_EXTRA(NSFont, self)->_cgFont);
 }
 
 - (NSStringEncoding) mostCompatibleStringEncoding {
-    return _encoding;
+    return NS_EXTRA(NSFont, self)->_encoding;
 }
 
 - (NSString *) familyName {
@@ -612,7 +692,7 @@ static NSLock *_cacheLock = nil;
         while ([nameComponents count] > 1 && familyName == nil) {
             [nameComponents removeLastObject];
             familyName = [[NSFontFamily
-                    fontFamilyWithName:
+                    installedFontFamilyWithName:
                             [nameComponents componentsJoinedByString: blank]]
                     name];
         }
@@ -627,7 +707,8 @@ static NSLock *_cacheLock = nil;
 
 - (NSString *) displayName {
     NSFontTypeface *typeFace = [NSFontFamily fontTypefaceWithName: _name];
-    return [typeFace displayName];
+    // A name no family lists (the system font is "San Francisco") has no typeface; nil is not an option for callers.
+    return [typeFace displayName] ?: _name;
 }
 
 - (NSDictionary *) _fontTraitsAsDictionary {
@@ -681,21 +762,75 @@ static NSLock *_cacheLock = nil;
 }
 
 - (NSFont *) printerFont {
-    NSUnimplementedMethod();
-    return nil;
-}
-
-- (NSFont *) screenFont {
+    // Quartz fonts have no separate printer variant.
     return self;
 }
 
+// Whether the font lays out with whole-pixel advances.
+static BOOL fontUsesIntegerAdvancements(NSFont *font) {
+    return NS_EXTRA(NSFont, font)->_isScreenFont &&
+           (NS_EXTRA(NSFont, font)->_renderingMode & NSFontIntegerAdvancementsRenderingMode) != 0;
+}
+
+// QUIRK: -screenFont always has whole-pixel advances (antialiased integer advancements), at every point
+// size, while -screenFontWithRenderingMode: with the default mode stops rounding above 16 pt.
+// Evidence and test as for NSFontDefaultScreenIntegerAdvancementsLimit (the quirk_ checks of appkit-screen-font-metrics).
+- (NSFont *) screenFont {
+    return [self screenFontWithRenderingMode: NSFontAntialiasedIntegerAdvancementsRenderingMode];
+}
+
+// The largest point size for which NSFontDefaultRenderingMode asks for a
+// screen font with whole-pixel advances.
+//
+// QUIRK: the default screen font rounds the glyph advances to whole pixels up
+// to 16 pt and keeps the exact advances above that; NSFontIntegerAdvancements-
+// RenderingMode (without antialiasing) rounds differently from the
+// antialiased variant at some sizes, and is treated like it here.
+// Evidence: black-box measurements of -[NSFont screenFontWithRenderingMode:]
+// and -renderingMode on macOS 10.14.4 (tier 2), sizes 9 to 20 in 0.5 pt steps,
+// Helvetica, Times-Roman, Courier and DejaVu Sans.
+// Test: appkit-screen-font-metrics
+static const CGFloat NSFontDefaultScreenIntegerAdvancementsLimit = 16;
+
 - (NSFont *) screenFontWithRenderingMode: (NSFontRenderingMode) mode {
-    NSUnimplementedMethod();
-    return [[self copy] autorelease];
+    if (mode == NSFontDefaultRenderingMode)
+        mode = _pointSize <= NSFontDefaultScreenIntegerAdvancementsLimit
+                ? NSFontAntialiasedIntegerAdvancementsRenderingMode
+                : NSFontAntialiasedRenderingMode;
+    else if (mode < NSFontAntialiasedRenderingMode || mode > NSFontAntialiasedIntegerAdvancementsRenderingMode)
+        return nil;
+
+    if (NS_EXTRA(NSFont, self)->_isScreenFont && NS_EXTRA(NSFont, self)->_renderingMode == mode)
+        return self;
+
+    NSFont *result;
+    @synchronized(self) {
+        result = NS_EXTRA(NSFont, self)->_screenFonts[mode];
+        if (result == nil) {
+            // Not entered in the font cache: -fontWithName:size: keeps returning the ordinary font.
+            result = [[[self class] alloc] init];
+            result->_name = [_name copy];
+            result->_pointSize = _pointSize;
+            memcpy(NS_EXTRA(NSFont, result)->_matrix, NS_EXTRA(NSFont, self)->_matrix,
+                   sizeof(NS_EXTRA(NSFont, self)->_matrix));
+            NS_EXTRA(NSFont, result)->_encoding = NS_EXTRA(NSFont, self)->_encoding;
+            NS_EXTRA(NSFont, result)->_cgFont = CGFontRetain(NS_EXTRA(NSFont, self)->_cgFont);
+            NS_EXTRA(NSFont, result)->_ctFont = (CTFontRef) [(id) NS_EXTRA(NSFont, self)->_ctFont retain];
+            NS_EXTRA(NSFont, result)->_isScreenFont = YES;
+            NS_EXTRA(NSFont, result)->_renderingMode = mode;
+            NS_EXTRA(NSFont, self)->_screenFonts[mode] = result;
+        }
+    }
+    return result;
+}
+
+// The CTFont behind this font, for CoreText functions given an NSFont.
+- (CTFontRef) _coreTextFont {
+    return NS_EXTRA(NSFont, self)->_ctFont;
 }
 
 - (NSRect) boundingRectForFont {
-    return CTFontGetBoundingBox(_ctFont);
+    return CTFontGetBoundingBox(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (NSRect) boundingRectForGlyph: (NSGlyph) glyph {
@@ -708,7 +843,7 @@ static NSLock *_cacheLock = nil;
 }
 
 - (NSUInteger) numberOfGlyphs {
-    return CTFontGetGlyphCount(_ctFont);
+    return CTFontGetGlyphCount(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (NSGlyph) glyphWithName: (NSString *) name {
@@ -717,30 +852,35 @@ static NSLock *_cacheLock = nil;
 }
 
 - (BOOL) glyphIsEncoded: (NSGlyph) glyph {
-    return (glyph < CTFontGetGlyphCount(_ctFont)) ? YES : NO;
+    return (glyph < CTFontGetGlyphCount(NS_EXTRA(NSFont, self)->_ctFont)) ? YES : NO;
 }
 
 - (NSSize) advancementForGlyph: (NSGlyph) glyph {
     CGSize cgSize;
     CGGlyph cgGlyphs[1] = {glyph};
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, cgGlyphs, &cgSize, 1);
+    CTFontGetAdvancesForGlyphs(NS_EXTRA(NSFont, self)->_ctFont, 0, cgGlyphs, &cgSize, 1);
 
+    if (fontUsesIntegerAdvancements(self))
+        cgSize.width = floor(cgSize.width + 0.5);
     return NSMakeSize(cgSize.width, cgSize.height);
 }
 
 - (NSSize) maximumAdvancement {
     CGSize max = CGSizeZero;
-    NSInteger glyph, glyphCount = CTFontGetGlyphCount(_ctFont);
+    NSInteger glyph, glyphCount = CTFontGetGlyphCount(NS_EXTRA(NSFont, self)->_ctFont);
     CGGlyph glyphs[glyphCount];
     CGSize advances[glyphCount];
 
     for (glyph = 0; glyph < glyphCount; glyph++)
         glyphs[glyph] = glyph;
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, glyphs, advances, glyphCount);
+    CTFontGetAdvancesForGlyphs(NS_EXTRA(NSFont, self)->_ctFont, 0, glyphs, advances, glyphCount);
 
+    BOOL integerAdvancements = fontUsesIntegerAdvancements(self);
     for (glyph = 0; glyph < glyphCount; glyph++) {
+        if (integerAdvancements)
+            advances[glyph].width = floor(advances[glyph].width + 0.5);
         max.width = MAX(max.width, advances[glyph].width);
         max.height = MAX(max.height, advances[glyph].height);
     }
@@ -749,41 +889,58 @@ static NSLock *_cacheLock = nil;
 }
 
 - (CGFloat) underlinePosition {
-    return CTFontGetUnderlinePosition(_ctFont);
+    return CTFontGetUnderlinePosition(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (CGFloat) underlineThickness {
-    return CTFontGetUnderlineThickness(_ctFont);
+    return CTFontGetUnderlineThickness(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (CGFloat) ascender {
-    return CTFontGetAscent(_ctFont);
+    return CTFontGetAscent(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 // CT & NS descender value have opposite value on Cocoa
 - (CGFloat) descender {
-    return -CTFontGetDescent(_ctFont);
+    return -CTFontGetDescent(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (CGFloat) leading {
-    return CTFontGetLeading(_ctFont);
+    return CTFontGetLeading(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
+// The line height is the sum of the individually rounded ascent, descent and
+// leading, not the rounded sum.
+//
+// QUIRK: the rounding is applied per component; for DejaVu Sans at 11.5 pt
+// (ascent 10.675, descent 2.712, no leading) the height is 14, not 13.
+// Evidence: black-box measurement of -[NSLayoutManager defaultLineHeightForFont:]
+// on macOS 10.14.4 (tier 2) for all 23 sizes from 9 to 20 pt in 0.5 pt steps of
+// DejaVu Sans (no line gap); the screen font gives the same height. Fonts with
+// a line gap (Helvetica, Times-Roman and Courier on that system) have larger
+// heights than their reported ascent, descent and leading add up to; that is
+// not covered here.
+// Test: appkit-screen-font-metrics
 - (CGFloat) defaultLineHeightForFont {
-    return roundf(CTFontGetAscent(_ctFont) + CTFontGetDescent(_ctFont) +
-                  CTFontGetLeading(_ctFont));
+    CTFontRef font = NS_EXTRA(NSFont, self)->_ctFont;
+    return floor(CTFontGetAscent(font) + 0.5) + floor(CTFontGetDescent(font) + 0.5) + floor(CTFontGetLeading(font) + 0.5);
 }
 
 - (BOOL) isFixedPitch {
+    // A font that declares itself fixed-pitch is, even if it has glyphs,
+    // such as combining marks, with other advances.
+    if (CTFontGetSymbolicTraits(NS_EXTRA(NSFont, self)->_ctFont) & kCTFontTraitMonoSpace)
+        return YES;
+
     CGSize current;
-    NSInteger glyph, glyphCount = CTFontGetGlyphCount(_ctFont);
+    NSInteger glyph, glyphCount = CTFontGetGlyphCount(NS_EXTRA(NSFont, self)->_ctFont);
     CGGlyph glyphs[glyphCount];
     CGSize advances[glyphCount];
 
     for (glyph = 0; glyph < glyphCount; glyph++)
         glyphs[glyph] = glyph;
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, glyphs, advances, glyphCount);
+    CTFontGetAdvancesForGlyphs(NS_EXTRA(NSFont, self)->_ctFont, 0, glyphs, advances, glyphCount);
     current = advances[0];
 
     for (glyph = 1; glyph < glyphCount; glyph++) {
@@ -796,21 +953,21 @@ static NSLock *_cacheLock = nil;
 }
 
 - (CGFloat) italicAngle {
-    return CTFontGetSlantAngle(_ctFont);
+    return CTFontGetSlantAngle(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (CGFloat) xHeight {
-    return CTFontGetXHeight(_ctFont);
+    return CTFontGetXHeight(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (CGFloat) capHeight {
-    return CTFontGetCapHeight(_ctFont);
+    return CTFontGetCapHeight(NS_EXTRA(NSFont, self)->_ctFont);
 }
 
 - (void) setInContext: (NSGraphicsContext *) context {
     CGContextRef cgContext = [context graphicsPort];
 
-    CGContextSetFont(cgContext, _cgFont);
+    CGContextSetFont(cgContext, NS_EXTRA(NSFont, self)->_cgFont);
     CGContextSetFontSize(cgContext, _pointSize);
 
     CGAffineTransform textMatrix;
@@ -832,7 +989,14 @@ static NSLock *_cacheLock = nil;
             precededByGlyph: (NSGlyph) previous
                   isNominal: (BOOL *) isNominalp
 {
-    return [_ctFont positionOfGlyph: current
+    if (fontUsesIntegerAdvancements(self)) {
+        // Whole-pixel advances of a screen font are not kerned.
+        *isNominalp = YES;
+        if (current == 0)
+            return NSZeroPoint;
+        return NSMakePoint([self advancementForGlyph: current].width, 0);
+    }
+    return [NS_EXTRA(NSFont, self)->_ctFont positionOfGlyph: current
                     precededByGlyph: previous
                           isNominal: isNominalp];
 }
@@ -847,14 +1011,22 @@ static NSLock *_cacheLock = nil;
     for (i = 0; i < count; i++)
         cgGlyphs[i] = glyphs[i];
 
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, cgGlyphs, advancements, count);
+    CTFontGetAdvancesForGlyphs(NS_EXTRA(NSFont, self)->_ctFont, 0, cgGlyphs, advancements, count);
+
+    if (fontUsesIntegerAdvancements(self))
+        for (i = 0; i < count; i++)
+            advancements[i].width = floor(advancements[i].width + 0.5);
 }
 
 - (void) getAdvancements: (NSSize *) advancements
          forPackedGlyphs: (const void *) packed
                   length: (NSUInteger) length
 {
-    CTFontGetAdvancesForGlyphs(_ctFont, 0, packed, advancements, length);
+    CTFontGetAdvancesForGlyphs(NS_EXTRA(NSFont, self)->_ctFont, 0, packed, advancements, length);
+
+    if (fontUsesIntegerAdvancements(self))
+        for (NSUInteger i = 0; i < length; i++)
+            advancements[i].width = floor(advancements[i].width + 0.5);
 }
 
 - (void) getBoundingRects: (NSRect *) rects
@@ -871,7 +1043,7 @@ static NSLock *_cacheLock = nil;
     CGGlyph cgGlyphs[length];
     NSInteger i;
 
-    CTFontGetGlyphsForCharacters(_ctFont, characters, cgGlyphs, length);
+    CTFontGetGlyphsForCharacters(NS_EXTRA(NSFont, self)->_ctFont, characters, cgGlyphs, length);
 
     for (i = 0; i < length; i++) {
         unichar check = characters[i];
@@ -886,6 +1058,14 @@ static NSLock *_cacheLock = nil;
     return length;
 }
 
+// Private AppKit method that apps call: the glyph the font maps a
+// character to, or 0 (.notdef) when it has none.
+- (NSGlyph) _defaultGlyphForChar: (unichar) character {
+    CGGlyph glyph = 0;
+    CTFontGetGlyphsForCharacters(NS_EXTRA(NSFont, self)->_ctFont, &character, &glyph, 1);
+    return glyph;
+}
+
 - (NSString *) description {
     return [NSString
             stringWithFormat: @"<%@ %@ %f>", [self class], _name, _pointSize];
@@ -896,21 +1076,47 @@ static NSLock *_cacheLock = nil;
     return nil;
 }
 
-NSInteger NSConvertGlyphsToPackedGlyphs(NSGlyph *glyphs, NSInteger length,
-                                        NSMultibyteGlyphPacking packing,
-                                        char *outputX)
-{
-    NSInteger i, result = 0;
-    CGGlyph *output = (CGGlyph *) outputX;
+@end
 
-    for (i = 0; i < length; i++) {
-        NSGlyph check = glyphs[i];
+// CTFontRef and NSFont are toll-free bridged, so a font made with a CoreText
+// function may be used as an NSFont. CoreText's font object answers NSFont's
+// metric and glyph messages itself; it sends every other NSFont message to an
+// NSFont that draws with the very same CTFont, so the font keeps the
+// descriptor (features, variations) it was made with.
+@implementation NSFont (CoreTextFonts)
 
-        if (check != NSNullGlyph && check != NSControlGlyph)
-            output[result++] = check;
++ (NSFont *) _fontWithCoreTextFont: (CTFontRef) ctFont {
+    CGFontRef cgFont = CTFontCopyGraphicsFont(ctFont, NULL);
+    if (cgFont == NULL)
+        return nil;
+    // Not entered in the font cache, like the screen fonts.
+    NSFont *font = [[self alloc] init];
+    font->_name = (NSString *) CTFontCopyPostScriptName(ctFont);
+    font->_pointSize = CTFontGetSize(ctFont);
+    NS_EXTRA(NSFont, font)->_matrix[0] = font->_pointSize;
+    NS_EXTRA(NSFont, font)->_matrix[3] = font->_pointSize;
+    NS_EXTRA(NSFont, font)->_encoding = NSUnicodeStringEncoding;
+    NS_EXTRA(NSFont, font)->_cgFont = cgFont;
+    NS_EXTRA(NSFont, font)->_ctFont = (CTFontRef) [(id) ctFont retain];
+    return [font autorelease];
+}
+
+@end
+
+@implementation KTFont (NSFontMessages)
+
+- (id) forwardingTargetForSelector: (SEL) selector {
+    if ([NSFont instancesRespondToSelector: selector]) {
+        NSFont *font = [NSFont _fontWithCoreTextFont: (CTFontRef) self];
+        if (font != nil)
+            return font;
     }
+    return [super forwardingTargetForSelector: selector];
+}
 
-    return result * 2;
+- (BOOL) respondsToSelector: (SEL) selector {
+    return [super respondsToSelector: selector] ||
+           [NSFont instancesRespondToSelector: selector];
 }
 
 @end

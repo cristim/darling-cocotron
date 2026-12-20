@@ -19,6 +19,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Onyx2D/O2PDFDocument.h>
+#import <Onyx2D/O2PDFDictionary.h>
+#import <Onyx2D/O2PDFxref.h>
 
 CGPDFDocumentRef CGPDFDocumentRetain(CGPDFDocumentRef self) {
     return (CGPDFDocumentRef)[self retain];
@@ -42,4 +44,40 @@ size_t CGPDFDocumentGetNumberOfPages(CGPDFDocumentRef self) {
 
 CGPDFPageRef CGPDFDocumentGetPage(CGPDFDocumentRef self, size_t pageNumber) {
     return (CGPDFPageRef)[self pageAtNumber: pageNumber];
+}
+
+CGPDFDictionaryRef CGPDFDocumentGetInfo(CGPDFDocumentRef self) {
+    return (CGPDFDictionaryRef)[(O2PDFDocument *)self infoDictionary];
+}
+
+// GUESS: placeholder, not an outline reader. The documentation page gives the
+// signature (the result may be NULL) but neither the meaning of NULL nor the
+// layout of the dictionary, and the keys of that layout are separate constants
+// that are not declared here. This returns NULL for every document, including
+// one whose catalog has an /Outlines entry, so a NULL result does not mean the
+// file has no outline. Replace it with a reader once the dictionary format is
+// confirmed on a real Mac.
+CFDictionaryRef CGPDFDocumentGetOutline(CGPDFDocumentRef document) {
+    (void)document;
+    return NULL;
+}
+
+bool CGPDFDocumentIsEncrypted(CGPDFDocumentRef self) {
+    return [(O2PDFDocument *)self encryptDictionary] != nil;
+}
+
+// Onyx2D does not implement PDF decryption (there is no CGPDFDocumentUnlockWithPassword),
+// so an encrypted document can never be unlocked here: only an unencrypted one is.
+bool CGPDFDocumentIsUnlocked(CGPDFDocumentRef self) {
+    return !CGPDFDocumentIsEncrypted(self);
+}
+
+bool CGPDFDocumentAllowsCopying(CGPDFDocumentRef self) {
+    O2PDFDictionary *trailer = [[(O2PDFDocument *)self xref] trailer];
+    if (!trailer)
+        return false;
+    O2PDFObject *encryption = nil;
+    if (![trailer getObjectForKey:"Encrypt" value:&encryption])
+        return true;
+    return [encryption objectType] == kO2PDFObjectTypeNull;
 }

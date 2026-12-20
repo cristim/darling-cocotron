@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSPasteboard.h>
 #import <CarbonCore/UnicodeUtilities.h>
+#import <CoreFoundation/CFRunLoop.h>
 #import <Foundation/Foundation.h>
 
 @class NSColor, NSDraggingManager, NSPrintInfo, NSView, NSSavePanel,
@@ -28,6 +29,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @interface NSDisplay : NSObject {
     NSMutableArray *_eventQueue;
+    NSRecursiveLock *_eventQueueLock;
+    BOOL _cursorHiddenUntilMouseMoves;
+    NSInteger _cursorHideCount;
+    BOOL _cursorIsHidden; // what the backend was last told
+    double _mouseDeltaX, _mouseDeltaY;
+    CFRunLoopSourceRef _eventSource;
 }
 
 + (NSDisplay *) currentDisplay;
@@ -45,19 +52,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSTimeInterval) textCaretBlinkInterval;
 
+- (BOOL) activateProcessIdentifier: (pid_t) processIdentifier;
+
 - (void) hideCursor;
 - (void) unhideCursor;
+// Counted hide and unhide, as on macOS: -hideCursor runs on the first hide and -unhideCursor
+// when the last one is undone, so an explicit hide survives a pending hide-until-motion.
+// +[NSCursor hide], CGDisplayHideCursor and -setCursorHiddenUntilMouseMoves: use these.
+- (void) hideCursorCounted;
+- (void) unhideCursorCounted;
+// Shows the cursor whatever number of hides is pending, and forgets them (CGSForceShowCursor).
+- (void) forceShowCursor;
+// Hides the cursor until the pointer moves (+[NSCursor setHiddenUntilMouseMoves:]).
+// The state is tracked here, so a backend reports motion with -pointerMoved.
+- (void) setCursorHiddenUntilMouseMoves: (BOOL) flag;
+- (void) pointerMoved;
 
 - (id) cursorWithImage: (NSImage *) image hotSpot: (NSPoint) hotSpot;
 - (id) cursorWithName: (NSString *) name;
 - (void) setCursor: (id) cursor;
 
-- (NSEvent *) nextEventMatchingMask: (NSEventMask) mask
+- (NSEvent *) nextEventMatchingMask: (NSUInteger) mask
                           untilDate: (NSDate *) untilDate
                              inMode: (NSRunLoopMode) mode
                             dequeue: (BOOL) dequeue;
 
-- (void) discardEventsMatchingMask: (NSEventMask) mask
+- (void) discardEventsMatchingMask: (NSUInteger) mask
                        beforeEvent: (NSEvent *) event;
 
 - (void) postEvent: (NSEvent *) event atStart: (BOOL) atStart;
@@ -67,10 +87,24 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSEventModifierFlags) modifierForDefault: (NSString *) key
                                    standard: (NSEventModifierFlags) standard;
 
+// Whether the host keyboard chord with these modifier flags (as the backend
+// reports them for a key press) and this key is delivered to the application
+// as the same chord with the Command modifier instead of Control, so that the
+// host's Control+C/V/X can be the copy, paste and cut shortcuts. The one place
+// that decides this: input conversion and the key equivalents menus show both
+// ask it. A key is the character a key equivalent or key event reports.
+// NO unless the backend maps Control.
+- (BOOL) controlStandsInForCommand: (NSEventModifierFlags) flags
+                       keyEquivalent: (unichar) key;
+
 - (void) beep;
 
 - (NSSet *) allFontFamilyNames;
 - (NSArray<NSFontTypeface *> *) fontTypefacesForFamilyName: (NSString *) name;
+// The installed family a font name no family lists is drawn with; nil when the display substitutes none.
+- (NSString *) substituteFamilyName: (NSString *) familyName;
+// nil when no installed family is configured for the generic family.
+- (NSString *) fontFamilyNameForGenericFamily: (NSString *) generic;
 
 - (CGFloat) scrollerWidth;
 
@@ -85,6 +119,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (BOOL) implementsCustomPanelForClass: (Class) panelClass;
 
+// The parent window handle of the desktop file chooser portal for a window
+// ("x11:<id>" with the id in hex), or nil when the window system has none.
+- (NSString *) portalParentHandleForWindow: (NSWindow *) window;
+
 - (int) savePanel: (NSSavePanel *) savePanel
         runModalForDirectory: (NSString *) directory
                         file: (NSString *) file;
@@ -93,8 +131,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                         file: (NSString *) file
                        types: (NSArray *) types;
 
+// The pointer in Cocoa's global space: points, origin at the main screen's
+// bottom-left corner, y up, like screen and window frames.
 - (NSPoint) mouseLocation;
 - (NSUInteger) currentModifierFlags;
+// The buttons held down, as +[NSEvent pressedMouseButtons] reports them: bit 0
+// is the left button, bit 1 the right one and bit n the button numbered n.
+- (NSUInteger) pressedMouseButtons;
 
 - (NSArray *) orderedWindowNumbers;
 
@@ -107,8 +150,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSDictionary *) currentModeForScreen: (int) screenIndex;
 - (BOOL) setMode: (NSDictionary *) mode forScreen: (int) screenIndex;
 
-// Returned memory must be free()ed by the caller
-- (UCKeyboardLayout *) keyboardLayout: (uint32_t *) byteLength;
 // Returns an opaque number of the current keyboard layout.
 // This is because apps tend to call TISCopyCurrentKeyboardLayoutInputSource()
 // repeatedly and expect to get the same pointer if layout hasn't changed.
@@ -116,7 +157,24 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) keyboardLayoutName: (NSString **) name
                    fullName: (NSString **) fullName;
 
+// The text input client of `window` moved or changed its text: the platform's
+// input method wants to place its candidate window next to the insertion point
+// again. Optional; backends without an input method protocol don't implement it.
+- (void) textInputCandidateRectChangedInWindow: (NSWindow *) window;
+
+// position is in CoreGraphics' global space (origin at the main screen's top-left
+// corner, y down), as CGWarpMouseCursorPosition() takes it.
 - (void) warpMouse: (NSPoint) position;
+// YES disassociates the mouse from the cursor, as
+// CGAssociateMouseAndMouseCursorPosition(false) does: the cursor stays where it
+// is and mouse motion only produces event deltas. NO restores normal operation.
 - (void) grabMouse: (BOOL) doGrab;
+
+// Mouse motion, in points with y growing downwards, that the backend has
+// reported since the last call; each call takes what has built up. Backends
+// report motion with -accumulateMouseDeltaX:y: when they produce a motion
+// event, from any thread. CGGetLastMouseDelta() reads it.
+- (void) accumulateMouseDeltaX: (CGFloat) dx y: (CGFloat) dy;
+- (void) takeMouseDeltaX: (int32_t *) dx y: (int32_t *) dy;
 
 @end

@@ -18,11 +18,14 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSGraphics.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/Foundation.h>
 
 @class CIContext;
 @class NSWindow, NSBitmapImageRep;
+
+NS_ASSUME_NONNULL_BEGIN
 
 typedef enum {
     NSImageInterpolationDefault = kCGInterpolationDefault,
@@ -41,60 +44,66 @@ typedef enum {
     NSColorRenderingIntentSaturation = kCGRenderingIntentSaturation,
 } NSColorRenderingIntent;
 
+#define _NS_SIDE_NSGraphicsContext 0, 1,
 @interface NSGraphicsContext : NSObject {
+    NS_EXTRA_IVARS_BEGIN(NSGraphicsContext)
     CGContextRef _graphicsPort;
     CIContext *_ciContext;
     NSMutableArray *_focusStack;
     BOOL _isDrawingToScreen;
     BOOL _isFlipped;
     NSDictionary *_deviceDescription;
-
     BOOL _shouldAntialias;
     NSColorRenderingIntent _renderingIntent;
     NSCompositingOperation _compOperation;
     NSPoint _patternPhase;
+    // Focus ring style set by NSSetFocusRingStyle (0 = none, else placement + 1) and its saved states
+    NSInteger _focusRingPlacement;
+    BOOL _focusRingOuterOnly;
+    NSMutableArray *_focusRingStack;
+    NS_SIDE_IVARS_END(NSGraphicsContext)
 }
 
 + (NSGraphicsContext *) graphicsContextWithWindow: (NSWindow *) window;
 + (NSGraphicsContext *) graphicsContextWithGraphicsPort: (CGContextRef) context
                                                 flipped: (BOOL) flipped;
-+ (NSGraphicsContext *) graphicsContextWithBitmapImageRep:
++ (nullable NSGraphicsContext *) graphicsContextWithBitmapImageRep:
         (NSBitmapImageRep *) imageRep;
 + (NSGraphicsContext *) graphicsContextWithCGContext: (CGContextRef) context
                                              flipped: (BOOL) flipped;
 
-+ (NSGraphicsContext *) currentContext;
-+ (void) setCurrentContext: (NSGraphicsContext *) context;
+@property (nullable, class, readonly, retain) NSGraphicsContext *currentContext NS_SWIFT_NAME(current);
++ (void) setCurrentContext: (nullable NSGraphicsContext *) context;
 
 + (void) saveGraphicsState;
 + (void) restoreGraphicsState;
 
 + (BOOL) currentContextDrawingToScreen;
 
-- (CGContextRef) graphicsPort;
-- (NSMutableArray *) focusStack;
+@property (readonly) void *graphicsPort;
+@property (readonly) CGContextRef CGContext NS_SWIFT_NAME(cgContext);
+- (null_unspecified NSMutableArray *) focusStack;
 
-- (BOOL) isDrawingToScreen;
-- (BOOL) isFlipped;
+@property (readonly) BOOL isDrawingToScreen;
+@property (readonly) BOOL isFlipped;
 
-- (void) setShouldAntialias: (BOOL) value;
-- (void) setImageInterpolation: (NSImageInterpolation) value;
-- (void) setColorRenderingIntent: (NSColorRenderingIntent) value;
-- (void) setCompositingOperation: (NSCompositingOperation) value;
-- (void) setPatternPhase: (NSPoint) phase;
 
-- (BOOL) shouldAntialias;
-- (NSImageInterpolation) imageInterpolation;
-- (NSColorRenderingIntent) colorRenderingIntent;
-- (NSCompositingOperation) compositingOperation;
-- (NSPoint) patternPhase;
+@property(nonatomic) BOOL shouldAntialias;
+@property(nonatomic) NSImageInterpolation imageInterpolation;
+@property(nonatomic) NSColorRenderingIntent colorRenderingIntent;
+@property NSCompositingOperation compositingOperation;
+@property(nonatomic) NSPoint patternPhase;
 
-- (CIContext *) CIContext;
+- (nullable CIContext *) CIContext;
 
 - (void) saveGraphicsState;
 - (void) restoreGraphicsState;
 
 - (void) flushGraphics;
+
+// The window server connection id for this context, as passed to CGS* calls.
+// All windows belong to the process's main connection.
+- (NSInteger) contextID;
 
 @end
 
@@ -109,3 +118,5 @@ typedef enum {
 + (void) setQuartzDebugMode: (BOOL) mode;
 
 @end
+
+NS_ASSUME_NONNULL_END

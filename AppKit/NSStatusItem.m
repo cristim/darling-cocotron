@@ -26,11 +26,55 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSStatusItem+Private.h>
 #import <AppKit/NSStatusItem.h>
 #import <AppKit/NSWindow.h>
+#ifndef WIN32
+#import "NSStatusItemNotifier.h"
+#endif
 #ifdef WIN32
 #import <AppKit/NSStatusBar_(Private).h>
 #import <AppKit/Win32Window.h>
 #import <Foundation/NSPlatform_win32.h>
 #endif
+
+@implementation NSStatusBarButton
+
+- (BOOL) appearsDisabled {
+    return _appearsDisabled;
+}
+
+- (void) setAppearsDisabled: (BOOL) flag {
+    _appearsDisabled = flag;
+    [self setNeedsDisplay: YES];
+}
+
+#ifndef WIN32
+// What the button shows is what the item shows in the system tray, whoever
+// changes it, the item or the application through its button.
+- (void) setImage: (NSImage *) image {
+    [super setImage: image];
+    [_statusItem _contentChanged: NSStatusItemNotifierIcon];
+}
+
+- (void) setTitle: (NSString *) title {
+    [super setTitle: title];
+    [_statusItem _contentChanged: NSStatusItemNotifierTitle];
+}
+
+- (void) setAttributedTitle: (NSAttributedString *) title {
+    [super setAttributedTitle: title];
+    [_statusItem _contentChanged: NSStatusItemNotifierTitle];
+}
+
+- (void) setToolTip: (NSString *) toolTip {
+    [super setToolTip: toolTip];
+    [_statusItem _contentChanged: NSStatusItemNotifierToolTip];
+}
+
+- (void) _setStatusItem: (NSStatusItem *) item {
+    _statusItem = item;
+}
+#endif
+
+@end
 
 @implementation NSStatusItem
 
@@ -268,19 +312,64 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _trayIconID = -1;
         _win32Menu = NULL;
 #endif
+        // Items are visible until the application hides them, highlight on click and send
+        // their action when the left button goes up (as observed on macOS 10.14 and 26).
+        _visible = YES;
+        _highlightMode = YES;
+        _actionMask = NSLeftMouseUpMask;
+        // The item's image, title, target and action live in its button, which exists from the start.
+        _button = [[NSStatusBarButton alloc] initWithFrame: NSMakeRect(0, 0, 16, 22)];
+        // A status item shows nothing until the application gives it a title or an image, unlike a plain NSButton.
+        [_button setTitle: @""];
+#ifndef WIN32
+        [_button _setStatusItem: self];
+#endif
     }
     return self;
 }
+
+#ifndef WIN32
+- (void) _attachToStatusBar {
+    if (_notifier == nil)
+        _notifier = [[NSStatusItemNotifier alloc] initWithStatusItem: self];
+}
+
+- (void) _detachFromStatusBar {
+    [_notifier invalidate];
+    [_notifier release];
+    _notifier = nil;
+}
+
+- (void) _contentChanged: (NSUInteger) aspects {
+    [_notifier itemChanged: aspects];
+}
+
+// The click that the system tray calls the primary one is the left click, the
+// secondary one is the right click; the action goes out when the item is set
+// to send it on that kind of click (the left button going up, unless
+// sendActionOn: says otherwise).
+- (void) _sendActionForClick: (BOOL) secondary {
+    NSInteger mask = _actionMask;
+    NSInteger wanted = secondary ? (NSRightMouseDownMask | NSRightMouseUpMask)
+                                 : (NSLeftMouseDownMask | NSLeftMouseUpMask);
+
+    if ((mask & wanted) == 0 || ![_button isEnabled] || [_button action] == NULL)
+        return;
+    [[NSApplication sharedApplication] sendAction: [_button action]
+                                               to: [_button target]
+                                             from: _button];
+}
+#endif
 
 - (NSStatusBar *) statusBar {
     return [NSStatusBar systemStatusBar];
 }
 
 - (SEL) action {
-    return _action;
+    return [_button action];
 }
 - (void) setAction: (SEL) action {
-    _action = action;
+    [_button setAction: action];
 }
 - (SEL) doubleAction {
     return _doubleAction;
@@ -289,20 +378,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _doubleAction = action;
 }
 - (id) target {
-    return _target;
+    return [_button target];
 }
 - (void) setTarget: (id) target {
-    _target = target;
+    [_button setTarget: target];
 }
 
 - (NSImage *) image {
-    return _image;
+    return [_button image];
 }
 
 - (void) setImage: (NSImage *) image {
-    [_image release];
-    _image = nil;
-    _image = [image copy];
+    [_button setImage: image];
 #ifdef WIN32
     if (_trayIconID <= -1) {
         [self _createTrayIcon];
@@ -310,37 +397,29 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #endif
 }
 - (NSImage *) alternateImage {
-    return _alternateImage;
+    return [_button alternateImage];
 }
 - (void) setAlternateImage: (NSImage *) image {
-#ifndef WIN32
-    [_alternateImage release];
-    _alternateImage = nil;
-    _alternateImage = [image copy];
-#endif
+    [_button setAlternateImage: image];
 }
 
 - (NSString *) title {
-    return _title;
+    return [_button title];
 }
 - (void) setTitle: (NSString *) title {
-#ifndef WIN32
-    [_title release];
-    _title = nil;
-    _title = [title copy];
-#endif
+    [_button setTitle: title];
+}
+- (NSString *) toolTip {
+    return [_button toolTip];
 }
 - (void) setToolTip: (NSString *) toolTip {
+    [_button setToolTip: toolTip];
 }
 - (NSAttributedString *) attributedTitle {
-    return _atrTitle;
+    return [_button attributedTitle];
 }
 - (void) setAttributedTitle: (NSAttributedString *) title {
-#ifndef WIN32
-    [_atrTitle release];
-    _atrTitle = nil;
-    _atrTitle = [title copy];
-#endif
+    [_button setAttributedTitle: title];
 }
 
 - (NSView *) view {
@@ -361,10 +440,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) isEnabled {
-    return _enabled;
+    return [_button isEnabled];
 }
 - (void) setEnabled: (BOOL) flag {
-    _enabled = flag;
+    [_button setEnabled: flag];
 }
 
 - (CGFloat) length {
@@ -392,9 +471,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return _menu;
 }
 - (void) setMenu: (NSMenu *) menu {
-    [_menu release];
-    _menu = nil;
-    _menu = [menu copy];
+    if (_menu != menu) {
+        [_menu release];
+        _menu = [menu retain];
+    }
+#ifndef WIN32
+    [self _contentChanged: NSStatusItemNotifierMenu | NSStatusItemNotifierStatus];
+#endif
 #ifdef WIN32
     // Preprocess Menu into HMENU ready for Win32 Events
     if (_win32Menu == NULL) {
@@ -439,6 +522,65 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                          withHighlight: (BOOL) highlight
 {
     NSUnimplementedMethod();
+}
+
+- (NSStatusItemBehavior) behavior {
+    return _behavior;
+}
+
+- (void) setBehavior: (NSStatusItemBehavior) behavior {
+    _behavior = behavior;
+}
+
+- (NSStatusBarButton *) button {
+    return _button;
+}
+
+- (NSString *) autosaveName {
+    return _autosaveName != nil ? _autosaveName : _defaultAutosaveName;
+}
+
+- (void) setAutosaveName: (NSString *) name {
+    // A nil name returns the item to the name the status bar gave it.
+    if (_autosaveName != name) {
+        [_autosaveName release];
+        _autosaveName = [name copy];
+    }
+}
+
+- (NSString *) _defaultAutosaveName {
+    return _defaultAutosaveName;
+}
+
+- (void) _setDefaultAutosaveName: (NSString *) name {
+    if (_defaultAutosaveName != name) {
+        [_defaultAutosaveName release];
+        _defaultAutosaveName = [name copy];
+    }
+}
+
+- (BOOL) isVisible {
+    return _visible;
+}
+
+- (void) setVisible: (BOOL) visible {
+    _visible = visible;
+#ifndef WIN32
+    [self _contentChanged: NSStatusItemNotifierStatus];
+#endif
+}
+
+- (void) dealloc {
+#ifndef WIN32
+    [self _detachFromStatusBar];
+    [_button _setStatusItem: nil];
+#endif
+    [_view release];
+    [_menu release];
+    [_button release];
+    [_autosaveName release];
+    [_defaultAutosaveName release];
+    [super dealloc];
 }
 
 @end

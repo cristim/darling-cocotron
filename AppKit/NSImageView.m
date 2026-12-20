@@ -18,6 +18,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "NSViewLayoutInternal.h"
 #import <AppKit/NSImage.h>
 #import <AppKit/NSImageCell.h>
 #import <AppKit/NSImageView.h>
@@ -25,8 +26,36 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSImageView
 
+// An image view hugs like a plain view (observed on macOS 10.14.4 and 26.7.3).
+- (NSLayoutPriority) _defaultContentHuggingPriorityForOrientation: (NSLayoutConstraintOrientation) orientation {
+    return NSLayoutPriorityDefaultLow;
+}
+
+
 + (Class) cellClass {
     return [NSImageCell class];
+}
+
+- initWithCoder: (NSCoder *) coder {
+    self = [super initWithCoder: coder];
+
+    if (![coder allowsKeyedCoding]) {
+        // A single byte follows the control; its meaning is unknown (no accessor of the
+        // view changes with it).
+        char unknown;
+        [coder decodeValuesOfObjCTypes: "c", &unknown];
+    }
+    return self;
+}
+
+- (instancetype) initWithImage: (NSImage *) image {
+    if ((self = [super initWithFrame: NSMakeRect(0, 0, 0, 0)]) != nil)
+        [self setImage: image];
+    return self;
+}
+
++ (NSImageView *) imageViewWithImage: (NSImage *) image {
+    return [[[self alloc] initWithImage: image] autorelease];
 }
 
 - target {
@@ -67,6 +96,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return [_cell imageFrameStyle];
 }
 
+// The intrinsic size is the size of the image (zero without one), so a view that pins the image view to
+// its edges is not asked for the "no preference" size of a plain cell. QUIRK: with an image frame style
+// other than NSImageFrameNone the view has no intrinsic size at all (NSViewNoIntrinsicMetric in both
+// dimensions). Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2),
+// identical on both; probe vd-upstream mac-probes/ua7-imageview-size.m.
+// Test: tests/appkit-image-view-intrinsic-size.m (test_quirk_image_view_frame_style_has_no_intrinsic_size)
+- (NSSize) intrinsicContentSize {
+    if ([self imageFrameStyle] != NSImageFrameNone)
+        return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
+
+    NSImage *image = [self image];
+
+    return image != nil ? [image size] : NSZeroSize;
+}
+
 - (NSImageScaling) imageScaling {
     return [_cell imageScaling];
 }
@@ -96,6 +140,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setImage: (NSImage *) image {
     [_cell setImage: image];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
@@ -103,12 +148,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSImage *image =
             [[[NSImage alloc] initWithContentsOfFile: path] autorelease];
     [_cell setImage: image];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setValueURL: (NSURL *) url {
     NSImage *image = [[[NSImage alloc] initWithContentsOfURL: url] autorelease];
     [_cell setImage: image];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
@@ -119,6 +166,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setImageFrameStyle: (NSImageFrameStyle) frameStyle {
     [_cell setImageFrameStyle: frameStyle];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 

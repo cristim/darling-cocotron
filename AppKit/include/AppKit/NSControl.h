@@ -17,99 +17,84 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/AppKitIvarLayout.h>
 #import <AppKit/NSCell.h>
 #import <AppKit/NSText.h>
 #import <AppKit/NSView.h>
 
 @class NSCell, NSFont, NSText, NSTextView, NSControlAuxiliary;
 
+NS_ASSUME_NONNULL_BEGIN
+
 APPKIT_EXPORT const NSNotificationName NSControlTextDidBeginEditingNotification;
 APPKIT_EXPORT const NSNotificationName NSControlTextDidChangeNotification;
 APPKIT_EXPORT const NSNotificationName NSControlTextDidEndEditingNotification;
 
+// Legacy ObjC ABI (i386): instance size must stay 0x5c, Apple's; the ivars
+// before the extras sit at Apple's offsets. Add new state to the extra
+// struct, never as an ivar.
 @interface NSControl : NSView {
     NSControlAuxiliary *_aux;
     id _cell;
-    NSText *_currentEditor;
-    BOOL _allowsExpansionToolTips;
-    BOOL _setsMaxLayoutWidthAtFirstLayout;
-    BOOL _allowsLogicalLayoutDirection;
+    NS_EXTRA_IVARS_BEGIN(NSControl)
+        NSText *_currentEditor;
+        BOOL _allowsExpansionToolTips;
+        BOOL _setsMaxLayoutWidthAtFirstLayout;
+        BOOL _allowsLogicalLayoutDirection;
+    NS_EXTRA_IVARS_END(NSControl)
 }
 
 @property BOOL allowsExpansionToolTips;
 @property BOOL allowsLogicalLayoutDirection;
 
-+ (Class) cellClass;
-+ (void) setCellClass: (Class) aClass;
++ (nullable Class) cellClass;
++ (void) setCellClass: (nullable Class) aClass;
 
-- (id) cell;
+@property(null_unspecified, nonatomic, retain) id cell;
 
-- (id) target;
-- (SEL) action;
-- (NSInteger) tag;
-- (NSFont *) font;
-- (NSImage *) image;
-- (NSTextAlignment) alignment;
-- (BOOL) isEnabled;
-- (BOOL) isEditable;
-- (BOOL) isSelectable;
-- (BOOL) isScrollable;
-- (BOOL) isBordered;
-- (BOOL) isBezeled;
-- (BOOL) isContinuous;
-- (BOOL) refusesFirstResponder;
-- (id) formatter;
-- (NSLineBreakMode) lineBreakMode;
-- (BOOL) usesSingleLineMode;
+@property (assign, nullable) id target;
+@property(nonatomic) SEL action;
+@property(nonatomic) NSInteger tag;
+@property (nullable, retain) NSFont *font;
+@property(null_unspecified, nonatomic, retain) NSImage *image;
+@property(nonatomic) NSTextAlignment alignment;
+@property(nonatomic, getter=isEnabled) BOOL enabled;
+@property(getter=isHighlighted) BOOL highlighted;
+@property(nonatomic, getter=isEditable) BOOL editable;
+@property(nonatomic, getter=isSelectable) BOOL selectable;
+@property(nonatomic, getter=isScrollable) BOOL scrollable;
+@property(nonatomic, getter=isBordered) BOOL bordered;
+@property(nonatomic, getter=isBezeled) BOOL bezeled;
+@property(nonatomic, getter=isContinuous) BOOL continuous;
+@property(nonatomic) BOOL refusesFirstResponder;
+@property(null_unspecified, nonatomic, retain) id formatter;
+@property NSLineBreakMode lineBreakMode;
+@property(nonatomic) BOOL usesSingleLineMode;
+// The cell's control size.
+@property(nonatomic) NSControlSize controlSize;
 
-- (id) objectValue;
-- (NSString *) stringValue;
-- (NSAttributedString *) attributedStringValue;
-- (int) intValue;
-- (float) floatValue;
-- (double) doubleValue;
-- (NSInteger) integerValue;
+@property(nullable, nonatomic, retain) id objectValue;
+@property(nonatomic, copy) NSString *stringValue;
+@property(nonatomic, copy) NSAttributedString *attributedStringValue;
+@property(nonatomic) int intValue;
+@property(nonatomic) float floatValue;
+@property double doubleValue;
+@property(nonatomic) NSInteger integerValue;
 
-- (id) selectedCell;
-- (NSInteger) selectedTag;
+@property(null_unspecified, nonatomic, readonly) id selectedCell;
+@property(nonatomic, readonly) NSInteger selectedTag;
 
-- (void) setCell: (NSCell *) cell;
-- (void) setTarget: target;
-- (void) setAction: (SEL) action;
-- (void) setTag: (NSInteger) tag;
-- (void) setFont: (NSFont *) font;
-- (void) setImage: (NSImage *) image;
-- (void) setAlignment: (NSTextAlignment) alignment;
 - (void) setFloatingPointFormat: (BOOL) fpp
                            left: (NSUInteger) left
                           right: (NSUInteger) right;
-- (void) setEnabled: (BOOL) flag;
-- (void) setEditable: (BOOL) flag;
-- (void) setSelectable: (BOOL) flag;
-- (void) setScrollable: (BOOL) flag;
-- (void) setBordered: (BOOL) flag;
-- (void) setBezeled: (BOOL) flag;
-- (void) setContinuous: (BOOL) flag;
-- (void) setRefusesFirstResponder: (BOOL) flag;
-- (void) setFormatter: (NSFormatter *) formatter;
-- (void) setLineBreakMode: (NSLineBreakMode) value;
-- (void) setUsesSingleLineMode: (BOOL) flag;
 
-- (void) setObjectValue: (id<NSCopying>) value;
-- (void) setStringValue: (NSString *) value;
-- (void) setIntValue: (int) value;
-- (void) setIntegerValue: (NSInteger) value;
-- (void) setFloatValue: (float) value;
-- (void) setDoubleValue: (double) value;
-- (void) setIntegerValue: (NSInteger) anInteger;
-- (void) setAttributedStringValue: (NSAttributedString *) value;
 
-- (void) takeObjectValueFrom: (id) sender;
-- (void) takeStringValueFrom: (id) sender;
-- (void) takeIntValueFrom: (id) sender;
-- (void) takeFloatValueFrom: (id) sender;
-- (void) takeDoubleValueFrom: (id) sender;
-- (void) takeIntegerValueFrom: (id) sender;
+- (void) takeObjectValueFrom: (nullable id) sender;
+- (void) takeStringValueFrom: (nullable id) sender;
+- (void) takeIntValueFrom: (nullable id) sender;
+- (void) takeFloatValueFrom: (nullable id) sender;
+- (void) takeDoubleValueFrom: (nullable id) sender;
+- (void) takeIntegerValueFrom: (nullable id) sender;
 
 - (void) selectCell: (NSCell *) cell;
 
@@ -118,10 +103,11 @@ APPKIT_EXPORT const NSNotificationName NSControlTextDidEndEditingNotification;
 - (void) updateCell: (NSCell *) cell;
 - (void) updateCellInside: (NSCell *) cell;
 
-- (void) performClick: sender;
-- (BOOL) sendAction: (SEL) action to: target;
+- (void) performClick: (nullable id) sender;
+- (BOOL) sendAction: (nullable SEL) action to: (nullable id) target;
+- (NSInteger) sendActionOn: (NSInteger) mask;
 
-- (NSText *) currentEditor;
+- (nullable NSText *) currentEditor;
 - (void) validateEditing;
 - (BOOL) abortEditing;
 
@@ -148,9 +134,11 @@ APPKIT_EXPORT const NSNotificationName NSControlTextDidEndEditingNotification;
         textShouldEndEditing: (NSText *) fieldEditor;
 - (BOOL) control: (NSControl *) control
         didFailToFormatString: (NSString *) string
-             errorDescription: (NSString *) error;
+             errorDescription: (nullable NSString *) error;
 - (void) control: (NSControl *) control
         didFailToValidatePartialString: (NSString *) string
-                      errorDescription: (NSString *) error;
-- (BOOL) control: (NSControl *) control isValidObject: (id) obj;
+                      errorDescription: (nullable NSString *) error;
+- (BOOL) control: (NSControl *) control isValidObject: (nullable id) obj;
 @end
+
+NS_ASSUME_NONNULL_END

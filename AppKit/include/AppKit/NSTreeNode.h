@@ -18,6 +18,29 @@
 */
 
 #import <Foundation/NSObject.h>
+#import <AppKit/AppKitIvarLayout.h>
 
-@interface NSTreeNode : NSObject
+@class NSArray, NSMutableArray, NSIndexPath;
+
+@interface NSTreeNode : NSObject {
+    id _representedObject;
+    NSTreeNode *_parentNode;
+    NSMutableArray *_childNodes;
+    NS_LEGACY_IVAR_PAD(_NSTreeNodeReserved, 16)
+}
+
++ (instancetype) treeNodeWithRepresentedObject: (id) modelObject;
+- (instancetype) initWithRepresentedObject: (id) modelObject;
+
+- (id) representedObject;
+- (NSTreeNode *) parentNode;
+- (NSArray *) childNodes;
+// A proxy for changing the children: a node inserted through it gets the receiver as its parent
+// and leaves its previous parent; a removed node has no parent.
+- (NSMutableArray *) mutableChildNodes;
+- (void) sortWithSortDescriptors: (NSArray *) sortDescriptors recursively: (BOOL) recursively;
+- (BOOL) isLeaf;
+- (NSIndexPath *) indexPath;
+- (NSTreeNode *) descendantNodeAtIndexPath: (NSIndexPath *) indexPath;
+
 @end

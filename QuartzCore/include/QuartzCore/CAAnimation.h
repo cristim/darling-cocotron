@@ -1,7 +1,9 @@
 #import <Foundation/NSObject.h>
+#import <QuartzCore/LegacyIvarLayout.h>
 #import <QuartzCore/CAAction.h>
 #import <QuartzCore/CABase.h>
 #import <QuartzCore/CAMediaTiming.h>
+#import <CoreGraphics/CGPath.h>
 
 @class CAMediaTimingFunction, CAPropertyAnimation;
 
@@ -25,17 +27,20 @@ CA_EXPORT NSString *const kCAAnimationRotateAuto;
 CA_EXPORT NSString *const kCAAnimationRotateAutoReverse;
 
 @interface CAAnimation : NSObject <NSCopying, CAMediaTiming, CAAction> {
-    id _delegate;
-    BOOL _removedOnCompletion;
-    CAMediaTimingFunction *_timingFunction;
-    BOOL _autoreverses;
-    CFTimeInterval _beginTime;
-    CFTimeInterval _duration;
-    NSString *_fillMode;
-    CGFloat _repeatCount;
-    CFTimeInterval _repeatDuration;
-    CGFloat _speed;
-    CFTimeInterval _timeOffset;
+    NS_LEGACY_IVAR_PAD(_legacyPadCAAnimation, 4)
+    NS_EXTRA_IVARS_BEGIN(CAAnimation)
+        id _delegate;
+        BOOL _removedOnCompletion;
+        CAMediaTimingFunction *_timingFunction;
+        BOOL _autoreverses;
+        CFTimeInterval _beginTime;
+        CFTimeInterval _duration;
+        NSString *_fillMode;
+        float _repeatCount;
+        CFTimeInterval _repeatDuration;
+        float _speed;
+        CFTimeInterval _timeOffset;
+    NS_EXTRA_IVARS_END(CAAnimation)
 }
 
 + animation;
@@ -53,27 +58,56 @@ CA_EXPORT NSString *const kCAAnimationRotateAutoReverse;
 - (void) animationDidStop: (CAAnimation *) animation finished: (BOOL) finished;
 @end
 
+#define _NS_SIDE_CAPropertyAnimation 0, 1,
 @interface CAPropertyAnimation : CAAnimation {
-    NSString *_keyPath;
-    BOOL _additive;
-    BOOL _cumulative;
+    NS_EXTRA_IVARS_BEGIN(CAPropertyAnimation)
+        NSString *_keyPath;
+        BOOL _additive;
+        BOOL _cumulative;
+    NS_SIDE_IVARS_END(CAPropertyAnimation)
 }
 
-+ animationWithKeyPath: (NSString *) keyPath;
++ (instancetype) animationWithKeyPath: (NSString *) keyPath __attribute__((returns_nonnull));
 @property(copy) NSString *keyPath;
 @property(getter=isAdditive) BOOL additive;
 @property(getter=isCumulative) BOOL cumulative;
 
 @end
 
-@interface CAKeyframeAnimation : CAPropertyAnimation
+#define _NS_SIDE_CAKeyframeAnimation 0, 1,
+@interface CAKeyframeAnimation : CAPropertyAnimation {
+    NS_EXTRA_IVARS_BEGIN(CAKeyframeAnimation)
+        NSArray *_values;
+        CGPathRef _path;
+        NSArray *_keyTimes;
+        NSArray *_timingFunctions;
+        NSString *_calculationMode;
+        NSArray *_tensionValues;
+        NSArray *_continuityValues;
+        NSArray *_biasValues;
+        NSString *_rotationMode;
+    NS_SIDE_IVARS_END(CAKeyframeAnimation)
+}
+
+@property(copy) NSArray *values;
+@property CGPathRef path;
+@property(copy) NSArray<NSNumber *> *keyTimes;
+@property(copy) NSArray<CAMediaTimingFunction *> *timingFunctions;
+@property(copy) NSString *calculationMode;
+@property(copy) NSArray<NSNumber *> *tensionValues;
+@property(copy) NSArray<NSNumber *> *continuityValues;
+@property(copy) NSArray<NSNumber *> *biasValues;
+@property(copy) NSString *rotationMode;
 
 @end
 
+#define _NS_SIDE_CABasicAnimation 0, 1,
 @interface CABasicAnimation : CAPropertyAnimation {
-    id _fromValue;
-    id _toValue;
-    id _byValue;
+    NS_EXTRA_IVARS_BEGIN(CABasicAnimation)
+        id _fromValue;
+        id _toValue;
+        id _byValue;
+    NS_SIDE_IVARS_END(CABasicAnimation)
 }
 
 @property(retain) id fromValue;

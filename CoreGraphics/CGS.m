@@ -21,15 +21,22 @@
 #include <dispatch/dispatch.h>
 #include <stdatomic.h>
 #import <CoreGraphics/CGSConnection.h>
+#import <CoreGraphics/CGSKeyboardLayout.h>
 #import <CoreGraphics/CGSWindow.h>
+#import <CoreGraphics/CGWindowPrivate.h>
 #import <CoreGraphics/CGSSurface.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <CoreFoundation/CFNotificationCenter.h>
+#include <notify.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <signal.h>
 
 static NSMutableDictionary<NSNumber*, CGSConnection*>* g_connections = nil;
 static Boolean g_denyConnections = FALSE;
 
-static CGSConnectionID g_defaultConnection = -1;
-static pthread_mutex_t g_defaultConnectionMutex = PTHREAD_MUTEX_INITIALIZER;
 
 static _Atomic CGSConnectionID g_nextConnectionID = 1;
 static Class g_backendClass = nil;
@@ -61,13 +68,15 @@ CGError CGSSetDenyWindowServerConnections(Boolean deny)
 	return kCGSErrorSuccess;
 }
 
+extern void _CGSResetMainConnection(void);
+
 void CGSShutdownServerConnections(void)
 {
 	@synchronized(g_connections)
 	{
 		[g_connections removeAllObjects];
 	}
-	g_defaultConnection = -1;
+	_CGSResetMainConnection();
 }
 
 __attribute__((constructor))
@@ -111,6 +120,16 @@ static void _CGSLoadBackend(void)
 	[backends release];
 }
 
+static void _CGSLoadBackendOnce(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		_CGSLoadBackend();
+	});
+}
+
+static void registerProcessConnection(void);
+
 CGError CGSNewConnection(CGSDictionaryObj attribs, CGSConnectionID* connId)
 {
 	*connId = -1;
@@ -118,10 +137,7 @@ CGError CGSNewConnection(CGSDictionaryObj attribs, CGSConnectionID* connId)
 	if (g_denyConnections)
 		return kCGErrorCannotComplete;
 
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		_CGSLoadBackend();
-	});
+	_CGSLoadBackendOnce();
 
 	if (!g_backendClass)
 		return kCGErrorCannotComplete;
@@ -132,6 +148,7 @@ CGError CGSNewConnection(CGSDictionaryObj attribs, CGSConnectionID* connId)
 	if (conn != nil)
 	{
 		*connId = newConnID;
+		registerProcessConnection();
 		@synchronized(g_connections)
 		{
 			[g_connections setObject: conn forKey: [NSNumber numberWithInt: newConnID]];
@@ -141,6 +158,298 @@ CGError CGSNewConnection(CGSDictionaryObj attribs, CGSConnectionID* connId)
 	}
 	else
 		return kCGErrorFailure;
+}
+
+// The window server registry of processes that checked in: a process that opened a connection to
+// the window system records itself under a libnotify name of its own pid. The state is the
+// process' start time (in clock ticks since boot), so the entry of a process that ended is not
+// taken for the one that got its pid afterwards. Both sides run without the window system.
+static uint64_t processStartTime(pid_t pid)
+{
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/stat", (int) pid);
+	FILE* file = fopen(path, "r");
+	if (file == NULL)
+		return 0;
+
+	char line[1024];
+	size_t length = fread(line, 1, sizeof(line) - 1, file);
+	fclose(file);
+	line[length] = 0;
+
+	// The process name (field 2) is in parentheses and may contain anything; the start time is
+	// field 22, that is the 20th field after the closing parenthesis.
+	char* cursor = strrchr(line, ')');
+	if (cursor == NULL)
+		return 0;
+	for (int field = 0; field < 20 && cursor != NULL; field++)
+	{
+		cursor = strchr(cursor + 1, ' ');
+		if (cursor == NULL)
+			return 0;
+	}
+	return strtoull(cursor + 1, NULL, 10);
+}
+
+static BOOL registryName(pid_t pid, char* name, size_t size)
+{
+	return snprintf(name, size, kCGSProcessConnectionNotificationPrefix "%d", (int) pid) < (int) size;
+}
+
+static void registerProcessConnection(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		char name[64];
+		int token;
+		uint64_t start = processStartTime(getpid());
+
+		if (!registryName(getpid(), name, sizeof(name)) ||
+			notify_register_check(name, &token) != NOTIFY_STATUS_OK)
+			return;
+		notify_set_state(token, start != 0 ? start : 1);
+		// The token stays registered; the entry is replaced by the next process with this pid.
+	});
+}
+
+Boolean _CGSProcessHasConnection(pid_t pid)
+{
+	if (pid <= 0 || (kill(pid, 0) != 0 && errno != EPERM))
+		return false;
+
+	char name[64];
+	int token;
+	uint64_t state = 0;
+
+	if (!registryName(pid, name, sizeof(name)) || notify_register_check(name, &token) != NOTIFY_STATUS_OK)
+		return false;
+	if (notify_get_state(token, &state) != NOTIFY_STATUS_OK)
+		state = 0;
+	notify_cancel(token);
+	if (state == 0)
+		return false;
+
+	uint64_t start = processStartTime(pid);
+	return start == 0 ? state == 1 : state == start;
+}
+
+CGError _CGSActivateProcess(pid_t pid, uint32_t options)
+{
+	if (pid <= 0)
+		return kCGErrorIllegalArgument;
+
+	// A process that never connected to the window system has no windows to activate.
+	if (pid != getpid() && !_CGSProcessHasConnection(pid))
+		return kCGErrorCannotComplete;
+
+	// The display server first, directly. Whatever it cannot do (it has no such request, or the
+	// process has no window of its own kind there, as a Wayland client has none on an X server
+	// that Xwayland provides) is asked of the process itself.
+	_CGSLoadBackendOnce();
+	if (g_backendClass != nil &&
+		[g_backendClass activateWindowsOfProcess: pid options: options] == kCGErrorSuccess)
+		return kCGErrorSuccess;
+
+	char name[64];
+	snprintf(name, sizeof(name), kCGSProcessActivationNotificationPrefix "%d", (int) pid);
+	CFStringRef notification = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+	if (notification == NULL)
+		return kCGErrorCannotComplete;
+	CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+		notification, NULL, NULL, true);
+	CFRelease(notification);
+	return kCGErrorSuccess;
+}
+
+#define kCGSProcessHiddenNotificationPrefix "org.darlinghq.process-hidden."
+
+CGError _CGSSendProcessCommand(pid_t pid, uint32_t command)
+{
+	const char* prefix;
+
+	switch (command)
+	{
+		case kCGSProcessCommandHide: prefix = kCGSProcessHideNotificationPrefix; break;
+		case kCGSProcessCommandUnhide: prefix = kCGSProcessUnhideNotificationPrefix; break;
+		case kCGSProcessCommandQuit: prefix = kCGSProcessQuitNotificationPrefix; break;
+		default: return kCGErrorIllegalArgument;
+	}
+	if (pid <= 0)
+		return kCGErrorIllegalArgument;
+	if (pid != getpid() && !_CGSProcessHasConnection(pid))
+		return kCGErrorCannotComplete;
+
+	// libnotify, as the registry and the hidden state: the Darwin center of CFNotificationCenter does
+	// not reach other processes.
+	char name[96];
+	snprintf(name, sizeof(name), "%s%d", prefix, (int) pid);
+	return notify_post(name) == NOTIFY_STATUS_OK ? kCGErrorSuccess : kCGErrorCannotComplete;
+}
+
+// The state of the process' libnotify name is its start time while its application is hidden, else
+// 0, so a later process with the same pid does not inherit it. The process is the only writer.
+void _CGSSetProcessHidden(Boolean hidden)
+{
+	static dispatch_once_t once;
+	static int token = -1;
+
+	dispatch_once(&once, ^{
+		char name[64];
+
+		snprintf(name, sizeof(name), kCGSProcessHiddenNotificationPrefix "%d", (int) getpid());
+		if (notify_register_check(name, &token) != NOTIFY_STATUS_OK)
+			token = -1;
+	});
+	if (token < 0)
+		return;
+	uint64_t start = processStartTime(getpid());
+	notify_set_state(token, hidden ? (start != 0 ? start : 1) : 0);
+}
+
+Boolean _CGSProcessIsHidden(pid_t pid)
+{
+	if (pid <= 0 || (kill(pid, 0) != 0 && errno != EPERM))
+		return false;
+
+	char name[64];
+	int token;
+	uint64_t state = 0;
+
+	snprintf(name, sizeof(name), kCGSProcessHiddenNotificationPrefix "%d", (int) pid);
+	if (notify_register_check(name, &token) != NOTIFY_STATUS_OK)
+		return false;
+	if (notify_get_state(token, &state) != NOTIFY_STATUS_OK)
+		state = 0;
+	notify_cancel(token);
+	if (state == 0)
+		return false;
+
+	uint64_t start = processStartTime(pid);
+	return start == 0 ? state == 1 : state == start;
+}
+
+// The process that was activated last, for a display server that cannot be asked: the state of a
+// libnotify name, which is shared by all processes.
+static int frontProcessToken(void)
+{
+	static dispatch_once_t once;
+	static int token = -1;
+	dispatch_once(&once, ^{
+		if (notify_register_check(kCGSFrontProcessNotificationName, &token) != NOTIFY_STATUS_OK)
+			token = -1;
+	});
+	return token;
+}
+
+// Whether each process has the input focus is kept by the process itself, under a libnotify name
+// of its own pid (state: its start time while it has the focus, 0 once it resigned), so that no
+// two processes ever write the same state; the front process name only says who reported last.
+static BOOL focusName(pid_t pid, char* name, size_t size)
+{
+	return snprintf(name, size, "org.darlinghq.process-focus.%d", (int) pid) < (int) size;
+}
+
+static CGError setProcessFocus(pid_t pid, BOOL focused)
+{
+	static pid_t token_pid;
+	static int token = -1;
+	char name[64];
+
+	@synchronized([CGSConnection class])
+	{
+		if (token < 0 || token_pid != pid)
+		{
+			// The names of other processes' pids are only set on their behalf; the token of the
+			// previous pid is not needed any more.
+			if (token >= 0)
+				notify_cancel(token);
+			token = -1;
+			if (!focusName(pid, name, sizeof(name)) || notify_register_check(name, &token) != NOTIFY_STATUS_OK)
+			{
+				token = -1;
+				return kCGErrorCannotComplete;
+			}
+			token_pid = pid;
+		}
+		uint64_t start = processStartTime(pid);
+		if (notify_set_state(token, focused ? (start != 0 ? start : 1) : 0) != NOTIFY_STATUS_OK)
+			return kCGErrorCannotComplete;
+	}
+	return kCGErrorSuccess;
+}
+
+static BOOL processHasFocus(pid_t pid)
+{
+	char name[64];
+	int token;
+	uint64_t state = 0;
+
+	if (!focusName(pid, name, sizeof(name)) || notify_register_check(name, &token) != NOTIFY_STATUS_OK)
+		return NO;
+	if (notify_get_state(token, &state) != NOTIFY_STATUS_OK)
+		state = 0;
+	notify_cancel(token);
+	if (state == 0)
+		return NO;
+	uint64_t start = processStartTime(pid);
+	return start == 0 ? state == 1 : state == start;
+}
+
+CGError _CGSGetFrontProcess(pid_t* pid)
+{
+	if (pid == NULL)
+		return kCGErrorIllegalArgument;
+
+	_CGSLoadBackendOnce();
+	if (g_backendClass != nil)
+	{
+		pid_t front = 0;
+		CGError err = [g_backendClass copyFrontProcessID: &front];
+		if (err == kCGErrorSuccess)
+		{
+			*pid = front;
+			return kCGErrorSuccess;
+		}
+		if (err != kCGErrorNotImplemented)
+			return err;
+	}
+
+	int token = frontProcessToken();
+	uint64_t state = 0;
+	if (token < 0 || notify_get_state(token, &state) != NOTIFY_STATUS_OK)
+		return kCGErrorCannotComplete;
+	if (state == 0 || state > INT32_MAX || !processHasFocus((pid_t) state))
+		return kCGErrorNoneAvailable;
+	*pid = (pid_t) state;
+	return kCGErrorSuccess;
+}
+
+CGError _CGSSetFrontProcess(pid_t pid)
+{
+	if (pid <= 0)
+		return kCGErrorIllegalArgument;
+
+	int token = frontProcessToken();
+	CGError err = setProcessFocus(pid, YES);
+	if (err != kCGErrorSuccess)
+		return err;
+	if (token < 0 || notify_set_state(token, (uint64_t) pid) != NOTIFY_STATUS_OK)
+		return kCGErrorCannotComplete;
+	// Every process that follows the front process (see kCGSFrontProcessNotificationName) asks again.
+	notify_post(kCGSFrontProcessNotificationName);
+	return kCGErrorSuccess;
+}
+
+CGError _CGSResignFrontProcess(pid_t pid)
+{
+	if (pid <= 0)
+		return kCGErrorIllegalArgument;
+
+	CGError err = setProcessFocus(pid, NO);
+	if (err != kCGErrorSuccess)
+		return err;
+	notify_post(kCGSFrontProcessNotificationName);
+	return kCGErrorSuccess;
 }
 
 CGSConnection* _CGSConnectionForID(CGSConnectionID connId)
@@ -168,6 +477,101 @@ void* _CGSNativeWindowForSurfaceID(CGSConnectionID connId, CGSWindowID winId, CG
 	return [[[conn windowForId: winId] surfaceForId: surfaceId] nativeWindow];
 }
 
+CGError _CGSCreateDisplayOverlayWindow(CGSConnectionID connId, CGRect bounds,
+                                       CGSWindowID* winId, void** drawable)
+{
+	if (winId == NULL || drawable == NULL)
+		return kCGErrorIllegalArgument;
+
+	CGSConnection* c = _CGSConnectionForID(connId);
+	if (!c)
+		return kCGErrorInvalidConnection;
+
+	CGSRegionRef region = NULL;
+	CGError err = CGSNewRegionWithRect(&bounds, &region);
+	if (err != kCGErrorSuccess || region == NULL)
+		return kCGErrorIllegalArgument;
+
+	CGSWindow* window = [c newWindow: region];
+	CGSRegionRelease(region);
+	if (!window)
+		return kCGErrorIllegalArgument;
+
+	CGSWindowID wid = window.windowId;
+	void* native = NULL;
+	err = [window becomeDisplayOverlay: &native];
+	if (err == kCGSErrorSuccess)
+		err = [window orderWindow: kCGSOrderAbove relativeTo: nil];
+	if (err != kCGSErrorSuccess)
+	{
+		[c destroyWindow: wid];
+		return err;
+	}
+
+	*winId = wid;
+	*drawable = native;
+	[[NSNotificationCenter defaultCenter]
+		postNotificationName: (NSString*) _kCGSDisplayOverlayWindowCreated
+		object: nil
+		userInfo: @{ @"NativeWindow": @((uintptr_t) native) }];
+	return kCGSErrorSuccess;
+}
+
+void CGSSetHotKeyWithExclusion(CGSConnectionID connId, int uid, uint16_t options, uint16_t key, CGSModifierFlags modifierFlags, int exclusion)
+{
+	[_CGSConnectionForID(connId) setHotKeyWithUID: uid keyCode: key flags: modifierFlags exclusion: exclusion];
+}
+
+void CGSSetHotKey(CGSConnectionID connId, int uid, uint16_t options, uint16_t key, CGSModifierFlags modifierFlags)
+{
+	CGSSetHotKeyWithExclusion(connId, uid, options, key, modifierFlags, 0);
+}
+
+bool CGSGetHotKey(CGSConnectionID connId, int uid, uint16_t* options, uint16_t* key, CGSModifierFlags* modifierFlags)
+{
+	CGKeyCode code = 0;
+	CGEventFlags flags = 0;
+
+	if (![_CGSConnectionForID(connId) getHotKeyWithUID: uid keyCode: &code flags: &flags])
+		return false;
+	if (options)
+		*options = 0;
+	if (key)
+		*key = code;
+	if (modifierFlags)
+		*modifierFlags = (CGSModifierFlags) flags;
+	return true;
+}
+
+void CGSRemoveHotKey(CGSConnectionID connId, int uid)
+{
+	[_CGSConnectionForID(connId) removeHotKeyWithUID: uid];
+}
+
+bool CGSIsHotKeyEnabled(CGSConnectionID connId, int uid)
+{
+	return [_CGSConnectionForID(connId) isHotKeyEnabledWithUID: uid];
+}
+
+void CGSSetHotKeyEnabled(CGSConnectionID connId, int uid, bool enabled)
+{
+	[_CGSConnectionForID(connId) setHotKeyWithUID: uid enabled: enabled];
+}
+
+CGError CGSGetGlobalHotKeyOperatingMode(CGSConnectionID connId, int* mode)
+{
+	CGSConnection* conn = _CGSConnectionForID(connId);
+
+	return conn ? [conn getGlobalHotKeyOperatingMode: mode] : kCGErrorInvalidConnection;
+}
+
+CGError CGSSetGlobalHotKeyOperatingMode(CGSConnectionID connId, int mode)
+{
+	CGSConnection* conn = _CGSConnectionForID(connId);
+
+	return conn ? [conn setGlobalHotKeyOperatingMode: mode] : kCGErrorInvalidConnection;
+}
+
 CGError CGSReleaseConnection(CGSConnectionID connId)
 {
 	NSNumber* num = [NSNumber numberWithInt:connId];
@@ -186,16 +590,9 @@ CGSConnectionID _CGSDefaultConnection(void)
 	return CGSMainConnectionID();
 }
 
-CGSConnectionID CGSMainConnectionID(void)
+CGPoint CGSCurrentInputPointerPosition(void)
 {
-	if (g_defaultConnection == -1)
-	{
-		pthread_mutex_lock(&g_defaultConnectionMutex);
-		if (g_defaultConnection == -1)
-			CGSNewConnection(NULL, &g_defaultConnection);
-		pthread_mutex_unlock(&g_defaultConnectionMutex);
-	}
-	return g_defaultConnection;
+	return [_CGSConnectionForID(CGSMainConnectionID()) mouseLocation];
 }
 
 static CGError getWindow(CGSConnectionID cid, CGSWindowID wid, CGSWindow** out)
@@ -271,8 +668,88 @@ CGError CGSMoveWindow(CGSConnectionID cid, CGSWindowID wid, const CGPoint *windo
 }
 
 extern CGError CGSSetWindowOpacity(CGSConnectionID cid, CGSWindowID wid, bool isOpaque);
-extern CGError CGSSetWindowAlpha(CGSConnectionID cid, CGSWindowID wid, float alpha);
 extern CGError CGSSetWindowLevel(CGSConnectionID cid, CGSWindowID wid, CGWindowLevel level);
+
+// Window server calls on application windows. There is no separate window
+// server: the window id is the AppKit window number, which maps to the
+// process's platform window (CGWindow, e.g. the X11 backend window). The
+// connection id isn't checked, because applications typically pass
+// -[NSGraphicsContext contextID] and every window belongs to this process.
+
+static CGWindow* platformWindowForID(CGSWindowID wid)
+{
+	return [CGWindow windowWithWindowNumber: wid];
+}
+
+// Transforms are recorded and reported back, but not applied: the X11 backend
+// has no way to scale or rotate a top-level window. Apps use them for window
+// animations, which then simply don't show.
+static NSMutableDictionary<NSNumber*, NSValue*>* g_windowTransforms = nil;
+
+CGError CGSSetWindowTransformAtPlacement(CGSConnectionID cid, CGSWindowID wid, int32_t placement, int32_t reserved, CGAffineTransform transform)
+{
+	if (!platformWindowForID(wid))
+		return kCGErrorIllegalArgument;
+
+	NSValue* value = [NSValue valueWithBytes: &transform objCType: @encode(CGAffineTransform)];
+	@synchronized([CGWindow class])
+	{
+		if (!g_windowTransforms)
+			g_windowTransforms = [NSMutableDictionary new];
+		g_windowTransforms[@(wid)] = value;
+	}
+	return kCGSErrorSuccess;
+}
+
+CGError CGSGetWindowTransformAtPlacement(CGSConnectionID cid, CGSWindowID wid, int32_t placement, void *reserved, CGAffineTransform *outTransform)
+{
+	if (!outTransform)
+		return kCGErrorIllegalArgument;
+	if (!platformWindowForID(wid))
+		return kCGErrorIllegalArgument;
+
+	CGAffineTransform transform = CGAffineTransformIdentity;
+	@synchronized([CGWindow class])
+	{
+		NSValue* value = g_windowTransforms[@(wid)];
+		if (value)
+			[value getValue: &transform];
+	}
+	*outTransform = transform;
+	return kCGSErrorSuccess;
+}
+
+int CGSServerOperationState(int state)
+{
+	return 0;
+}
+
+// The same window lookup and transform record as the AtPlacement calls:
+// CGSSetWindowTransform is CGSSetWindowTransformAtPlacement with the default
+// placement.
+CGError CGSSetWindowTransform(CGSConnectionID cid, CGSWindowID wid, CGAffineTransform transform)
+{
+	return CGSSetWindowTransformAtPlacement(cid, wid, 0, 0, transform);
+}
+
+// Windows are not composited, so they cannot be warped. Removing a warp (a
+// NULL mesh) leaves a window as it is and succeeds; anything else is not
+// implemented.
+CGError CGSSetWindowWarp(CGSConnectionID cid, CGSWindowID wid, int w, int h, float *mesh)
+{
+	if (!platformWindowForID(wid))
+		return kCGErrorIllegalArgument;
+	return (mesh == NULL) ? kCGSErrorSuccess : kCGErrorNotImplemented;
+}
+
+// Window contents are never captured (see CGDisplayStream), so any shape is
+// already excluded from capture.
+CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid, CGSWindowID wid, CGRegionRef shape)
+{
+	if (!platformWindowForID(wid))
+		return kCGErrorIllegalArgument;
+	return kCGSErrorSuccess;
+}
 
 CGError CGSGetWindowProperty(CGSConnectionID cid, CGSWindowID wid, CFStringRef key, CFTypeRef *outValue)
 {
@@ -347,6 +824,45 @@ CGError CGSSetSurfaceBounds(CGSConnectionID cid, CGSWindowID wid, CGSSurfaceID s
 	return [surface setBounds: rect];
 }
 
+// QUIRK: a failed CGSGetWindowBounds() reports kCGErrorFailure for a window
+// that does not exist, and sets the result to CGRectNull. Not documented.
+// Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: coregraphics-cgs-bounds.c (test_quirk_missing_window_bounds).
+CGError CGSGetWindowBounds(CGSConnectionID cid, CGSWindowID wid, CGRect *outBounds)
+{
+	if (outBounds == NULL)
+		return kCGErrorIllegalArgument;
+
+	CGSWindow* window;
+	CGError err = getWindow(cid, wid, &window);
+
+	if (err == kCGErrorIllegalArgument) {
+		*outBounds = CGRectNull;
+		return kCGErrorFailure;
+	}
+	if (err != kCGSErrorSuccess)
+		return err;
+
+	return [window getRect: outBounds];
+}
+
+// The bounds last given to CGSSetSurfaceBounds(). QUIRK: until then they are
+// CGRectNull. Not documented. Evidence: black-box observation on macOS 26.7.3
+// (tier 2). Test: coregraphics-cgs-bounds.c (test_quirk_surface_bounds_null).
+CGError CGSGetSurfaceBounds(CGSConnectionID cid, CGSWindowID wid, CGSSurfaceID sid, CGRect *outBounds)
+{
+	if (outBounds == NULL)
+		return kCGErrorIllegalArgument;
+
+	CGSSurface* surface;
+	CGError err = getSurface(cid, wid, sid, &surface);
+
+	if (err != kCGSErrorSuccess)
+		return err;
+
+	return [surface getBounds: outBounds];
+}
+
 CGSConnection* _CGSConnectionFromEventRecord(const CGSEventRecordPtr record)
 {
 	if (!record)
@@ -404,4 +920,96 @@ CGError CGSRemoveNotifyProc(CGSNotifyProcPtr proc, CGSNotificationType notificat
 	pthread_mutex_unlock(&g_cgsNotifyProcMutex);
 
 	return kCGSErrorSuccess;
+}
+
+// Hands a hot key press or release, as a system-defined event, to the procs registered for
+// such events. Called by the backends (through -postHotKeyEventForUID:...) on the main run loop.
+__attribute__((visibility("hidden")))
+void _CGSPostHotKeyEvent(CGSConnectionID connection, int uid, BOOL pressed, CGEventFlags flags, CGPoint location, uint64_t time)
+{
+	CGSEventRecord record;
+	NSMutableArray* procs = [NSMutableArray array];
+
+	memset(&record, 0, sizeof(record));
+	record.length = sizeof(record);
+	record.type = NX_SYSDEFINED;
+	record.location = location;
+	record.windowLocation = location;
+	record.time = time;
+	record.flags = flags;
+	record.window = 0;
+	record.connection = connection;
+	record.data.compound.subType = pressed ? kCGSHotKeyPressedSubtype : kCGSHotKeyReleasedSubtype;
+	record.data.compound.misc.L[0] = uid;
+
+	// The procs are called outside the lock: one may register or remove procs
+	pthread_mutex_lock(&g_cgsNotifyProcMutex);
+	for (CFIndex i = 0; g_cgsNotifyProc && i < CFArrayGetCount(g_cgsNotifyProc); i++)
+	{
+		NotifyProcEntry* e = (NotifyProcEntry*) CFArrayGetValueAtIndex(g_cgsNotifyProc, i);
+		if (e->notificationType == CGSNotificationSingleEventType(NX_SYSDEFINED) || e->notificationType == kCGSNotificationAllEvents)
+			[procs addObject: [NSData dataWithBytes: e length: sizeof(*e)]];
+	}
+	pthread_mutex_unlock(&g_cgsNotifyProcMutex);
+
+	for (NSData* entry in procs)
+	{
+		const NotifyProcEntry* e = [entry bytes];
+		e->proc(e->notificationType, &record, sizeof(record), e->private);
+	}
+}
+
+// The layout a client of the window system registered with _CGSSetProvidedKeyboardLayout, for a
+// backend that cannot read the keymap itself (Wayland hands the keymap to the keyboard-owning
+// client, which is AppKit).
+static CGSKeyboardLayout* g_providedKeyboardLayout;
+static pthread_mutex_t g_providedKeyboardLayoutMutex = PTHREAD_MUTEX_INITIALIZER;
+
+void _CGSSetProvidedKeyboardLayout(const void* uchr, uint32_t length, CFStringRef name, CFStringRef fullName)
+{
+	CGSKeyboardLayout* layout = nil;
+	if (uchr != NULL && length != 0)
+	{
+		layout = [CGSKeyboardLayout new];
+		[layout setLayout: (UCKeyboardLayout*) uchr length: length];
+		layout.name = (NSString*) name;
+		layout.fullName = (NSString*) fullName;
+	}
+
+	pthread_mutex_lock(&g_providedKeyboardLayoutMutex);
+	CGSKeyboardLayout* old = g_providedKeyboardLayout;
+	g_providedKeyboardLayout = layout;
+	pthread_mutex_unlock(&g_providedKeyboardLayoutMutex);
+	[old release];
+}
+
+// The current keyboard layout of the window-system backend: a dictionary with the 'uchr' data
+// (key "data", CFData) and the layout's "name" and "fullName" strings, or NULL when the backend has
+// no layout (no connection, or a backend that does not provide one). The caller releases it.
+// Used by the Text Input Sources API (HIToolbox).
+CFDictionaryRef _CGSCopyCurrentKeyboardLayoutInfo(void)
+{
+	CGSConnection* connection = _CGSConnectionForID(_CGSDefaultConnection());
+	CGSKeyboardLayout* layout = [connection createKeyboardLayout];
+	if (!layout)
+	{
+		pthread_mutex_lock(&g_providedKeyboardLayoutMutex);
+		layout = [g_providedKeyboardLayout retain];
+		pthread_mutex_unlock(&g_providedKeyboardLayoutMutex);
+	}
+	if (!layout || !layout.layout || layout.layoutLength == 0)
+	{
+		[layout release];
+		return NULL;
+	}
+
+	CFDataRef data = CFDataCreate(NULL, (const UInt8*) layout.layout, layout.layoutLength);
+	NSDictionary* info = @{
+		@"data": (id) data,
+		@"name": layout.name ?: @"?",
+		@"fullName": layout.fullName ?: @"?",
+	};
+	CFRelease(data);
+	[layout release];
+	return (CFDictionaryRef) [info retain];
 }

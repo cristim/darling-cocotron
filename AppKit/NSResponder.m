@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSResponder.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 @implementation NSResponder
@@ -46,13 +47,36 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _nextResponder = [keyed decodeObjectForKey: @"NSNextResponder"];
     } else {
         _nextResponder = [coder decodeObject];
-        NSLog(@"nextResponder <- %p\n", _nextResponder);
     }
     return self;
 }
 
+- (void) dealloc {
+    if (NS_EXTRA_ALLOCATED(NSResponder, self)) {
+        [NS_EXTRA(NSResponder, self)->_touchBar release];
+        [NS_EXTRA(NSResponder, self)->_userActivity release];
+    }
+    [super dealloc];
+}
+
 - (NSResponder *) nextResponder {
     return _nextResponder;
+}
+
+- (NSTouchBar *) touchBar {
+    if (NS_EXTRA(NSResponder, self)->_touchBar == nil)
+        NS_EXTRA(NSResponder, self)->_touchBar = [[self makeTouchBar] retain];
+    return NS_EXTRA(NSResponder, self)->_touchBar;
+}
+
+- (void) setTouchBar: (NSTouchBar *) touchBar {
+    [touchBar retain];
+    [NS_EXTRA(NSResponder, self)->_touchBar release];
+    NS_EXTRA(NSResponder, self)->_touchBar = touchBar;
+}
+
+- (NSTouchBar *) makeTouchBar {
+    return nil;
 }
 
 - (NSMenu *) menu {
@@ -151,6 +175,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return [_nextResponder tryToPerform: action with: object];
 }
 
+// Public since macOS 10.7. The base implementation returns nil and does not
+// forward to the next responder (observed on macOS); a subclass names an object
+// outside the responder chain (a window controller, a document) that handles
+// the action by overriding this, for itself only.
+- (id) supplementalTargetForAction: (SEL) action sender: (id) sender {
+    return nil;
+}
+
 - (void) noResponderFor: (SEL) action {
     if (sel_isEqual(action, @selector(keyDown:)))
         NSBeep();
@@ -239,7 +271,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         didPresentSelector: (SEL) selector
                contextInfo: (void *) info
 {
-    NSUnimplementedMethod();
+    // No document-modal sheets: the error is presented application-modally,
+    // then the delegate gets -didPresentErrorWithRecovery:contextInfo:.
+    BOOL recovered = [self presentError: error];
+    if (delegate != nil && selector != NULL)
+        ((void (*)(id, SEL, BOOL, void *)) objc_msgSend)(delegate, selector, recovered, info);
 }
 
 - (void) flagsChanged: (NSEvent *) event {
@@ -259,6 +295,46 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) scrollWheel: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) magnifyWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) rotateWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) swipeWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) beginGestureWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) endGestureWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) pressureChangeWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) touchesBeganWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) touchesMovedWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) touchesEndedWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) touchesCancelledWithEvent: (NSEvent *) event {
     [_nextResponder performSelector: _cmd withObject: event];
 }
 
@@ -298,7 +374,54 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_nextResponder performSelector: _cmd withObject: event];
 }
 
+- (void) otherMouseUp: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) otherMouseDown: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) otherMouseDragged: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
 - (void) noop: sender {
+}
+
++ (NSArray *) restorableStateKeyPaths {
+    return [NSArray array];
+}
+
+- (void) encodeRestorableStateWithCoder: (NSCoder *) coder {
+}
+
+- (void) encodeRestorableStateWithCoder: (NSCoder *) coder backgroundQueue: (NSOperationQueue *) queue {
+    [self encodeRestorableStateWithCoder: coder];
+}
+
+- (void) restoreStateWithCoder: (NSCoder *) coder {
+}
+
+// Marks the receiver's state as changed. State is only written when something
+// calls -encodeRestorableStateWithCoder:, so there is nothing to schedule.
+- (void) invalidateRestorableState {
+}
+
+- (NSUserActivity *) userActivity {
+    return NS_EXTRA(NSResponder, self)->_userActivity;
+}
+
+- (void) setUserActivity: (NSUserActivity *) userActivity {
+    [userActivity retain];
+    [NS_EXTRA(NSResponder, self)->_userActivity release];
+    NS_EXTRA(NSResponder, self)->_userActivity = userActivity;
+}
+
+- (void) updateUserActivityState: (NSUserActivity *) userActivity {
+}
+
+- (void) restoreUserActivityState: (NSUserActivity *) userActivity {
 }
 
 @end

@@ -18,6 +18,49 @@
 */
 
 #import <AppKit/NSView.h>
+#import <AppKit/AppKitIvarLayout.h>
 
-@interface NSVisualEffectView : NSView
+@class NSImage;
+
+typedef NS_ENUM(NSInteger, NSVisualEffectMaterial) {
+    NSVisualEffectMaterialTitlebar = 3,
+    NSVisualEffectMaterialSelection = 4,
+    NSVisualEffectMaterialMenu = 5,
+    NSVisualEffectMaterialPopover = 6,
+    NSVisualEffectMaterialSidebar = 7,
+    NSVisualEffectMaterialHeaderView = 10,
+    NSVisualEffectMaterialSheet = 11,
+    NSVisualEffectMaterialWindowBackground = 12,
+    NSVisualEffectMaterialHUDWindow = 13,
+    NSVisualEffectMaterialFullScreenUI = 15,
+    NSVisualEffectMaterialToolTip = 17,
+    NSVisualEffectMaterialContentBackground = 18,
+    NSVisualEffectMaterialUnderWindowBackground = 21,
+    NSVisualEffectMaterialUnderPageBackground = 22,
+};
+
+typedef NS_ENUM(NSInteger, NSVisualEffectBlendingMode) {
+    NSVisualEffectBlendingModeBehindWindow = 0,
+    NSVisualEffectBlendingModeWithinWindow = 1,
+};
+
+typedef NS_ENUM(NSInteger, NSVisualEffectState) {
+    NSVisualEffectStateFollowsWindowActiveState = 0,
+    NSVisualEffectStateActive = 1,
+    NSVisualEffectStateInactive = 2,
+};
+
+@interface NSVisualEffectView : NSView {
+    NSVisualEffectMaterial _material;
+    NSVisualEffectBlendingMode _blendingMode;
+    NSVisualEffectState _state;
+    NSImage *_maskImage;
+    BOOL _emphasized;
+    NS_LEGACY_IVAR_PAD(_NSVisualEffectViewReserved, 40)
+}
+@property NSVisualEffectMaterial material;
+@property NSVisualEffectBlendingMode blendingMode;
+@property NSVisualEffectState state;
+@property(strong, nullable) NSImage *maskImage;
+@property(getter=isEmphasized) BOOL emphasized;
 @end

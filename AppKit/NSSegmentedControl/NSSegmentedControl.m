@@ -25,8 +25,29 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @end
 
 @implementation NSSegmentedControl
+
+// Operated at once: the click that activates the window is delivered to it
+// (see -[NSWindow sendEvent:]).
+- (BOOL) acceptsFirstMouse: (NSEvent *) event {
+    return YES;
+}
 + (Class) cellClass {
     return [NSSegmentedCell class];
+}
+
+// Segmented controls are flipped views on macOS 10.14.4 and 26.7.3.
+- (BOOL) isFlipped {
+    return YES;
+}
+
+// An NSArchiver archive of a segmented control has four more ints after the control part (unused).
+- initWithCoder: (NSCoder *) coder {
+    if ((self = [super initWithCoder: coder]) != nil && ![coder allowsKeyedCoding]) {
+        int unused[4];
+
+        [coder decodeValuesOfObjCTypes: "iiii", &unused[0], &unused[1], &unused[2], &unused[3]];
+    }
+    return self;
 }
 
 - (NSInteger) segmentCount {
@@ -35,6 +56,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSSegmentStyle) segmentStyle {
     return [_cell segmentStyle];
+}
+
+- (NSSegmentSwitchTracking) trackingMode {
+    return [_cell trackingMode];
 }
 
 - (NSInteger) tagForSegment: (NSInteger) segment {
@@ -84,6 +109,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) setSegmentStyle: (NSSegmentStyle) value {
     [_cell setSegmentStyle: value];
     [self setNeedsDisplay: YES];
+}
+
+- (void) setTrackingMode: (NSSegmentSwitchTracking) trackingMode {
+    [_cell setTrackingMode: trackingMode];
 }
 
 - (void) setTag: (NSInteger) tag forSegment: (NSInteger) segment {

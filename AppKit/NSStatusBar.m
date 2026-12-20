@@ -18,7 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CGGeometry.h>
-#import <CoreGraphics/CGWindow.h>
+#import <CoreGraphics/CGWindowPrivate.h>
 #import <Foundation/Foundation.h>
 #ifdef WIN32
 #import <AppKit/Win32Window.h>
@@ -75,11 +75,36 @@ static NSStatusBar *_statusBar = nil;
     return NO;
 }
 - (void) removeStatusItem: (NSStatusItem *) item {
+    // The default name of a removed item is free for the next item to take.
+    [_statusItems removeObjectIdenticalTo: item];
+#ifndef WIN32
+    [item _detachFromStatusBar];
+#endif
+}
+
+// Default autosave names are "Item-N" with the lowest N no other item holds.
+- (NSString *) _unusedDefaultAutosaveName {
+    for (NSUInteger index = 0;; index++) {
+        NSString *name = [NSString stringWithFormat: @"Item-%lu", (unsigned long) index];
+        BOOL taken = NO;
+        for (NSStatusItem *other in _statusItems) {
+            if ([name isEqualToString: [other _defaultAutosaveName]]) {
+                taken = YES;
+                break;
+            }
+        }
+        if (!taken)
+            return name;
+    }
 }
 - (NSStatusItem *) statusItemWithLength: (CGFloat) length {
     NSStatusItem *item = [[NSStatusItem alloc] init];
     [item setLength: length];
+    [item _setDefaultAutosaveName: [self _unusedDefaultAutosaveName]];
     [_statusItems addObject: item];
+#ifndef WIN32
+    [item _attachToStatusBar];
+#endif
     return [item autorelease];
 }
 - (CGFloat) thickness {
@@ -98,7 +123,8 @@ static NSStatusBar *_statusBar = nil;
         return 30;
     }
 #endif
-    return 42;
+    // The menu bar's thickness, as observed on macOS 10.14 and 26.
+    return 22;
 }
 
 #ifdef WIN32
@@ -127,6 +153,11 @@ static NSStatusBar *_statusBar = nil;
 #endif
 
 - (void) handleApplicationClose {
+#ifndef WIN32
+    // Leaving the tray before the process goes away spares it a stale icon.
+    for (NSStatusItem *item in _statusItems)
+        [item _detachFromStatusBar];
+#endif
 #ifdef WIN32
     for (int i = 0; i < _statusItems.count; i++) {
         NSStatusItem *item = [_statusItems objectAtIndex: i];

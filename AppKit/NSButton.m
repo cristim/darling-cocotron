@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "NSViewLayoutInternal.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSButton.h>
 #import <AppKit/NSButtonCell.h>
@@ -25,12 +26,112 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSFontManager.h>
 #import <AppKit/NSRaise.h>
+#import <AppKit/NSKeyEquivalentMatching.h>
 #import <AppKit/NSWindow.h>
+
+@interface NSButtonCell (NSButtonAlignmentPrivate)
+- (BOOL) _hasStockRoundedPushBezel;
+- (NSEdgeInsets) _roundedPushAlignmentInsets;
+- (int) _stockToggleKind;
+- (NSEdgeInsets) _toggleAlignmentInsets;
+@end
+
+@interface NSButtonCell (NSButtonLayoutPriorities)
+- (BOOL) _isStockToggleImage: (NSImage *) image;
+@end
 
 @implementation NSButton
 
+// Operated at once: the click that activates the window is delivered to it
+// (see -[NSWindow sendEvent:]).
+- (BOOL) acceptsFirstMouse: (NSEvent *) event {
+    return YES;
+}
+
+// A button's hugging follows its look until a priority is set: check boxes, radio buttons and
+// borderless buttons hug like plain views; bezels drawn at a fixed height hug vertically, and
+// those drawn at a fixed size hug in both directions.
+// QUIRK: macOS changed the default for a few bezels. On macOS 10.14.4 a button without a bezel
+// style (0) hugs at DefaultLow and textured square, small square and inline bezels at
+// DefaultHigh; macOS 26.7.3 has it the other way round. We follow 10.14, which more applications
+// were laid out against. Evidence: black-box observation, also of binaries linked against the
+// 10.13 SDK on 26.7.3 (tier 2). Test: appkit-control-hugging-defaults.
+- (NSLayoutPriority) _defaultContentHuggingPriorityForOrientation: (NSLayoutConstraintOrientation) orientation {
+    NSButtonCell *cell = [self cell];
+
+    if (![cell isKindOfClass: [NSButtonCell class]] || ![cell isBordered] ||
+        [cell _isStockToggleImage: [cell image]])
+        return NSLayoutPriorityDefaultLow;
+
+    switch ([cell bezelStyle]) {
+    case NSBezelStyleDisclosure:
+    case NSBezelStyleCircular:
+    case NSBezelStyleHelpButton:
+    case NSBezelStyleRoundedDisclosure:
+        return NSLayoutPriorityDefaultHigh;
+    case NSBezelStyleRounded:
+    case NSBezelStyleTexturedRounded:
+    case NSBezelStyleRoundRect:
+    case NSBezelStyleRecessed:
+    case NSBezelStyleTexturedSquare:
+    case NSBezelStyleSmallSquare:
+    case NSBezelStyleInline:
+        return orientation == NSLayoutConstraintOrientationVertical ? NSLayoutPriorityDefaultHigh : NSLayoutPriorityDefaultLow;
+    default:
+        return NSLayoutPriorityDefaultLow;
+    }
+}
+
+
 + (Class) cellClass {
     return [NSButtonCell class];
+}
+
++ (instancetype) _buttonWithType: (NSButtonType) type
+                           title: (NSString *) title
+                           image: (NSImage *) image
+                   imagePosition: (NSCellImagePosition) position
+                          target: (id) target
+                          action: (SEL) action
+{
+    NSButton *button = [[[self alloc] initWithFrame: NSZeroRect] autorelease];
+    [button setButtonType: type];
+    if (type == NSMomentaryPushInButton)
+        [button setBezelStyle: NSRoundedBezelStyle];
+    [button setTitle: title ? title : @""];
+    if (image != nil) {
+        [button setImage: image];
+        [button setImagePosition: position];
+    }
+    [button setTarget: target];
+    [button setAction: action];
+    [button sizeToFit];
+    return button;
+}
+
++ (instancetype) buttonWithImage: (NSImage *) image target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSMomentaryPushInButton title: nil image: image
+                   imagePosition: NSImageOnly target: target action: action];
+}
+
++ (instancetype) buttonWithTitle: (NSString *) title target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSMomentaryPushInButton title: title image: nil
+                   imagePosition: NSNoImage target: target action: action];
+}
+
++ (instancetype) buttonWithTitle: (NSString *) title image: (NSImage *) image target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSMomentaryPushInButton title: title image: image
+                   imagePosition: NSImageLeft target: target action: action];
+}
+
++ (instancetype) checkboxWithTitle: (NSString *) title target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSSwitchButton title: title image: nil
+                   imagePosition: NSNoImage target: target action: action];
+}
+
++ (instancetype) radioButtonWithTitle: (NSString *) title target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSRadioButton title: title image: nil
+                   imagePosition: NSNoImage target: target action: action];
 }
 
 - initWithCoder: (NSCoder *) coder {
@@ -48,17 +149,34 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return self;
 }
 
+- (void) dealloc {
+    if (NS_EXTRA_ALLOCATED(NSButton, self)) {
+        [NS_EXTRA(NSButton, self)->_contentTintColor release];
+    }
+    [super dealloc];
+}
+
 - (BOOL) resignFirstResponder {
     [self setNeedsDisplay: YES];
     return [super resignFirstResponder];
 }
 
-#if 0
-// This results in no button being drawn if there's no image.
--(BOOL)isFlipped {
-   return YES;
+- (BOOL) isFlipped {
+    return YES;
 }
-#endif
+
+// A rounded push button is laid out by its bezel, not by its frame, which also holds the room for the
+// bezel's shadow (see -[NSButtonCell _roundedPushAlignmentInsets]).
+- (NSEdgeInsets) alignmentRectInsets {
+    NSButtonCell *cell = [self cell];
+
+    if ([cell isKindOfClass: [NSButtonCell class]] && [cell _hasStockRoundedPushBezel])
+        return [cell _roundedPushAlignmentInsets];
+    if ([cell isKindOfClass: [NSButtonCell class]] && [cell _stockToggleKind] != 0 &&
+        [cell imagePosition] == NSImageLeft)
+        return [cell _toggleAlignmentInsets];
+    return [super alignmentRectInsets];
+}
 - (BOOL) isOpaque {
     return [_cell isOpaque];
 }
@@ -81,6 +199,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSCellImagePosition) imagePosition {
     return [_cell imagePosition];
+}
+
+- (NSImageScaling) imageScaling {
+    return [_cell imageScaling];
+}
+
+- (void) setImageScaling: (NSImageScaling) value {
+    [_cell setImageScaling: value];
 }
 
 - (NSString *) title {
@@ -132,8 +258,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self setNeedsDisplay: YES];
 }
 
+/* QUIRK: a button whose key equivalent is Return becomes the window's default button without a call to
+   -setDefaultButtonCell:: when it is added to a window that has no default button yet (a second such button
+   added later does not take over), and when its key equivalent is set to Return while it is in a window (this
+   replaces an earlier default button). Not documented. Evidence: black-box observation on macOS 10.14.4 and
+   26.7.3 (tier 2). Test: appkit-button-aqua.m */
+- (void) _adoptAsDefaultButtonIfReturn: (BOOL) replace {
+    NSWindow *window = [self window];
+
+    if (window != nil && (replace || [window defaultButtonCell] == nil) &&
+        [_cell isKindOfClass: [NSButtonCell class]] && [[_cell keyEquivalent] isEqualToString: @"\r"] &&
+        [_cell keyEquivalentModifierMask] == 0 && [window defaultButtonCell] != _cell)
+        [window setDefaultButtonCell: _cell];
+}
+
+- (void) viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self _adoptAsDefaultButtonIfReturn: NO];
+}
+
 - (void) setKeyEquivalent: (NSString *) value {
     [_cell setKeyEquivalent: value];
+    [self _adoptAsDefaultButtonIfReturn: YES];
     [self setNeedsDisplay: YES];
 }
 
@@ -143,16 +289,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setImage: (NSImage *) value {
     [_cell setImage: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setImagePosition: (NSCellImagePosition) value {
     [_cell setImagePosition: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setTitle: (NSString *) value {
+    NSString *before = [[_cell title] retain];
+
     [_cell setTitle: value];
+    if (!(before == [_cell title] || [before isEqual: [_cell title]]))
+        [self invalidateIntrinsicContentSize];
+    [before release];
     [self setNeedsDisplay: YES];
 }
 
@@ -176,26 +329,31 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setBezelStyle: (NSBezelStyle) value {
     [_cell setBezelStyle: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setAlternateTitle: (NSString *) value {
     [_cell setAlternateTitle: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setAlternateImage: (NSImage *) value {
     [_cell setAlternateImage: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setAttributedTitle: (NSAttributedString *) value {
     [_cell setAttributedTitle: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
 - (void) setAttributedAlternateTitle: (NSAttributedString *) value {
     [_cell setAttributedAlternateTitle: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
@@ -206,6 +364,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setButtonType: (NSButtonType) value {
     [_cell setButtonType: value];
+    [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay: YES];
 }
 
@@ -225,21 +384,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) performKeyEquivalent: (NSEvent *) event {
-    NSString *characters = [event charactersIgnoringModifiers];
-    unsigned modifiers = [event modifierFlags];
-
     if (![self isEnabled])
         return NO;
 
-    if ((modifiers & (NSCommandKeyMask | NSAlternateKeyMask)) ==
-        ([self keyEquivalentModifierMask] &
-         (NSCommandKeyMask | NSAlternateKeyMask))) {
-        NSString *key = [self keyEquivalent];
-
-        if ([key isEqualToString: characters]) {
-            [self performClick: nil];
-            return YES;
-        }
+    if (NSKeyEquivalentMatchesEvent([self keyEquivalent],
+                                    [self keyEquivalentModifierMask], event)) {
+        [self performClick: nil];
+        return YES;
     }
 
     return NO;
@@ -291,6 +442,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (newFont != nil) {
         [self setFont: newFont];
     }
+}
+
+@end
+
+@implementation NSButton (NSButtonContentTint)
+
+- (NSColor *) contentTintColor {
+    return NS_EXTRA(NSButton, self)->_contentTintColor;
+}
+
+- (void) setContentTintColor: (NSColor *) color {
+    color = [color copy];
+    [NS_EXTRA(NSButton, self)->_contentTintColor release];
+    NS_EXTRA(NSButton, self)->_contentTintColor = color;
+}
+
+@end
+
+@implementation NSButton (NSDestructiveAction)
+
+- (BOOL) hasDestructiveAction {
+    return NS_EXTRA(NSButton, self)->_hasDestructiveAction;
+}
+
+- (void) setHasDestructiveAction: (BOOL) value {
+    NS_EXTRA(NSButton, self)->_hasDestructiveAction = value;
 }
 
 @end

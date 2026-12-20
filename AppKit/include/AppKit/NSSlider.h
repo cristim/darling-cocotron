@@ -20,27 +20,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSControl.h>
 #import <AppKit/NSSliderCell.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface NSSlider : NSControl
 
-- (double) minValue;
-- (double) maxValue;
-- (double) altIncrementValue;
+@property(nonatomic) double minValue;
+@property(nonatomic) double maxValue;
+@property(nonatomic) double altIncrementValue;
 
-- (NSInteger) numberOfTickMarks;
-- (NSTickMarkPosition) tickMarkPosition;
-- (BOOL) allowsTickMarkValuesOnly;
-- (CGFloat) knobThickness;
+@property(nonatomic) NSInteger numberOfTickMarks;
+@property(nonatomic) NSTickMarkPosition tickMarkPosition;
+@property(nonatomic) BOOL allowsTickMarkValuesOnly;
+@property(nonatomic) CGFloat knobThickness;
 
-- (void) setMinValue: (double) value;
-- (void) setMaxValue: (double) value;
-- (void) setAltIncrementValue: (double) value;
 
-- (void) setNumberOfTickMarks: (NSInteger) number;
-- (void) setTickMarkPosition: (NSTickMarkPosition) position;
-- (void) setAllowsTickMarkValuesOnly: (BOOL) valuesOnly;
-- (void) setKnobThickness: (CGFloat) thickness;
 
 - (NSInteger) isVertical;
+- (void) setVertical: (BOOL) vertical API_AVAILABLE(macos(10.12));
 
 - (NSInteger) indexOfTickMarkAtPoint: (NSPoint) point;
 
@@ -49,6 +45,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSRect) rectOfTickMarkAtIndex: (NSInteger) index;
 
-- (BOOL) acceptsFirstMouse: (NSEvent *) event;
+- (BOOL) acceptsFirstMouse: (nullable NSEvent *) event;
 
 @end
+
+NS_ASSUME_NONNULL_END

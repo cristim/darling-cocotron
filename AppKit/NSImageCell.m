@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "NSImage+TemplateDrawing.h"
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
 #import <AppKit/NSGraphicsContext.h>
@@ -36,6 +37,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (id) initWithCoder: (NSCoder *) coder {
+    // The class version is asked before the superclass part is decoded.
+    NSInteger version = [coder allowsKeyedCoding] ? 0 : [coder versionForClassName: @"NSImageCell"];
+
     [super initWithCoder: coder];
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -43,24 +47,68 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         _imageAlignment = [keyed decodeIntForKey: @"NSAlign"];
         _imageScaling = [keyed decodeIntForKey: @"NSScale"];
         _frameStyle = [keyed decodeIntForKey: @"NSStyle"];
-    } else
-        [NSException raise: NSInvalidArgumentException
-                    format: @"%@ can not initWithCoder:%@", [self class],
-                            [coder class]];
+    } else {
+        if (version >= 41) {
+            // Alignment in the low four bits of the first word; the higher bits have
+            // an unknown meaning.
+            int alignmentWord, scaling, frameStyle;
+            [coder decodeValuesOfObjCTypes: "iii", &alignmentWord, &scaling, &frameStyle];
+            _imageAlignment = alignmentWord & 0xf;
+            _imageScaling = scaling;
+            _frameStyle = frameStyle;
+        } else {
+            // Alignment, scaling and frame style as three separate bytes.
+            char alignment = 0, scaling = 0, frameStyle = 0;
+            [coder decodeValuesOfObjCTypes: "c", &alignment];
+            [coder decodeValuesOfObjCTypes: "c", &scaling];
+            [coder decodeValuesOfObjCTypes: "c", &frameStyle];
+            _imageAlignment = alignment;
+            _imageScaling = scaling;
+            _frameStyle = frameStyle;
+        }
+    }
     return self;
 }
 
-- (NSImage *) _imageValue {
-    id result = [self image];
+// An image cell's image is its object value: setting either sets both, the
+// image is kept without being copied, and a nib stores it as the contents.
+// Observed on macOS 26.7.3 and Mac OS X 10.14.4. Test: tests/appkit-image-cell-object-value.m
+- initImageCell: (NSImage *) image {
+    self = [super initImageCell: nil];
+    if (self != nil && image != nil) {
+        NS_EXTRA(NSCell, self)->_objectValue = [image retain];
+        NS_EXTRA(NSCell, self)->_hasValidObjectValue = YES;
+    }
+    return self;
+}
 
-    if (result != nil)
-        return result;
+- (NSImage *) image {
+    id value = [self objectValue];
+    return [value isKindOfClass: [NSImage class]] ? value : nil;
+}
 
-    result = [self objectValue];
-    if (![result isKindOfClass: [NSImage class]])
-        result = nil;
+- (void) setImage: (NSImage *) image {
+    [self setObjectValue: image];
+}
 
-    return result;
+- (void) setObjectValue: (id<NSCopying>) value {
+    if (![(id) value isKindOfClass: [NSImage class]]) {
+        [super setObjectValue: value];
+        return;
+    }
+
+    NSView *controlView = [self controlView];
+    [controlView willChangeValueForKey: @"objectValue"];
+    [(id) value retain];
+    [NS_EXTRA(NSCell, self)->_objectValue release];
+    NS_EXTRA(NSCell, self)->_objectValue = value;
+    NS_EXTRA(NSCell, self)->_hasValidObjectValue = YES;
+    [controlView didChangeValueForKey: @"objectValue"];
+
+    if ([controlView respondsToSelector: @selector(updateCell:)])
+        [controlView performSelector: @selector(updateCell:) withObject: self];
+    else
+        [controlView setNeedsDisplay: YES];
 }
 
 - (NSImageAlignment) imageAlignment {
@@ -125,7 +173,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
 }
 
 - (NSRect) _scaledAndAlignedImageFrame: (NSRect) frame {
-    NSSize imageSize = scaledImageSizeInFrameSize([[self _imageValue] size],
+    NSSize imageSize = scaledImageSizeInFrameSize([[self image] size],
                                                   frame.size, _imageScaling);
 
     switch (_imageAlignment) {
@@ -177,7 +225,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
 - (void) drawInteriorWithFrame: (NSRect) controlFrame
                         inView: (NSView *) control
 {
-    if ([self _imageValue] != nil) {
+    if ([self image] != nil) {
 
         CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
         CGContextSaveGState(ctx);
@@ -191,10 +239,20 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
             CGContextConcatCTM(ctx, flip);
         }
 
-        [[self _imageValue] drawInRect: drawInRect
-                              fromRect: NSZeroRect
-                             operation: NSCompositeSourceOver
+        NSImage *image = [self image];
+
+        // QUIRK: an image view draws a template image in black at 50 % opacity (light appearance).
+        // Evidence: black-box renders on macOS 10.14.4 (tier 2).
+        // Test: tests/appkit-template-image-tint.m (test_quirk_template_image_colours)
+        if ([image isKindOfClass: [NSImage class]] && [image isTemplate])
+            [image _drawTemplateInRect: drawInRect
+                                 color: [NSColor colorWithCalibratedWhite: 0.0 alpha: 0.5]
                               fraction: 1.0];
+        else
+            [image drawInRect: drawInRect
+                     fromRect: NSZeroRect
+                    operation: NSCompositeSourceOver
+                     fraction: 1.0];
 
         CGContextRestoreGState(ctx);
     }

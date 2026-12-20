@@ -20,6 +20,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSDocument.h>
 #import <AppKit/NSNib.h>
 #import <AppKit/NSNibLoading.h>
+#import <AppKit/NSStoryboard-Private.h>
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSWindowController.h>
 
@@ -38,11 +39,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                      object: _window];
 
     _nibName = nil;
-    _nibPath = nil;
+    NS_EXTRA(NSWindowController, self)->_nibPath = nil;
     _owner = self;
     _document = nil;
-    _shouldCloseDocument = NO;
-    _shouldCascadeWindows = YES;
+    NS_EXTRA(NSWindowController, self)->_shouldCloseDocument = NO;
+    NS_EXTRA(NSWindowController, self)->_shouldCascadeWindows = YES;
     _windowFrameAutosaveName = nil;
     return self;
 }
@@ -54,7 +55,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - initWithWindowNibName: (NSString *) nibName owner: owner {
     [self initWithWindow: nil];
     _nibName = [nibName copy];
-    _nibPath = nil;
+    NS_EXTRA(NSWindowController, self)->_nibPath = nil;
     _owner = owner;
     return self;
 }
@@ -63,7 +64,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self initWithWindow: nil];
     _nibName =
             [[[nibPath lastPathComponent] stringByDeletingPathExtension] copy];
-    _nibPath = [nibPath copy];
+    NS_EXTRA(NSWindowController, self)->_nibPath = [nibPath copy];
     _owner = owner;
     return self;
 }
@@ -72,28 +73,44 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return [self initWithWindow: nil];
 }
 
+- initWithCoder: (NSCoder *) coder {
+    self = [super initWithCoder: coder];
+    NS_EXTRA(NSWindowController, self)->_storyboard = [[NSStoryboard _instantiatingStoryboard] retain];
+    return self;
+}
+
 - (void) dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_window setWindowController: nil];
     [_window release];
     _window = nil;
     [_nibName release];
-    [_nibPath release];
+    [NS_EXTRA(NSWindowController, self)->_nibPath release];
     [_windowFrameAutosaveName release];
+    [NS_EXTRA(NSWindowController, self)->_storyboard release];
     [_topLevelObjects makeObjectsPerformSelector: @selector(release)];
     [_topLevelObjects release];
+    NS_EXTRA_FREE(NSWindowController, self);
     [super dealloc];
 }
 
+- (NSStoryboard *) storyboard {
+    return NS_EXTRA(NSWindowController, self)->_storyboard;
+}
+
 - (NSWindow *) window {
-    if (_window == nil && [self windowNibPath] != nil) {
-        [self windowWillLoad];
-        [_document windowControllerWillLoadNib: self];
-
-        [self loadWindow];
-
-        [self windowDidLoad];
-        [_document windowControllerDidLoadNib: self];
+    if (_window == nil && !NS_EXTRA(NSWindowController, self)->_loadingWindowLifecycle && !NS_EXTRA(NSWindowController, self)->_loadingWindowNib &&
+            ([self windowNibName] != nil || NS_EXTRA(NSWindowController, self)->_nibPath != nil)) {
+        NS_EXTRA(NSWindowController, self)->_loadingWindowLifecycle = YES;
+        @try {
+            [self windowWillLoad];
+            [_document windowControllerWillLoadNib: self];
+            [self loadWindow];
+            [self windowDidLoad];
+            [_document windowControllerDidLoadNib: self];
+        } @finally {
+            NS_EXTRA(NSWindowController, self)->_loadingWindowLifecycle = NO;
+        }
     }
 
     return _window;
@@ -124,9 +141,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                      object: _window];
 }
 
-- (void) _windowWillClose: (NSNotification *) note {
-    [self setWindow: nil];
+- (NSViewController *) contentViewController {
+    return [[self window] contentViewController];
+}
 
+- (void) setContentViewController: (NSViewController *) controller {
+    [[self window] setContentViewController: controller];
+}
+
+// The controller keeps its window when it closes: -window, -close and
+// -showWindow: go on using the same window, which is not released when closed.
+- (void) _windowWillClose: (NSNotification *) note {
     if (_document) {
         [[self retain] autorelease];
 
@@ -144,11 +169,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) loadWindow {
+    if (NS_EXTRA(NSWindowController, self)->_loadingWindowNib)
+        return;
+    NS_EXTRA(NSWindowController, self)->_loadingWindowNib = YES;
+    @try {
     if (![self isWindowLoaded]) {
         static NSPoint cascadeTopLeftSavedPoint = {0.0, 0.0};
         NSString *path = [self windowNibPath];
         NSDictionary *nameTable;
 
+        // A previous attempt may have decoded objects without installing a
+        // window. Balance both the NIB's ownership and the array's ownership
+        // before replacing the attempt's storage, just as dealloc does.
+        NSArray *previousObjects = _topLevelObjects;
+        _topLevelObjects = nil;
+        [previousObjects makeObjectsPerformSelector: @selector(release)];
+        [previousObjects release];
         _topLevelObjects = [[NSMutableArray alloc] init];
         nameTable = [NSDictionary
                 dictionaryWithObjectsAndKeys: _owner, NSNibOwner,
@@ -164,9 +200,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
         [self synchronizeWindowTitleWithDocumentName];
 
-        if (_shouldCascadeWindows)
+        if (NS_EXTRA(NSWindowController, self)->_shouldCascadeWindows)
             cascadeTopLeftSavedPoint =
                     [_window cascadeTopLeftFromPoint: cascadeTopLeftSavedPoint];
+    }
+    } @finally {
+        NS_EXTRA(NSWindowController, self)->_loadingWindowNib = NO;
     }
 }
 
@@ -199,11 +238,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) shouldCloseDocument {
-    return _shouldCloseDocument;
+    return NS_EXTRA(NSWindowController, self)->_shouldCloseDocument;
 }
 
 - (void) setShouldCloseDocument: (BOOL) flag {
-    _shouldCloseDocument = flag;
+    NS_EXTRA(NSWindowController, self)->_shouldCloseDocument = flag;
 }
 
 - owner {
@@ -215,8 +254,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (NSString *) windowNibPath {
-    if (_nibPath != nil)
-        return _nibPath;
+    if (NS_EXTRA(NSWindowController, self)->_nibPath != nil)
+        return NS_EXTRA(NSWindowController, self)->_nibPath;
     else {
         NSString *name = [self windowNibName];
         NSBundle *bundle = [NSBundle bundleForClass: [_owner class]];
@@ -230,11 +269,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setShouldCascadeWindows: (BOOL) flag {
-    _shouldCascadeWindows = flag;
+    NS_EXTRA(NSWindowController, self)->_shouldCascadeWindows = flag;
 }
 
 - (BOOL) shouldCascadeWindows {
-    return _shouldCascadeWindows;
+    return NS_EXTRA(NSWindowController, self)->_shouldCascadeWindows;
 }
 
 - (void) setWindowFrameAutosaveName: (NSString *) name {

@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/NSObject.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <OpenGL/OpenGL.h>
 
 enum {
@@ -57,7 +58,14 @@ enum {
     NSOpenGLPFARemotePixelBuffer = 91,
     NSOpenGLPFAAllowOfflineRenderers = 96,
     NSOpenGLPFAAcceleratedCompute = 97,
+    NSOpenGLPFAOpenGLProfile = 99,
     NSOpenGLPFAVirtualScreenCount = 128,
+};
+
+enum {
+    NSOpenGLProfileVersionLegacy = 0x1000,
+    NSOpenGLProfileVersion3_2Core = 0x3200,
+    NSOpenGLProfileVersion4_1Core = 0x4100
 };
 
 typedef uint32_t NSOpenGLPixelFormatAttribute;
@@ -65,6 +73,7 @@ typedef uint32_t NSOpenGLPixelFormatAttribute;
 @interface NSOpenGLPixelFormat : NSObject {
     void *_cglPixelFormat;
     GLint _numberOfVirtualScreens;
+    NS_LEGACY_IVAR_PAD(_NSOpenGLPixelFormatReserved, 12)
 }
 
 - (instancetype) initWithAttributes:

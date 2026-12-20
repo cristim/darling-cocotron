@@ -34,10 +34,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSBox
 
+// The custom box properties, which a box keeps whatever its type. The defaults are those of
+// macOS 10.14.4 and 26.7.3: a one point border in the secondary label color, no corner radius,
+// and a clear fill.
+- (NSMutableDictionary *) _customBoxProperties {
+    if (NS_EXTRA(NSBox, self)->_customData == nil)
+        NS_EXTRA(NSBox, self)->_customData = [[NSMutableDictionary alloc] initWithObjectsAndKeys:
+                [NSNumber numberWithDouble: 1], @"NSBorderWidth2",
+                [NSNumber numberWithDouble: 0], @"NSCornerRadius2",
+                [NSColor secondaryLabelColor], @"NSBorderColor2",
+                [NSColor colorWithCalibratedWhite: 0 alpha: 0], @"NSFillColor2", nil];
+    return NS_EXTRA(NSBox, self)->_customData;
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     [super encodeWithCoder: coder];
-    [coder encodeInt: _borderType forKey: @"NSBox borderType"];
-    [coder encodeInt: _titlePosition forKey: @"NSBox titlePosition"];
+    [coder encodeInt: NS_EXTRA(NSBox, self)->_borderType forKey: @"NSBox borderType"];
+    [coder encodeInt: NS_EXTRA(NSBox, self)->_titlePosition forKey: @"NSBox titlePosition"];
     [coder encodeSize: _contentViewMargins forKey: @"NSBox contentViewMargins"];
     [coder encodeObject: _titleCell forKey: @"NSBox titleCell"];
 }
@@ -48,69 +61,68 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
-        _boxType = [keyed decodeIntForKey: @"NSBoxType"];
-        _borderType = [keyed decodeIntForKey: @"NSBorderType"];
-        _titlePosition = [keyed decodeIntForKey: @"NSTitlePosition"];
+        NS_EXTRA(NSBox, self)->_boxType = [keyed decodeIntForKey: @"NSBoxType"];
+        NS_EXTRA(NSBox, self)->_borderType = [keyed decodeIntForKey: @"NSBorderType"];
+        NS_EXTRA(NSBox, self)->_titlePosition = [keyed decodeIntForKey: @"NSTitlePosition"];
         _contentViewMargins = [keyed decodeSizeForKey: @"NSOffsets"];
         _titleCell = [[keyed decodeObjectForKey: @"NSTitleCell"] retain];
         // There is a key NSTransparent, but as far as I can tell it is always
         // NO
-        _isTransparent = [keyed decodeBoolForKey: @"NSFullyTransparent"];
+        NS_EXTRA(NSBox, self)->_isTransparent = [keyed decodeBoolForKey: @"NSFullyTransparent"];
 
         [[_subviews lastObject]
                 setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
         [[_subviews lastObject] setAutoresizesSubviews: YES];
 
-        if (_boxType == NSBoxCustom) {
-            id obj;
-            _customData = [[NSMutableDictionary alloc] init];
+        for (NSString *key in @[ @"NSBorderWidth2", @"NSCornerRadius2", @"NSBorderColor2", @"NSFillColor2" ]) {
+            id value = [keyed decodeObjectForKey: key];
 
-            obj = [keyed decodeObjectForKey: @"NSBorderWidth2"];
-            if (obj == nil)
-                obj = [NSNumber numberWithDouble: 1];
-            [_customData setObject: obj forKey: @"NSBorderWidth2"];
-
-            obj = [keyed decodeObjectForKey: @"NSCornerRadius2"];
-            if (obj == nil)
-                obj = [NSNumber numberWithDouble: 0];
-
-            [_customData setObject: obj forKey: @"NSCornerRadius2"];
-
-            obj = [keyed decodeObjectForKey: @"NSBorderColor2"];
-            if (obj == nil)
-                obj = [NSColor colorWithCalibratedWhite: 0.000 alpha: 0.420];
-            [_customData setObject: obj forKey: @"NSBorderColor2"];
-
-            obj = [keyed decodeObjectForKey: @"NSFillColor2"];
-            if (obj == nil)
-                obj = [NSColor colorWithCalibratedWhite: 0.000 alpha: 0.000];
-            [_customData setObject: obj forKey: @"NSFillColor2"];
+            if (value != nil)
+                [[self _customBoxProperties] setObject: value forKey: key];
         }
     } else {
         NSInteger version = [coder versionForClassName: @"NSBox"];
+        float width = 0, height = 0;
+        NSView *contentView = nil;
+        char flags = 0, titlePosition = 0, unknownFlag = 0;
 
-        if (version > 40) {
-            NSView *contentView;
-            float width, height;
-            uint8_t borderType, titlePosition, boxType;
+        // Layouts per class version as recorded; the groups of the decode calls have to
+        // be the same as the archiver wrote.
+        if (version <= 16) {
+            short unknownShort = 0;
 
-            [coder decodeValuesOfObjCTypes:"ff@@ccc", &width, &height, &_titleCell, &contentView, &borderType, &titlePosition, &boxType];
-
-             // This is already added as a subview in NSView decoding
-            [contentView release];
-
-            _borderType = borderType;
-            _titlePosition = titlePosition;
-            _boxType = boxType;
-
-            _contentViewMargins = CGSizeMake(width, height);
-
-            id object = [coder decodeObject];
+            [coder decodeValuesOfObjCTypes: "ff", &width, &height];
+            [coder decodeValuesOfObjCTypes: "@@s", &_titleCell, &contentView, &unknownShort];
+            // The short is of unknown meaning; changing it alters no accessor of the box.
+        } else if (version <= 40) {
+            [coder decodeValuesOfObjCTypes: "ff", &width, &height];
+            _titleCell = [[coder decodeObject] retain];
+            contentView = [[coder decodeObject] retain];
+            [coder decodeValuesOfObjCTypes: "c", &flags];
+            [coder decodeValuesOfObjCTypes: "c", &titlePosition];
+            [coder decodeValuesOfObjCTypes: "c", &unknownFlag];
+            if (version >= 25) {
+                // One more object of unknown meaning.
+                [coder decodeObject];
+            }
         } else {
-            [NSException raise: NSInvalidArgumentException
-                        format: @"%@ can not initWithCoder:%@", [self class],
-                                [coder class]];
+            [coder decodeValuesOfObjCTypes: "ff@@ccc", &width, &height, &_titleCell, &contentView, &flags, &titlePosition,
+                                            &unknownFlag];
+            // One more object of unknown meaning.
+            [coder decodeObject];
         }
+
+        // The content view is already a subview from NSView decoding.
+        [contentView release];
+
+        // The first flag byte holds the border type in its low two bits and, from version
+        // 42, the box type in the two above them (earlier versions have no box type).
+        NS_EXTRA(NSBox, self)->_borderType = flags & 3;
+        NS_EXTRA(NSBox, self)->_boxType = version >= 42 ? (flags >> 2) & 3 : NSBoxPrimary;
+        NS_EXTRA(NSBox, self)->_titlePosition = titlePosition;
+        _contentViewMargins = CGSizeMake(width, height);
+        // The third byte is of unknown meaning (it sets a transparent-background bit that
+        // no public accessor of the box reports).
     }
     return self;
 }
@@ -120,13 +132,23 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     [super initWithFrame: frame];
 
-    _isTransparent = YES;
+    // QUIRK: a new box is not transparent, has a groove border and its title at the top, and its content
+    // view is inset 8 points from the left, right and bottom and 15 from the top of the view. Documented
+    // for the first three; the content view frame was observed on macOS 10.14.4 (tier 2), for a 200 x 100
+    // box, as (8, 8, 184, 77). Test: appkit-box-aqua.m
+    NS_EXTRA(NSBox, self)->_isTransparent = NO;
     _titleCell = [[NSTextFieldCell alloc] initTextCell: @""];
-    _borderType = NSLineBorder;
-    _titlePosition = NSAboveTop;
+    // QUIRK: the title of a new box is drawn in the 11 point system font (the small system font size), not
+    // the 13 point font of a text field cell; the title rect of a box titled "Title" is 14 points high.
+    // Evidence: black-box observation on macOS 10.14.4 (tier 2) of -[NSBox titleFont] and -titleRect.
+    // Test: appkit-box-aqua.m
+    [_titleCell setFont: [NSFont systemFontOfSize: 11]];
+    NS_EXTRA(NSBox, self)->_borderType = NSGrooveBorder;
+    NS_EXTRA(NSBox, self)->_titlePosition = NSAtTop;
+    _contentViewMargins = NSMakeSize(5, 5);
 
     contentview = [[NSView alloc]
-            initWithFrame: NSMakeRect(0, 0, NSWidth(frame), NSHeight(frame))];
+            initWithFrame: NSMakeRect(8, 8, MAX(0, NSWidth(frame) - 16), MAX(0, NSHeight(frame) - 23))];
     [contentview setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
     [self addSubview: contentview];
     [contentview release];
@@ -135,17 +157,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) dealloc {
-    [_customData release];
+    [NS_EXTRA(NSBox, self)->_customData release];
     [_titleCell release];
+    NS_EXTRA_FREE(NSBox, self);
     [super dealloc];
 }
 
 - (NSBoxType) boxType {
-    return _boxType;
+    return NS_EXTRA(NSBox, self)->_boxType;
 }
 
 - (NSBorderType) borderType {
-    return _borderType;
+    return NS_EXTRA(NSBox, self)->_borderType;
 }
 
 - (NSString *) title {
@@ -165,20 +188,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (NSTitlePosition) titlePosition {
-    return _titlePosition;
+    return NS_EXTRA(NSBox, self)->_titlePosition;
 }
 
 - (BOOL) isTransparent {
-    return _isTransparent;
+    return NS_EXTRA(NSBox, self)->_isTransparent;
 }
 
 - (void) setBoxType: (NSBoxType) value {
-    _boxType = value;
+    NS_EXTRA(NSBox, self)->_boxType = value;
     [self setNeedsDisplay: YES];
 }
 
 - (void) setBorderType: (NSBorderType) value {
-    _borderType = value;
+    NS_EXTRA(NSBox, self)->_borderType = value;
     [self setNeedsDisplay: YES];
 }
 
@@ -206,12 +229,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setTitlePosition: (NSTitlePosition) value {
-    _titlePosition = value;
+    NS_EXTRA(NSBox, self)->_titlePosition = value;
     [self setNeedsDisplay: YES];
 }
 
 - (void) setTransparent: (BOOL) value {
-    _isTransparent = value;
+    NS_EXTRA(NSBox, self)->_isTransparent = value;
     [self setNeedsDisplay: YES];
 }
 
@@ -261,7 +284,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                         result.origin.x; // use the whole width until the text
                                          // field cell size is fixed
 
-    switch (_titlePosition) {
+    switch (NS_EXTRA(NSBox, self)->_titlePosition) {
 
     case NSNoTitle:
         break;
@@ -319,7 +342,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([self isTransparent])
         return;
 
-    switch (_titlePosition) {
+    switch (NS_EXTRA(NSBox, self)->_titlePosition) {
 
     case NSNoTitle:
         drawTitle = NO;
@@ -350,23 +373,40 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         break;
     }
 
-    if (_boxType != NSBoxSeparator) {
+    BOOL aqua = NS_EXTRA(NSBox, self)->_boxType == NSBoxPrimary || NS_EXTRA(NSBox, self)->_boxType == NSBoxSecondary;
+
+    if (aqua) {
+        // QUIRK: the box of a titled primary or secondary box starts below the title and is inset 3 points
+        // from the sides and 4 from the bottom; without a title it is inset 3 points from the sides and
+        // 4 from the top and bottom. Evidence: black-box renders on macOS 10.14.4 (tier 2).
+        // Test: appkit-box-aqua.m
+        grooveRect = NSInsetRect(_bounds, 3, 4);
+        if (drawTitle && NS_EXTRA(NSBox, self)->_titlePosition == NSAtTop) {
+            CGFloat above = floor(titleRect.size.height);
+
+            grooveRect.size.height = NSHeight(_bounds) - 4 - above;
+            grooveRect.origin.y = 4;
+        }
+        [[self graphicsStyle] drawAquaBoxInRect: grooveRect];
+    } else if (NS_EXTRA(NSBox, self)->_boxType != NSBoxSeparator && NS_EXTRA(NSBox, self)->_boxType != NSBoxCustom) {
         // Separator are transparent except for drawing a line
         [[NSColor controlColor] setFill];
         NSRectFill(grooveRect);
     }
 
-    if (_boxType == NSBoxCustom) {
+    if (NS_EXTRA(NSBox, self)->_boxType == NSBoxCustom) {
+        // The fill is drawn over what is behind the box, so a clear fill color (the default)
+        // leaves it showing.
+        CGFloat radius = [self cornerRadius];
 
-        // Ignoring corner radius for now.
-        [[self fillColor] set];
-        NSRectFill(rect);
+        [[self fillColor] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect: _bounds xRadius: radius yRadius: radius] fill];
 
-        if (_borderType != NSNoBorder) {
+        if (NS_EXTRA(NSBox, self)->_borderType != NSNoBorder) {
             [[self borderColor] set];
             NSFrameRectWithWidth(_bounds, [self borderWidth]);
         }
-    } else if (_boxType == NSBoxSeparator) {
+    } else if (NS_EXTRA(NSBox, self)->_boxType == NSBoxSeparator) {
         // These are just the simple divider lines
         [[NSColor grayColor] set];
         NSBezierPath *line = [NSBezierPath bezierPath];
@@ -382,8 +422,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                            NSMaxY(grooveRect))];
         }
         [line stroke];
-    } else {
-        switch (_borderType) {
+    } else if (!aqua) {
+        switch (NS_EXTRA(NSBox, self)->_borderType) {
         case NSNoBorder:
             break;
 
@@ -419,37 +459,41 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (CGFloat) borderWidth {
-    return [[_customData objectForKey: @"NSBorderWidth2"] doubleValue];
+    return [[[self _customBoxProperties] objectForKey: @"NSBorderWidth2"] doubleValue];
 }
 
 - (CGFloat) cornerRadius; {
-    return [[_customData objectForKey: @"NSCornerRadius2"] doubleValue];
+    return [[[self _customBoxProperties] objectForKey: @"NSCornerRadius2"] doubleValue];
 }
 
 - (NSColor *) borderColor; {
-    return [_customData objectForKey: @"NSBorderColor2"];
+    return [[self _customBoxProperties] objectForKey: @"NSBorderColor2"];
 }
 
 - (NSColor *) fillColor; {
-    return [_customData objectForKey: @"NSFillColor2"];
+    return [[self _customBoxProperties] objectForKey: @"NSFillColor2"];
 }
 
 - (void) setBorderWidth: (CGFloat) value {
-    [_customData setObject: [NSNumber numberWithDouble: value]
-                    forKey: @"NSBorderWidth2"];
+    [[self _customBoxProperties] setObject: [NSNumber numberWithDouble: value] forKey: @"NSBorderWidth2"];
+    [self setNeedsDisplay: YES];
 }
 
 - (void) setCornerRadius: (CGFloat) value {
-    [_customData setObject: [NSNumber numberWithDouble: value]
-                    forKey: @"NSCornerRadius2"];
+    [[self _customBoxProperties] setObject: [NSNumber numberWithDouble: value] forKey: @"NSCornerRadius2"];
+    [self setNeedsDisplay: YES];
 }
 
 - (void) setBorderColor: (NSColor *) value {
-    [_customData setObject: value forKey: @"NSBorderColor2"];
+    if (value != nil)
+        [[self _customBoxProperties] setObject: value forKey: @"NSBorderColor2"];
+    [self setNeedsDisplay: YES];
 }
 
 - (void) setFillColor: (NSColor *) value {
-    [_customData setObject: value forKey: @"NSFillColor2"];
+    if (value != nil)
+        [[self _customBoxProperties] setObject: value forKey: @"NSFillColor2"];
+    [self setNeedsDisplay: YES];
 }
 
 - (void) updateCell: (NSCell *) cell {

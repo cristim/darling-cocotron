@@ -18,8 +18,36 @@
 */
 
 #import <AppKit/AppKitExport.h>
+#import <AppKit/AppKitIvarLayout.h>
 #import <Foundation/Foundation.h>
+#import <AppKit/NSUserInterfaceItemIdentification.h>
 
-@interface NSLayoutGuide : NSObject <NSCoding>
+@class NSView, NSLayoutDimension, NSLayoutXAxisAnchor, NSLayoutYAxisAnchor;
+
+@interface NSLayoutGuide : NSObject <NSCoding, NSUserInterfaceItemIdentification> {
+    NSRect _frame;
+    NSView *_owningView;
+    NSString *_identifier;
+    NS_LEGACY_IVAR_PAD(_NSLayoutGuideReserved, 68)
+}
+
+- (instancetype) init;
+- (instancetype) initWithCoder: (NSCoder *) coder;
+- (void) encodeWithCoder: (NSCoder *) coder;
+
+@property (assign) NSView *owningView;
+@property (copy) NSString *identifier;
+@property (readonly) NSRect frame;
+
+@property (readonly, retain) NSLayoutDimension *widthAnchor;
+@property (readonly, retain) NSLayoutDimension *heightAnchor;
+@property (readonly, retain) NSLayoutXAxisAnchor *leadingAnchor;
+@property (readonly, retain) NSLayoutXAxisAnchor *trailingAnchor;
+@property (readonly, retain) NSLayoutXAxisAnchor *leftAnchor;
+@property (readonly, retain) NSLayoutXAxisAnchor *rightAnchor;
+@property (readonly, retain) NSLayoutXAxisAnchor *centerXAnchor;
+@property (readonly, retain) NSLayoutYAxisAnchor *topAnchor;
+@property (readonly, retain) NSLayoutYAxisAnchor *bottomAnchor;
+@property (readonly, retain) NSLayoutYAxisAnchor *centerYAnchor;
 
 @end

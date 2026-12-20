@@ -24,6 +24,7 @@ set_property(SOURCE
 	CGDataConsumer.m
 	CGDataProvider.m
 	CGDirectDisplay.m
+	CGDirectPalette.m
 	CGDisplayConfiguration.m
 	CGFont.m
 	CGFunction.m
@@ -37,9 +38,16 @@ set_property(SOURCE
 	CGLPixelSurface.m
 	CGPath.m
 	CGPattern.m
+	CGPDFArray.m
+	CGPDFContentStream.m
 	CGPDFContext.m
+	CGPDFDictionary.m
 	CGPDFDocument.m
+	CGPDFOperatorTable.m
 	CGPDFPage.m
+	CGPDFScanner.m
+	CGPDFStream.m
+	CGPDFString.m
 	CGPSConverter.m
 	CGRemoteOperation.m
 	CGShading.m
@@ -51,6 +59,8 @@ set_property(SOURCE
 	CGSWindow.m
 	CGSSurface.m
 	CGSRegion.m
+	CGSServerSPI.m
+	CGSSymbolicHotKeys.m
 
 	APPEND PROPERTY COMPILE_FLAGS "-include Foundation/Foundation.h"
 )
@@ -75,6 +85,7 @@ set(CoreGraphics_sources
 	CGDataConsumer.m
 	CGDataProvider.m
 	CGDirectDisplay.m
+	CGDirectPalette.m
 	CGDisplayConfiguration.m
 	CGDisplayStream.m
 	src/CGEvent.c
@@ -88,9 +99,17 @@ set(CoreGraphics_sources
 	CGLPixelSurface.m
 	CGPath.m
 	CGPattern.m
+	CGPDFArray.m
+	CGPDFContentStream.m
 	CGPDFContext.m
+	CGPDFDictionary.m
 	CGPDFDocument.m
+	CGPDFOperatorTable.m
 	CGPDFPage.m
+	CGPDFScanner.m
+	CGPDFStream.m
+	CGPDFString.m
+	CGScreenRefresh.m
 	CGShading.m
 	CGWindow.m
 	CGWindowLevel.m
@@ -101,8 +120,11 @@ set(CoreGraphics_sources
 	CGSWindow.m
 	CGSSurface.m
 	CGSKeyboardLayout.m
+	CGSKeySymToUnicode.m
 	CGSRegion.m
 	CGSScreen.m
+	CGSServerSPI.m
+	CGSSymbolicHotKeys.m
 	CGEvent.m
 	CGEventSource.m
 	CGEventTap.m
@@ -122,7 +144,7 @@ generate_sdk_framework(CoreGraphics
     HEADER "include/CoreGraphics"
 )
 
-add_framework(CoreGraphics
+add_separated_framework(CoreGraphics
 	FAT
 	CURRENT_VERSION
 	SOURCES
@@ -138,9 +160,43 @@ add_framework(CoreGraphics
 		IOKit
 )
 
+# NSBundle finds the backends through the framework's Resources link.
+InstallSymlink("Versions/Current/Resources" "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/CoreGraphics.framework/Resources")
+
+# Since macOS 14 the CoreGraphics Swift overlay is part of CoreGraphics.framework, so applications bind symbols such
+# as $sSo12CGContextRefa12CoreGraphicsE7addLine2toySo7CGPointV_tF to CoreGraphics. CoreGraphics therefore re-exports
+# the overlay, /usr/lib/swift/libswiftCoreGraphics.dylib, which darling-swift builds from source (target
+# swiftCoreGraphics) when a Swift toolchain is available (cmake/swift_toolchain.cmake).
+#
+# The overlay links against CoreGraphics, so CoreGraphics cannot link against the finished overlay. It re-exports an
+# empty placeholder dylib with the overlay's install name instead, which is all the re-export load command needs; the
+# overlay is installed at that install name and dyld loads it from there. ld64 follows the re-export by install name
+# when a client links CoreGraphics, so the Swift dylib install-name map in cmake/swift_dylib_map.cmake (-dylib_file)
+# is applied to the framework's link.
+#
+# Without a Swift toolchain there is no overlay to re-export, so CoreGraphics is built without the re-export.
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+	set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftCoreGraphics.dylib")
+	set(DARLING_LIB_64BIT_ONLY TRUE)
+	add_darling_library(swiftCoreGraphics_placeholder SHARED swift_overlay_placeholder.c)
+	set(DARLING_LIB_64BIT_ONLY FALSE)
+	unset(DYLIB_INSTALL_NAME)
+	target_link_libraries(swiftCoreGraphics_placeholder system)
+	set_target_properties(swiftCoreGraphics_placeholder PROPERTIES
+		LINKER_LANGUAGE C
+		OUTPUT_NAME "swiftCoreGraphics_placeholder")
+	# The overlay has every 64-bit slice
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		reexport(CoreGraphics_${arch} swiftCoreGraphics_placeholder
+			"${CMAKE_CURRENT_BINARY_DIR}/libswiftCoreGraphics_placeholder.dylib")
+	endforeach ()
+elseif (NOT SWIFT_TOOLCHAIN_FOUND)
+	message(STATUS "CoreGraphics: no Swift toolchain, so no Swift overlay to re-export")
+endif ()
+
 function(add_backend name)
 	cmake_parse_arguments(BACKEND "" "INFO_PLIST" "SOURCES;DEPENDENCIES;RESOURCES" ${ARGN})
-	set(path "/System/Library/Frameworks/CoreGraphics.framework/Versions/C/Resources/Backends/${name}.backend/Contents")
+	set(path "/System/Library/Frameworks/CoreGraphics.framework/Versions/${FRAMEWORK_VERSION}/Resources/Backends/${name}.backend/Contents")
 	set(DYLIB_INSTALL_NAME "${path}/MacOS/${name}")
 
 	add_darling_library(${name}_cgbackend SHARED ${BACKEND_SOURCES})
@@ -169,3 +225,4 @@ function(add_backend name)
 endfunction(add_backend)
 
 add_subdirectory(X11.backend)
+add_subdirectory(Wayland.backend)

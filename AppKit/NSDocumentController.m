@@ -18,6 +18,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "NSDocumentTypeName.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSDocument.h>
 #import <AppKit/NSDocumentController.h>
@@ -27,6 +28,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSWindowController.h>
 #import <objc/runtime.h>
+
+// UTType, when the application has loaded UniformTypeIdentifiers.
+@interface NSObject (NSDocumentControllerContentTypes)
++ (id) typeWithIdentifier: (NSString *) identifier;
++ (id) typeWithFilenameExtension: (NSString *) extension;
+- (NSString *) identifier;
+- (NSString *) preferredFilenameExtension;
+@end
 
 @interface _NSUnsupportedDocument : NSObject
 
@@ -96,29 +105,47 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 static NSDocumentController *shared = nil;
 
 + sharedDocumentController {
-    if (shared == nil) {
-        // NOTE: it is important that this is `self` and not `NSDocumentController` directly;
-        //       Xcode subclasses NSDocumentController and invokes this class method on said subclass,
-        //       expecting the shared controller to be allocated as that subclass instead of `NSDocumentController`.
-        shared = [[self alloc] init];
-        [shared _updateRecentDocumentsMenu];
+    @synchronized([NSDocumentController class]) {
+        if (shared == nil) {
+            // NOTE: it is important that this is `self` and not `NSDocumentController` directly;
+            //       Xcode subclasses NSDocumentController and invokes this class method on said subclass,
+            //       expecting the shared controller to be allocated as that subclass instead of `NSDocumentController`.
+            [[[self alloc] init] release]; // init makes it the shared controller
+            [shared _updateRecentDocumentsMenu];
+        }
     }
 
     return shared;
 }
 
 - init {
+    // The first controller made becomes the shared one, however it was made
+    // (an application can make its own subclass instance early, and releases
+    // it), so the shared controller owns itself.
     if (shared == nil)
-        shared = self;
+        shared = [self retain];
 
     _documents = [NSMutableArray new];
     _fileTypes = [[[[NSBundle mainBundle] infoDictionary]
             objectForKey: @"CFBundleDocumentTypes"] retain];
     _autosavingDelay = 0;
+
+    // A controller made before the main menu was set (by the main nib, say)
+    // could not list the recent documents yet; list them once launched.
+    [[NSNotificationCenter defaultCenter]
+            addObserver: self
+               selector: @selector(_applicationDidFinishLaunching:)
+                   name: NSApplicationDidFinishLaunchingNotification
+                 object: nil];
     return self;
 }
 
+- (void) _applicationDidFinishLaunching: (NSNotification *) note {
+    [self _updateRecentDocumentsMenu];
+}
+
 - (void) dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_documents release];
     [_fileTypes release];
     [super dealloc];
@@ -137,8 +164,7 @@ static NSDocumentController *shared = nil;
     if ([_fileTypes count] == 0)
         return nil;
 
-    return [(NSDictionary *) [_fileTypes objectAtIndex: 0]
-            objectForKey: @"CFBundleTypeName"];
+    return NSDocumentTypeNameForInfo((NSDictionary *) [_fileTypes objectAtIndex: 0]);
 }
 
 - (NSArray *) documentClassNames {
@@ -156,14 +182,13 @@ static NSDocumentController *shared = nil;
     return _autosavingDelay;
 }
 
+// The CFBundleDocumentTypes entry for a type name: one of its LSItemContentTypes, or its
+// CFBundleTypeName when it declares none.
 - (NSDictionary *) _infoForType: (NSString *) type {
-    int i, count = [_fileTypes count];
-
-    for (i = 0; i < count; i++) {
-        NSDictionary *check = [_fileTypes objectAtIndex: i];
-        NSString *name = [check objectForKey: @"CFBundleTypeName"];
-
-        if ([name isEqualToString: type])
+    if (type == nil)
+        return nil;
+    for (NSDictionary *check in _fileTypes) {
+        if (NSDocumentInfoHasTypeName(check, type))
             return check;
     }
     return nil;
@@ -177,21 +202,30 @@ static NSDocumentController *shared = nil;
 }
 
 - (Class) documentClassForType: (NSString *) type {
-    NSString *result = nil;
-    for (NSDictionary *fileType in _fileTypes) {
-        if ([type isEqualToString: [fileType objectForKey: @"CFBundleTypeName"]]) {
-            result = [fileType objectForKey: @"NSDocumentClass"];
-            break;
-        }
-    }
+    NSString *result = [[self _infoForType: type] objectForKey: @"NSDocumentClass"];
 
     return (result == nil) ? nil : NSClassFromString(result);
 }
 
 - (NSArray *) fileExtensionsFromType: (NSString *) type {
     NSDictionary *info = [self _infoForType: type];
+    NSArray *extensions = [info objectForKey: @"CFBundleTypeExtensions"];
+    if ([extensions count] > 0)
+        return extensions;
 
-    return [info objectForKey: @"CFBundleTypeExtensions"];
+    // Types named only by content type identifiers list no extensions; UTType knows them.
+    NSArray *identifiers = [info objectForKey: @"LSItemContentTypes"];
+    if (identifiers == nil && type != nil)
+        identifiers = [NSArray arrayWithObject: type];
+    Class contentType = NSClassFromString(@"UTType");
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSString *identifier in identifiers) {
+        NSString *extension = [[contentType typeWithIdentifier: identifier]
+                preferredFilenameExtension];
+        if ([extension length] > 0 && ![result containsObject: extension])
+            [result addObject: extension];
+    }
+    return [result count] > 0 ? result : nil;
 }
 
 - (NSArray *) _allFileExtensions {
@@ -214,16 +248,29 @@ static NSDocumentController *shared = nil;
              [fileType objectForKey: @"CFBundleTypeExtensions"]) {
             if ([[name lowercaseString] isEqual: extension] ||
                 [name isEqual: @"*"])
-                return [fileType objectForKey: @"CFBundleTypeName"];
+                return NSDocumentTypeNameForInfo(fileType);
         }
 
+    // Modern bundles may declare only LSItemContentTypes. Keep explicit
+    // extensions (including the legacy wildcard) ahead of registry lookup.
+    if ([extension length] == 0)
+        return nil;
+    Class contentType = NSClassFromString(@"UTType");
+    if (![contentType respondsToSelector: @selector(typeWithFilenameExtension:)])
+        return nil;
+    NSString *identifier = [[contentType typeWithFilenameExtension: extension] identifier];
+    if (identifier != nil) {
+        for (NSDictionary *fileType in _fileTypes) {
+            if ([[fileType objectForKey: @"LSItemContentTypes"] containsObject: identifier])
+                return identifier;
+        }
+    }
     return nil;
 }
 
+// Documents that autosave in place are autosaved this long after an edit (see -[NSDocument updateChangeCount:]).
 - (void) setAutosavingDelay: (NSTimeInterval) value {
     _autosavingDelay = value;
-
-    NSUnimplementedMethod();
 }
 
 - (NSArray *) documents {
@@ -250,6 +297,11 @@ static NSDocumentController *shared = nil;
     }
 
     return nil;
+}
+
+- (id) documentForFileName: (NSString *) fileName {
+    if (fileName == nil) return nil;
+    return [self documentForURL: [NSURL fileURLWithPath: fileName]];
 }
 
 - currentDocument {
@@ -300,21 +352,26 @@ static NSDocumentController *shared = nil;
     if (extension == nil)
         return nil;
 
-    NSString *UTI;
+    NSString *UTI = nil;
+    NSError *resourceError = nil;
 
     BOOL success = [url getResourceValue: &UTI
                                   forKey: NSURLTypeIdentifierKey
-                                   error: error];
-    if (!success) {
+                                   error: &resourceError];
+    if (!success && resourceError != nil) {
+        if (error != NULL)
+            *error = resourceError;
         return nil;
     }
 
+    if (error != NULL)
+        *error = nil;
     for(NSDictionary *fileType in _fileTypes) {
-        if ([[fileType objectForKey: @"LSItemContentTypes"] containsObject: UTI]) {
-            return [fileType objectForKey: @"CFBundleTypeName"];
+        if (success && UTI != nil && [[fileType objectForKey: @"LSItemContentTypes"] containsObject: UTI]) {
+            return UTI;
         }
     }
-    return nil;
+    return [self typeFromFileExtension: extension];
 }
 
 - makeDocumentWithContentsOfFile: (NSString *) path ofType: (NSString *) type {
@@ -510,6 +567,24 @@ static NSDocumentController *shared = nil;
     }
 }
 
+- (void) openDocumentWithContentsOfURL: (NSURL *) url
+                               display: (BOOL) display
+                     completionHandler: (void (^)(NSDocument *document, BOOL documentWasAlreadyOpen, NSError *error)) completionHandler
+{
+    BOOL wasAlreadyOpen = url != nil && [self documentForURL: url] != nil;
+    NSError *error = nil;
+    NSDocument *document = [self openDocumentWithContentsOfURL: url
+                                                       display: display
+                                                         error: &error];
+    if (document == nil && error == nil)
+        error = [NSError errorWithDomain: NSCocoaErrorDomain
+                                    code: NSFileReadUnknownError
+                                userInfo: nil];
+    if (completionHandler)
+        completionHandler(document, document != nil && wasAlreadyOpen,
+                          document != nil ? nil : error);
+}
+
 - (BOOL) reopenDocumentForURL: (NSURL *) url
             withContentsOfURL: (NSURL *) contentsUL
                         error: (NSError **) error
@@ -694,7 +769,12 @@ static NSDocumentController *shared = nil;
 }
 
 - (void) _updateRecentDocumentsMenu {
-    NSMenu *menu = [[NSApp mainMenu] _menuWithName: @"_NSRecentDocumentsMenu"];
+    NSMenu *mainMenu = [NSApp mainMenu];
+    if (mainMenu == nil)
+        return;
+    NSMenu *menu = [mainMenu _menuWithName: @"_NSRecentDocumentsMenu"];
+    if (menu == nil)
+        return;
     NSArray *array = [self _recentDocumentPaths];
     int i, j, count = [array count];
     NSMutableArray *lastPathArray = [[NSMutableArray alloc] init];
@@ -733,7 +813,7 @@ static NSDocumentController *shared = nil;
         NSMenuItem *item = [[[NSMenuItem alloc]
                 initWithTitle: path
                        action: @selector(_openRecentDocument:)
-                keyEquivalent: nil] autorelease];
+                keyEquivalent: @""] autorelease];
 
         [item setTag: count];
         [menu insertItem: item atIndex: 0];
@@ -752,6 +832,23 @@ static NSDocumentController *shared = nil;
     return result;
 }
 
+- (NSArray *) _recentDocumentURLsForKey: (NSString *) key {
+    if (key == nil) key = @"NSRecentDocumentPaths";
+
+    NSArray *paths = [[NSUserDefaults standardUserDefaults] arrayForKey: key];
+    if (paths == nil)
+        paths = [self _recentDocumentPaths];
+
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity: [paths count]];
+    for (id item in paths) {
+        if ([item isKindOfClass: [NSURL class]])
+            [result addObject: item];
+        else if ([item isKindOfClass: [NSString class]])
+            [result addObject: [NSURL fileURLWithPath: item]];
+    }
+    return result;
+}
+
 - (unsigned) maximumRecentDocumentCount {
     NSString *value = [[NSUserDefaults standardUserDefaults]
             stringForKey: @"NSRecentDocumentMaximum"];
@@ -759,9 +856,14 @@ static NSDocumentController *shared = nil;
     return (value == nil) ? 10 : [value intValue];
 }
 
-- (void) noteNewRecentDocumentURL: (NSURL *) url {
+- (void) _noteNewRecentDocumentURL: (NSURL *) url forKey: (NSString *) key {
+    if (url == nil) return;
+    if (key == nil) key = @"NSRecentDocumentPaths";
     NSString *path = [url path];
-    NSMutableArray *array = [self _recentDocumentPaths];
+    if (path == nil) return;
+
+    NSArray *existing = [[NSUserDefaults standardUserDefaults] arrayForKey: key];
+    NSMutableArray *array = existing ? [[existing mutableCopy] autorelease] : [NSMutableArray array];
 
     [array removeObject: path];
     [array insertObject: path atIndex: 0];
@@ -769,9 +871,12 @@ static NSDocumentController *shared = nil;
     while ([array count] > [self maximumRecentDocumentCount])
         [array removeLastObject];
 
-    [[NSUserDefaults standardUserDefaults] setObject: array
-                                              forKey: @"NSRecentDocumentPaths"];
+    [[NSUserDefaults standardUserDefaults] setObject: array forKey: key];
     [self _updateRecentDocumentsMenu];
+}
+
+- (void) noteNewRecentDocumentURL: (NSURL *) url {
+    [self _noteNewRecentDocumentURL: url forKey: @"NSRecentDocumentPaths"];
 }
 
 - (void) noteNewRecentDocument: (NSDocument *) document {
@@ -861,6 +966,43 @@ static BOOL actionIsDocumentController(SEL selector) {
 {
     NSUnimplementedMethod();
     return 0;
+}
+
++ (BOOL) shouldCreateUI {
+    return YES;
+}
+
+- (BOOL) shouldCreateUI {
+    return YES;
+}
+
+@end
+
+@implementation NSDocumentController (NSDocumentDuplication)
+
+- (id) duplicateDocumentWithContentsOfURL: (NSURL *) url
+                                  copying: (BOOL) duplicateByCopying
+                              displayName: (NSString *) displayNameOrNil
+                                    error: (NSError **) error
+{
+    NSString *type = [self typeForContentsOfURL: url error: error];
+    NSDocument *document = nil;
+    if (type != nil)
+        document = [self makeDocumentForURL: nil
+                          withContentsOfURL: url
+                                     ofType: type
+                                      error: error];
+    if (document == nil) {
+        if (error != NULL && *error == nil)
+            *error = [NSError errorWithDomain: NSCocoaErrorDomain
+                                         code: NSFileReadUnknownError
+                                     userInfo: nil];
+        return nil;
+    }
+    [self addDocument: document];
+    [document makeWindowControllers];
+    [document showWindows];
+    return document;
 }
 
 @end

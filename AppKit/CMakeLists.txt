@@ -47,6 +47,9 @@ find_package(OpenGL REQUIRED)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PC_CAIRO cairo)
+# The main menu (X11 and Wayland backends) and the status items (NSStatusItem) are exported on the
+# host's D-Bus session bus, through the dbus wrapper library of the native libdbus-1.
+pkg_check_modules(PC_DBUS REQUIRED dbus-1)
 pkg_check_modules(PC_FONTCONFIG fontconfig)
 
 include_directories(
@@ -73,6 +76,7 @@ include_directories(
 	${X11_Xrandr_INCLUDE_PATH}
 	${X11_Xkb_INCLUDE_PATH}
 	${X11_Xkbfile_INCLUDE_PATH}
+	${PC_DBUS_INCLUDE_DIRS}
 	${FREETYPE_INCLUDE_DIRS}
 	${OPENGL_INCLUDE_DIRS}
 	${PC_CAIRO_INCLUDE_DIRS}
@@ -92,6 +96,8 @@ set(AppKit_sources
 	NSButtonCell.m
 	NSLevelIndicatorCell.m
 	NSPDFImageRep.m
+	NSImageSystemTemplates.m
+	NSPICTImageRep.m
 	NSScroller.m
 	NSCustomImageRep.m
 	NSClipView.m
@@ -119,7 +125,6 @@ set(AppKit_sources
 	NSSecureTextField.m
 	NSScreen.m
 	NSPrintOperation.m
-	NSTextList.m
 	NSComboBoxWindow.m
 	NSSlider.m
 	NSTableHeaderView.m
@@ -128,6 +133,7 @@ set(AppKit_sources
 	NSSecureTextFieldCell.m
 	NSPathCell.m
 	NSWindow.m
+	NSStateRestoration.m
 	NSAlert.m
 	NSCursor.m
 	NSFontMetric.m
@@ -148,6 +154,7 @@ set(AppKit_sources
 	nib.subproj/NSNibOutletConnector.m
 	nib.subproj/NSNib.m
 	nib.subproj/NSWindowTemplate.m
+	nib.subproj/NSViewTemplate.m
 	nib.subproj/NSMenuTemplate.m
 	nib.subproj/NSIBObjectData.m
 	nib.subproj/NSNibLoading.m
@@ -157,14 +164,11 @@ set(AppKit_sources
 	nib.subproj/NSNibAuxiliaryActionConnector.m
 	nib.subproj/NSNibExternalObjectPlaceholder.m
 	nib.subproj/NSIBHelpConnector.m
-	nib.subproj/UINibCoding.m
 
 	NSTextFieldCell.m
 	NSFormCell.m
 	NSStepperCell.m
-	NSParagraphStyle.m
 	NSDatePicker.m
-	NSGlyphGenerator.m
 
 	CoreData_/_NSManagedProxy.m
 	CoreData_/NSPersistentDocument.m
@@ -180,15 +184,14 @@ set(AppKit_sources
 	NSForm.m
 	NSSheetContext.m
 
-	NSTextTable/NSTextTableBlock.m
-	NSTextTable/NSTextTable.m
-	NSTextTable/NSTextBlock.m
-
-	NSMutableParagraphStyle.m
 	NSBrowser.m
 	NSToolTipWindow.m
 	NSTitlebarAccessoryViewController.m
+	NSScrollEdgeEffectStyle.m
+	NSImageHintSymbolScale.m
 	NSPasteboard.m
+	DarlingFileURIList.m
+	DarlingPortalFileChooser.m
 	NSSearchFieldCell.m
 	NSOutlineView.m
 	NSDocument.m
@@ -200,6 +203,7 @@ set(AppKit_sources
 	_NSRuleEditorViewSliceHolder.m
 	NSSearchField.m
 	NSFontPanel.m
+	NSFindIndicator.m
 	NSTrackingArea.m
 
 	NSController/NSArrayController.m
@@ -234,6 +238,7 @@ set(AppKit_sources
 	NSMenu.subproj/NSMenuWindow.m
 	NSMenu.subproj/NSMenu.m
 	NSMenu.subproj/NSMenuItem.m
+	NSMenuItemBadge.m
 	NSMenu.subproj/NSCarbonMenuImpl.m
 
 	NSPathControl.m
@@ -245,21 +250,17 @@ set(AppKit_sources
 	NSControlAuxiliary.m
 	NSViewController.m
 
+	NSKillRing.m
 	NSTextView.subproj/NSTextView.m
-	NSTextView.subproj/NSBidiHelper.m
-	NSTextView.subproj/NSLayoutManager.m
+	NSTextView.subproj/NSTextViewCommands.m
+	NSTextView.subproj/NSLayoutManager+AppKit.m
 	NSTextView.subproj/NSTextViewSharedData.m
-	NSTextView.subproj/NSTextStorage.m
-	NSTextView.subproj/NSTypesetter_concrete.m
-	NSTextView.subproj/NSTextStorage_concrete.m
-	NSTextView.subproj/NSTypesetter.m
+	NSTextView.subproj/NSTextKit2.m
+	NSTextView.subproj/NSSubTextStorage.m
 	NSTextView.subproj/NSRulerMarker+NSTextExtensions.m
-	NSTextView.subproj/NSRangeArray.m
-	NSTextView.subproj/NSTextContainer.m
 	NSTextView.subproj/NSSecureLayoutManager.m
 	NSTextView.subproj/NSUndoTextOperation.m
 	NSTextView.subproj/NSSecureTextView.m
-	NSTextView.subproj/NSTextTab.m
 
 	NSTableColumn.m
 	NSTextField.m
@@ -269,22 +270,28 @@ set(AppKit_sources
 	NSEvent.subproj/NSEvent_CoreGraphics.m
 	NSEvent.subproj/NSEvent_other.m
 	NSEvent.subproj/NSEvent_keyboard.m
+	NSEvent.subproj/NSEvent_gesture.m
+	NSTouch.m
 	NSEvent.subproj/NSEvent.m
 
 	NSButton.m
 	NSPrintPanel.m
-	NSGlyphInfo.m
 	NSWindowController.m
+	NSWindowTabGroup.m
+	NSColorSampler.m
 	NSColorSpace.m
+	DarlingLayout.mm
 	NSView.m
 
 	NSAnimation/NSAnimation.m
 	NSAnimation/NSViewAnimation.m
 	NSAnimation/NSAnimationContext.m
+	NSAnimation/NSAnimatorProxy.m
 
 	NSDocumentController.m
 	NSStatusItem.m
-	NSShadow.m
+	NSStatusItemNotifier.m
+	NSDBusMenu.m
 	NSPathComponentCell.m
 	NSCachedImageRep.m
 	NSWindow-Drag.m
@@ -292,15 +299,19 @@ set(AppKit_sources
 	NSPrintProgressPanelController.m
 	NSHelpManager.m
 	NSProgressIndicator.m
+	NSQuickDrawView.m
 	NSFontCollection.m
 	NSFontDescriptor.m
+	UIFontNames.m
 	NSDisplay.m
+	DarlingDisplay.m
 
 	NSOpenGL/NSOpenGLView.m
 	NSOpenGL/NSOpenGLPixelBuffer.m
 	NSOpenGL/NSOpenGLPixelFormat.m
 	# NSOpenGL/NSOpenGLDrawable.m
 	NSOpenGL/NSOpenGLContext.m
+	NSOpenGL/NSOpenGLOptions.m
 
 	NSMenuItemCell.m
 	NSPopUpButtonCell.m
@@ -312,6 +323,9 @@ set(AppKit_sources
 	NSColor.subproj/NSColor.m
 	NSColor.subproj/NSColor_catalog.m
 	NSColor.subproj/NSColor_CGColor.m
+	NSColor.subproj/NSColor_dynamic.m
+	NSColor.subproj/NSColor_assetCatalog.m
+	NSAssetCatalog.m
 
 	NSTableCornerView.m
 	NSTabView.m
@@ -327,6 +341,7 @@ set(AppKit_sources
 	NSImageView.m
 	NSActionCell.m
 	NSAttributedString.m
+	NSUIFoundationProvider.m
 	RTF.subproj/NSRichTextReader.m
 	RTF.subproj/NSRichTextWriter.m
 	NSRulerMarker.m
@@ -334,6 +349,10 @@ set(AppKit_sources
 	NSLevelIndicator.m
 	NSDraggingManager.m
 	NSImage.m
+	NSImageSymbolGlyphs.m
+	NSImageDrawingCache.m
+	NSNextStepFrame.m
+	NSPreviewRepresentingActivityItem.m
 
 	NSKeyValueBinding/NSObject+BindingSupport.m
 	NSKeyValueBinding/NSBinder.m
@@ -341,6 +360,7 @@ set(AppKit_sources
 	NSKeyValueBinding/NSMultipleValueBinder.m
 	NSKeyValueBinding/NSTextBinder.m
 	NSKeyValueBinding/NSKVOBinder.m
+	NSKeyValueBinding/NSTargetBinder.m
 	NSKeyValueBinding/NSCachingBinder.m
 
 	NSPredicateEditorRowTemplate.m
@@ -348,10 +368,13 @@ set(AppKit_sources
 	NSFileWrapperExtensions.m
 
 	NSToolbar.subproj/NSToolbarItemGroup.m
+	NSToolbar.subproj/NSTrackingSeparatorToolbarItem.m
 	NSToolbar.subproj/NSToolbarCustomizationView.m
 	NSToolbar.subproj/NSToolbarView.m
 	NSToolbar.subproj/NSToolbar.m
 	NSToolbar.subproj/NSToolbarItem.m
+	NSToolbar.subproj/NSMenuToolbarItem.m
+	NSToolbar.subproj/NSSearchToolbarItem.m
 	NSToolbar.subproj/NSToolbarCustomizationPalette.m
 	NSToolbar.subproj/NSToolbarItemView.m
 
@@ -376,6 +399,7 @@ set(AppKit_sources
 	NSSavePanel.subproj/_NSFileSystemDataSource.m
 	NSSavePanel.subproj/NSOpenPanel.m
 	NSSavePanel.subproj/NSSavePanel.m
+	NSSavePanel.subproj/_NSSavePanelNavigation.m
 
 	NSDockTile.m
 	NSGraphics.m
@@ -387,21 +411,22 @@ set(AppKit_sources
 	NSKeyboardBinding/NSKeyboardBindingManager.m
 	NSKeyboardBinding/NSKeyboardBinding.m
 
-	NSTextAttachment.m
 
 	NSCollectionView/NSCollectionViewItem.m
 	NSCollectionView/NSCollectionView.m
 
 	NSStepper.m
+	NSDiffableDataSourceSnapshot.m
 	NSAccessibility.m
+	NSAccessibilityProtocols.m
 	NSAppearance.m
+	NSAccessibilityCustomAction.m
 	NSAccessibilityElement.m
 	NSAccessibilityRemoteUIElement.m
 	NSKeyValueBinding.m
 	NSCandidateListTouchBarItem.m
-	NSCollectionViewFlowLayout.m
 	NSTouchBarItem.m
-	NSLayoutConstraint.m
+	NSInspectorBarItemIdentifiers.m
 	NSSpeechSynthesizer.m
 	NSCustomTouchBarItem.m
 	NSGestureRecognizer.m
@@ -410,6 +435,8 @@ set(AppKit_sources
 	NSGroupTouchBarItem.m
 	NSKeyBindingManager.m
 	NSPasteboardItem.m
+	NSPasteboardHostBridge.m
+	NSPasteboardSupport.m
 	NSPopoverTouchBarItem.m
 	NSSpaceTouchBarItem.m
 	NSStackView.m
@@ -418,11 +445,12 @@ set(AppKit_sources
 	NSTouchBar.m
 	NSTreeNode.m
 	NSVisualEffectView.m
-	NSATSTypesetter.m
 	NSOpenGLLayer.m
-	NSCollectionViewLayout.m
+	NSCollectionViewGridLayout.m
+	NSCollectionViewCompositionalLayout.m
 
 	NSSharingService.m
+	NSUserInterfaceCompressionOptions.m
 	MacWorkspace.m
 	NSCoder+AppKit.m
 
@@ -442,11 +470,11 @@ set(AppKit_sources
 	NSTouchDevice.m
 	NSSplitViewController.m
 	NSSplitViewItem.m
+	NSSplitViewItemAccessoryViewController.m
 	NSTabViewController.m
 	NSTableViewRowAction.m
-	NSCollectionViewLayoutAttributes.m
-	NSCollectionViewLayoutInvalidationContext.m
 	NSLayoutGuide.m
+	NSViewLayoutConstants.m
 	NSPressGestureRecognizer.m
 	NSGridView.m
 	NSHaptics.m
@@ -471,10 +499,8 @@ set(AppKit_resources
 	StandardKeyBindings.keyBindings NSKeyboardBinding/StandardKeyBindings.keybindings
 
 	NSRulerMarkerTab.tiff NSRulerMarkerTab.tiff
-	NSSplitViewVDimple.tiff NSSplitViewVDimple.tiff
 	NSBrowserCellArrow.tiff NSBrowserCellArrow.tiff
 	NSPopUpButtonCellPopUp.tiff NSPopUpButtonCellPopUp.tiff
-	NSSplitViewHDimple.tiff NSSplitViewHDimple.tiff
 	NSHighlightedBrowserCellArrow.tiff NSHighlightedBrowserCellArrow.tiff
 	NSAlertPanelExclamation.tiff NSAlertPanelExclamation.tiff
 	NSSwitch.tiff NSSwitch.tiff
@@ -490,9 +516,29 @@ set(AppKit_resources
 
 	NSApplicationIcon.tiff NSSystemInfoPanel/NSApplicationIcon.tiff
 
+	NSComputer.png SystemImages/NSComputer.png
+	NSFolder.png SystemImages/NSFolder.png
+	NSNetwork.png SystemImages/NSNetwork.png
+	NSTrashEmpty.png SystemImages/NSTrashEmpty.png
+	NSTrashFull.png SystemImages/NSTrashFull.png
+	NSUser.png SystemImages/NSUser.png
+	application-x-executable.png SystemImages/application-x-executable.png
+	application-x-generic.png SystemImages/application-x-generic.png
+	audio-x-generic.png SystemImages/audio-x-generic.png
+	image-x-generic.png SystemImages/image-x-generic.png
+	package-x-generic.png SystemImages/package-x-generic.png
+	text-x-generic.png SystemImages/text-x-generic.png
+	video-x-generic.png SystemImages/video-x-generic.png
+	COPYING.Adwaita SystemImages/COPYING.Adwaita
+
 	NSMenuArrow.tiff NSMenu.subproj/NSMenuArrow.tiff
 	NSMenuViewDoubleRightArrowGray.tiff NSMenu.subproj/NSMenuViewDoubleRightArrowGray.tiff
 	NSMenuViewDoubleRightArrow.tiff NSMenu.subproj/NSMenuViewDoubleRightArrow.tiff
+	NSMenuCheckmark.png NSMenu.subproj/NSMenuCheckmark.png
+	NSMenuMixedState.png NSMenu.subproj/NSMenuMixedState.png
+	NSMenuOnState.png NSMenu.subproj/NSMenuOnState.png
+	NSMenuOnStateTemplate.png NSMenu.subproj/NSMenuOnStateTemplate.png
+	NSMenuMixedStateTemplate.png NSMenu.subproj/NSMenuMixedStateTemplate.png
 
 	NSToolbarOverflowArrow.tiff NSToolbar.subproj/NSToolbarOverflowArrow.tiff
 	NSToolbarPrintItem.tiff NSToolbar.subproj/NSToolbarPrintItem.tiff
@@ -540,12 +586,15 @@ add_framework(AppKit
 	VERSION ${FRAMEWORK_VERSION}
 	DEPENDENCIES
 		objc
+		cxx
 		system
 		CoreFoundation
 		Foundation
+		CoreAutoLayout
 		Onyx2D
 		CoreText
 		CoreData
+		CollectionViewCore
 		OpenGL
 		QuartzCore
 		CoreGraphics
@@ -555,13 +604,26 @@ add_framework(AppKit
 		fontconfig
 		jpeg png tiff
 		CoreServices
+		UniformTypeIdentifiers
+		HIToolbox
+		compression
+		UIFoundation
+		dbus
 )
 
+# Applications bind the NSCollectionLayout* names to AppKit, so AppKit re-exports the framework that defines them.
+reexport(AppKit CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/CollectionViewCore/CollectionViewCore)
 reexport(AppKit Foundation ${CMAKE_BINARY_DIR}/src/external/foundation/Foundation)
 reexport(AppKit ApplicationServices ${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/ApplicationServices)
+# AppKit re-exports the layout classes too, so that programs built for SDKs that declare them in AppKit bind them
+# with AppKit as the library
+reexport(AppKit CoreAutoLayout ${CMAKE_BINARY_DIR}/src/external/cocotron/CoreAutoLayout/CoreAutoLayout)
+reexport(AppKit UIFoundation ${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/UIFoundation)
 
 target_include_directories(AppKit PRIVATE
 	private-include
+	# NSLayoutConstraintInternal.h, the view-facing SPI of CoreAutoLayout's constraint class
+	${CMAKE_CURRENT_SOURCE_DIR}/../CoreAutoLayout
 )
 
 function(add_backend name)
@@ -597,12 +659,15 @@ endfunction(add_backend)
 add_backend(X11
 	SOURCES
 		X11.backend/X11Display.m
+		X11.backend/X11AppMenu.m
 		X11.backend/X11Window.m
 		X11.backend/X11SubWindow.m
 		X11.backend/X11Event.m
 		X11.backend/X11Pasteboard.m
 		X11.backend/X11Cursor.m
-		X11.backend/X11KeySymToUCS.m
+		X11.backend/X11DropSession.m
+		X11.backend/X11DraggingManager.m
+		X11.backend/X11Touch.m
 	INFO_PLIST
 		X11.backend/Info.plist
 	DEPENDENCIES
@@ -617,8 +682,61 @@ add_backend(X11
 		QuartzCore
 		# native libraries
                 X11
+		Xext
 		XRandR
 		Xcursor
 		fontconfig
 		xkbfile
 )
+
+set_source_files_properties(DarlingLayout.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-std=c++14 -fexceptions")
+
+# Wayland backend. It is used when a compositor is advertised unless the backend is chosen
+# explicitly (see WaylandBackendSelected()); otherwise AppKit falls through to X11.
+# libwayland-client and libxkbcommon are loaded with dlopen() only when it is
+# selected, so building it needs just their headers, wayland-scanner and the
+# protocol files (see WaylandProtocols.cmake). It is skipped when any of them is missing.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../CoreGraphics/WaylandSupport/WaylandProtocols.cmake)
+
+if (WAYLAND_PROTOCOLS_USABLE)
+	wayland_protocol_sources(WAYLAND_PROTOCOL_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/Wayland.backend")
+
+	add_backend(Wayland
+		SOURCES
+			Wayland.backend/WaylandAppMenu.m
+			Wayland.backend/WaylandCursor.m
+			Wayland.backend/WaylandDisplay.m
+			Wayland.backend/WaylandOutputManager.m
+			# Client glue shared with the CoreGraphics Wayland backend, which sits below AppKit.
+			../CoreGraphics/WaylandSupport/WaylandLibrary.m
+			Wayland.backend/WaylandDropSession.m
+			Wayland.backend/WaylandDraggingManager.m
+			Wayland.backend/WaylandDragIcon.m
+			Wayland.backend/WaylandPasteboard.m
+			Wayland.backend/WaylandWindow.m
+			Wayland.backend/WaylandSubWindow.m
+			${WAYLAND_PROTOCOL_SOURCES}
+		INFO_PLIST
+			Wayland.backend/Info.plist
+		DEPENDENCIES
+			objc
+			system
+			CoreFoundation
+			Foundation
+			AppKit
+			Onyx2D
+			CoreGraphics
+			OpenGL
+	)
+	target_include_directories(Wayland_backend PRIVATE
+		Wayland.backend
+		../CoreGraphics/WaylandSupport
+		${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+		${WAYLAND_CLIENT_INCLUDE_DIRS}
+		${WAYLAND_CURSOR_INCLUDE_DIRS}
+		${XKBCOMMON_INCLUDE_DIRS}
+	)
+else ()
+	message(STATUS "AppKit: not building the Wayland backend (needs wayland-client >= 1.20, "
+		"wayland-cursor, xkbcommon and wayland-protocols headers and wayland-scanner)")
+endif ()

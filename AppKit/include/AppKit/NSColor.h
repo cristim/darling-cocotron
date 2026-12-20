@@ -18,25 +18,89 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/AppKitExport.h>
+#import <AppKit/NSGraphics.h>
+#import <AppKit/NSPasteboard.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/Foundation.h>
 
+@class NSColorSpace;
+
 APPKIT_EXPORT NSNotificationName const NSSystemColorsDidChangeNotification;
 
-typedef NSString *NSColorListName;
-typedef NSString *NSColorName;
-typedef NSString *NSColorSpaceName;
+typedef NSString *NSColorListName NS_SWIFT_BRIDGED_TYPEDEF;
+typedef NSString *NSColorName NS_SWIFT_BRIDGED_TYPEDEF;
+
+typedef NS_ENUM(NSInteger, NSColorType) {
+    NSColorTypeComponentBased = 0,
+    NSColorTypePattern = 1,
+    NSColorTypeCatalog = 2,
+};
 
 @class NSImage;
 @class NSPasteboard;
+@class NSColorSpace;
+@class NSAppearance;
 
-@interface NSColor : NSObject <NSCopying, NSCoding> {
+typedef NSUInteger NSControlTint;
+enum {
+    NSDefaultControlTint = 0,
+    NSBlueControlTint = 1,
+    NSGraphiteControlTint = 6,
+    NSClearControlTint = 7,
+};
+
+typedef NS_ENUM(NSInteger, NSColorSystemEffect) {
+    NSColorSystemEffectNone,
+    NSColorSystemEffectPressed,
+    NSColorSystemEffectDeepPressed,
+    NSColorSystemEffectDisabled,
+    NSColorSystemEffectRollover,
+};
+
+// Legacy ObjC ABI (i386): instance size must stay 0x4, Apple's (the isa only;
+// NSColor is an abstract class cluster root). The state below belongs to the
+// concrete subclasses (NSColor_CGColor, NSColor_catalog, NSColor_dynamic),
+// which declare their share of it themselves on that ABI. Never add an ivar
+// to NSColor itself.
+@interface NSColor : NSObject <NSCopying, NSSecureCoding, NSPasteboardWriting, NSPasteboardReading> {
+#if __OBJC2__
     NSColorListName _catalogName;
     NSColorName _colorName;
     NSImage *_pattern;
+#endif
 }
 
++ (NSColor *) colorWithCGColor: (CGColorRef) color;
++ (NSColor *) colorWithColorSpace: (NSColorSpace *) space
+                       components: (const CGFloat *) components
+                            count: (NSInteger) count;
+
 @property(class, strong, readonly) NSColor *labelColor;
+@property(class, strong, readonly) NSColor *quinaryLabelColor;
+@property(class, strong, readonly) NSColor *placeholderTextColor;
+@property(class, strong, readonly) NSColor *underPageBackgroundColor;
+@property(class, strong, readonly) NSColor *findHighlightColor;
+@property(class, strong, readonly) NSColor *systemFillColor;
+@property(class, strong, readonly) NSColor *secondarySystemFillColor;
+@property(class, strong, readonly) NSColor *tertiarySystemFillColor;
+@property(class, strong, readonly) NSColor *quaternarySystemFillColor;
+@property(class, strong, readonly) NSColor *quinarySystemFillColor;
+@property(class, strong, readonly) NSColor *secondaryLabelColor;
+@property(class, strong, readonly) NSColor *tertiaryLabelColor;
+@property(class, strong, readonly) NSColor *quaternaryLabelColor;
+@property(class, strong, readonly) NSColor *systemRedColor;
+@property(class, strong, readonly) NSColor *systemGreenColor;
+@property(class, strong, readonly) NSColor *systemBlueColor;
+@property(class, strong, readonly) NSColor *systemOrangeColor;
+@property(class, strong, readonly) NSColor *systemYellowColor;
+@property(class, strong, readonly) NSColor *systemBrownColor;
+@property(class, strong, readonly) NSColor *systemPinkColor;
+@property(class, strong, readonly) NSColor *systemPurpleColor;
+@property(class, strong, readonly) NSColor *systemGrayColor;
+@property(class, strong, readonly) NSColor *systemTealColor;
+@property(class, strong, readonly) NSColor *systemIndigoColor;
+@property(class, strong, readonly) NSColor *systemMintColor;
+@property(class, strong, readonly) NSColor *systemCyanColor;
 
 @property(class, strong, readonly) NSColor *textColor;
 @property(class, strong, readonly) NSColor *selectedTextColor;
@@ -53,9 +117,12 @@ typedef NSString *NSColorSpaceName;
 @property(class, strong, readonly) NSColor *selectedMenuItemTextColor;
 
 @property(class, strong, readonly) NSColor *gridColor;
+@property(class, strong, readonly) NSColor *separatorColor;
+@property(class, strong, readonly) NSColor *textInsertionPointColor;
 @property(class, strong, readonly) NSColor *headerTextColor;
 @property(class, strong, readonly) NSArray<NSColor *> *alternatingContentBackgroundColors;
 
+@property(class, strong, readonly) NSColor *controlAccentColor;
 @property(class, strong, readonly) NSColor *controlColor;
 @property(class, strong, readonly) NSColor *controlBackgroundColor;
 @property(class, strong, readonly) NSColor *controlTextColor;
@@ -82,6 +149,7 @@ typedef NSString *NSColorSpaceName;
 @property(class, strong, readonly) NSColor *secondarySelectedControlColor;
 @property(class, strong, readonly) NSColor *selectedMenuItemColor;
 @property(class, strong, readonly) NSColor *windowFrameColor;
+@property(class, strong, readonly) NSColor *windowFrameTextColor;
 
 @property(class, strong, readonly) NSColor *clearColor;
 
@@ -120,17 +188,23 @@ typedef NSString *NSColorSpaceName;
 @property(copy, readonly) NSColorName colorNameComponent;
 
 @property(readonly) CGColorRef CGColor;
+@property(readonly) NSColorType type;
 
 @property(class) BOOL ignoresAlpha;
 @property(copy, readonly) NSColorSpaceName colorSpaceName;
+- (NSColorSpace *) colorSpace;
 
 + (NSColor *) highlightColor;
 + (NSColor *) shadowColor;
 + (NSColor *) gridColor;
++ (NSColor *) separatorColor;
++ (NSColor *) textInsertionPointColor;
 
 + (NSColor *) alternateSelectedControlColor;
 + (NSColor *) alternateSelectedControlTextColor;
 + (NSColor *) controlColor;
++ (NSControlTint) currentControlTint;
++ (NSColor *) colorForControlTint: (NSControlTint) controlTint;
 + (NSColor *) secondarySelectedControlColor;
 + (NSColor *) selectedControlColor;
 + (NSColor *) controlTextColor;
@@ -159,6 +233,7 @@ typedef NSString *NSColorSpaceName;
 
 + (NSColor *) windowBackgroundColor;
 + (NSColor *) windowFrameColor;
++ (NSColor *) windowFrameTextColor;
 
 + (NSColor *) selectedMenuItemColor;
 + (NSColor *) selectedMenuItemTextColor;
@@ -199,6 +274,10 @@ typedef NSString *NSColorSpaceName;
                          green: (CGFloat) green
                           blue: (CGFloat) blue
                          alpha: (CGFloat) alpha;
++ (NSColor *) colorWithDisplayP3Red: (CGFloat) red
+                              green: (CGFloat) green
+                               blue: (CGFloat) blue
+                              alpha: (CGFloat) alpha;
 + (NSColor *) colorWithDeviceHue: (CGFloat) hue
                       saturation: (CGFloat) saturation
                       brightness: (CGFloat) brightness
@@ -218,12 +297,29 @@ typedef NSString *NSColorSpaceName;
                           saturation: (CGFloat) saturation
                           brightness: (CGFloat) brightness
                                alpha: (CGFloat) alpha;
++ (NSColor *) colorWithHue: (CGFloat) hue
+                saturation: (CGFloat) saturation
+                brightness: (CGFloat) brightness
+                     alpha: (CGFloat) alpha;
++ (NSColor *) colorWithColorSpace: (NSColorSpace *) space
+                              hue: (CGFloat) hue
+                       saturation: (CGFloat) saturation
+                       brightness: (CGFloat) brightness
+                            alpha: (CGFloat) alpha;
 
 + (NSColor *) colorWithGenericGamma22White:(CGFloat) white 
                                      alpha:(CGFloat) alpha;
 
 + (NSColor *) colorWithCatalogName: (NSString *) catalogName
                          colorName: (NSString *) colorName;
+
++ (NSColor *) colorNamed: (NSColorName) name;
++ (NSColor *) colorNamed: (NSColorName) name bundle: (NSBundle *) bundle;
+
+NS_ASSUME_NONNULL_BEGIN
++ (NSColor *) colorWithName: (nullable NSColorName) colorName
+               dynamicProvider: (NSColor * (^)(NSAppearance *appearance)) dynamicProvider;
+NS_ASSUME_NONNULL_END
 
 + (NSColor *) colorFromPasteboard: (NSPasteboard *) pasteboard;
 
@@ -271,9 +367,23 @@ typedef NSString *NSColorSpaceName;
 - (NSColor *) colorUsingColorSpaceName: (NSString *) colorSpace;
 - (NSColor *) colorUsingColorSpaceName: (NSString *) colorSpace
                                 device: (NSDictionary *) device;
+- (NSColor *) colorUsingColorSpace: (NSColorSpace *) space;
 
 - (NSColor *) blendedColorWithFraction: (CGFloat) fraction
                                ofColor: (NSColor *) color;
+- (NSColor *) highlightWithLevel: (CGFloat) level;
+- (NSColor *) shadowWithLevel: (CGFloat) level;
+- (NSColor *) colorWithSystemEffect: (NSColorSystemEffect) systemEffect;
+- (NSColor *) colorUsingType: (NSColorType) type;
+
+// The names of a catalog color for display. The name of the catalog is the one of the System list.
+@property(copy, readonly) NSString *localizedCatalogNameComponent;
+@property(copy, readonly) NSString *localizedColorNameComponent;
+
+// Dynamic range (macOS 26): colors here are always standard dynamic range.
+@property(readonly) CGFloat linearExposure;
+@property(copy, readonly) NSColor *standardDynamicRangeColor;
+- (NSColor *) colorByApplyingContentHeadroom: (CGFloat) contentHeadroom;
 
 - (void) set;
 - (void) setStroke;

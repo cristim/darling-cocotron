@@ -18,8 +18,11 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKitIvarLayout.h>
 
-@class NSFont, NSFontDescriptor, NSFontPanel;
+@class NSFont, NSFontDescriptor, NSFontPanel, NSMenu;
+
+NS_ASSUME_NONNULL_BEGIN
 
 typedef unsigned NSFontTraitMask;
 
@@ -49,27 +52,37 @@ enum {
     NSUnitalicFontMask = 0x01000000,
 };
 
+typedef NS_OPTIONS(NSUInteger, NSFontCollectionOptions) {
+    NSFontCollectionApplicationOnlyMask = 1 << 0,
+};
+
 @interface NSFontManager : NSObject {
     NSFontPanel *_panel;
     id _delegate;
+    id _target;
     SEL _action;
 
     NSFont *_selectedFont;
     BOOL _isMultiple;
     NSFontAction _currentFontAction;
     int _currentTrait;
+    NS_LEGACY_IVAR_PAD(_NSFontManagerReserved, 12)
+    NS_EXTRA_IVARS_BEGIN(NSFontManager)
+        NSMenu *_fontMenu;
+    NS_EXTRA_IVARS_END(NSFontManager)
 }
 
-+ (NSFontManager *) sharedFontManager;
+@property(class, readonly, retain, nonnull) NSFontManager *sharedFontManager;
 
-+ (void) setFontManagerFactory: (Class) value;
-+ (void) setFontPanelFactory: (Class) value;
++ (void) setFontManagerFactory: (nullable Class) value;
++ (void) setFontPanelFactory: (nullable Class) value;
 
-- delegate;
-- (SEL) action;
+- (nullable id) delegate;
+- (nullable id) target;
+@property(nonatomic) SEL action;
 
-- (void) setDelegate: delegate;
-- (void) setAction: (SEL) value;
+- (void) setDelegate: (nullable id) delegate;
+- (void) setTarget: (nullable id) target;
 
 - (NSFontAction) currentFontAction;
 
@@ -79,17 +92,17 @@ enum {
                toCollection: (NSString *) name;
 - (BOOL) removeCollection: (NSString *) name;
 
-- (NSArray *) fontDescriptorsInCollection: (NSString *) name;
+- (nullable NSArray *) fontDescriptorsInCollection: (NSString *) name;
 
-- (NSArray *) availableFonts;
-- (NSArray *) availableFontFamilies;
-- (NSArray *) availableMembersOfFontFamily: (NSString *) name;
-- (NSArray *) availableFontNamesMatchingFontDescriptor:
+- (NSArray<NSString *> *) availableFonts;
+- (NSArray<NSString *> *) availableFontFamilies;
+- (nullable NSArray<NSArray *> *) availableMembersOfFontFamily: (NSString *) name;
+- (nullable NSArray *) availableFontNamesMatchingFontDescriptor:
         (NSFontDescriptor *) descriptor;
-- (NSArray *) availableFontNamesWithTraits: (NSFontTraitMask) traits;
+- (nullable NSArray<NSString *> *) availableFontNamesWithTraits: (NSFontTraitMask) traits;
 
 - (BOOL) fontNamed: (NSString *) name hasTraits: (NSFontTraitMask) traits;
-- (NSFont *) fontWithFamily: (NSString *) family
+- (nullable NSFont *) fontWithFamily: (NSString *) family
                      traits: (NSFontTraitMask) traits
                      weight: (int) weight
                        size: (CGFloat) size;
@@ -97,17 +110,27 @@ enum {
 - (NSFontTraitMask) traitsOfFont: (NSFont *) font;
 
 - (NSString *) localizedNameForFamily: (NSString *) family
-                                 face: (NSString *) face;
+                                 face: (nullable NSString *) face;
 
-- (NSFontPanel *) fontPanel: (BOOL) create;
+- (nullable NSFontPanel *) fontPanel: (BOOL) create;
+
+// Documented on the AppKit pages of NSFontManager setFontMenu(_:) and
+// fontMenu(_:) (their external identifiers are the selectors setFontMenu: and
+// fontMenu:). Darling only records the menu: it takes no part in the font-menu
+// configuration of the main menu, and -fontMenu:YES does not build a default
+// Font menu.
+- (void) setFontMenu: (NSMenu *) newMenu;
+- (nullable NSMenu *) fontMenu: (BOOL) create;
 
 - (BOOL) sendAction;
 
 - (BOOL) isEnabled;
 - (BOOL) isMultiple;
-- (NSFont *) selectedFont;
+- (nullable NSFont *) selectedFont;
 
 - (void) setSelectedFont: (NSFont *) font isMultiple: (BOOL) isMultiple;
+// Uses the NSFontAttributeName font; other attributes are ignored.
+- (void) setSelectedAttributes: (NSDictionary<NSString *, id> *) attributes isMultiple: (BOOL) flag;
 
 - (NSFont *) convertFont: (NSFont *) font;
 - (NSFont *) convertFont: (NSFont *) font toSize: (CGFloat) size;
@@ -115,22 +138,24 @@ enum {
 - (NSFont *) convertFont: (NSFont *) font
           toNotHaveTrait: (NSFontTraitMask) trait;
 
-- (NSFont *) convertFont: (NSFont *) font toFace: (NSString *) typeface;
+- (nullable NSFont *) convertFont: (NSFont *) font toFace: (NSString *) typeface;
 - (NSFont *) convertFont: (NSFont *) font toFamily: (NSString *) family;
 - (NSFont *) convertWeight: (BOOL) heavierNotLighter ofFont: (NSFont *) font;
 
-- (NSDictionary *) convertAttributes: (NSDictionary *) attributes;
+- (NSDictionary<NSString *, id> *) convertAttributes: (NSDictionary<NSString *, id> *) attributes;
 
-- (void) addFontTrait: sender;
-- (void) modifyFont: sender;
-- (void) modifyFontViaPanel: sender;
-- (void) removeFontTrait: sender;
+- (void) addFontTrait: (nullable id) sender;
+- (void) modifyFont: (nullable id) sender;
+- (void) modifyFontViaPanel: (nullable id) sender;
+- (void) removeFontTrait: (nullable id) sender;
 
-- (void) orderFrontFontPanel: sender;
-- (void) orderFrontStylesPanel: sender;
+- (void) orderFrontFontPanel: (nullable id) sender;
+- (void) orderFrontStylesPanel: (nullable id) sender;
 
 @end
 
 @interface NSObject (NSFontManager_delegate)
-- (BOOL) fontManager: sender willIncludeFont: (NSString *) fontName;
+- (BOOL) fontManager: (id) sender willIncludeFont: (NSString *) fontName;
 @end
+
+NS_ASSUME_NONNULL_END

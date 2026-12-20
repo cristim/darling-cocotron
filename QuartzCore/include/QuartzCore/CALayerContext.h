@@ -16,7 +16,15 @@
 
     NSTimer *_timer;
     CGSubWindow* _subwindow;
+    // The drawable rendered into: the subwindow's own one, which this context
+    // created and owns, or the parent window's, which the subwindow lends.
     void* _cglWindow;
+    BOOL _ownsCglWindow;
+    BOOL _renderRequested;
+    BOOL _hidden;
+    // The swap interval last set for the Metal layers in the tree, or -1.
+    GLint _swapInterval;
+    BOOL _renderInProgress;
 }
 
 @property(readonly) CGLContextObj glContext;
@@ -25,11 +33,20 @@
 
 - (void) setFrame: (CGRect) value;
 - (void) setLayer: (CALayer *) layer;
+- (void) setHidden: (BOOL) hidden;
 - (void) setSubwindow: (CGSubWindow*) subwindow;
+// The native child window the tree is drawn into, and the root of that tree.
+- (CGSubWindow*) subwindow;
+- (CALayer*) layer;
 
 - (void) invalidate;
 
 - (void) render;
+
+// Composites and presents now, for a caller on the main thread that is waiting for the
+// drawables a pass hands back. Returns NO, doing nothing, off the main thread or while a
+// pass is already running.
+- (BOOL) renderPendingPresents;
 
 - (void) startTimerIfNeeded;
 

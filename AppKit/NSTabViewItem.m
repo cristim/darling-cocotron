@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTabView.h>
 #import <AppKit/NSTabViewItem.h>
 #import <AppKit/NSView.h>
+#import <AppKit/NSViewController.h>
 #import <Foundation/NSKeyedArchiver.h>
 
 // not perfect; needs real ellipsis character, will fail to produce a small
@@ -50,6 +51,32 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
 
 @implementation NSTabViewItem
 
++ (instancetype) tabViewItemWithViewController: (NSViewController *) viewController {
+    NSTabViewItem *item = [[[self alloc] initWithIdentifier: nil] autorelease];
+    [item setViewController: viewController];
+    return item;
+}
+
+- (NSViewController *) viewController {
+    return _viewController;
+}
+
+- (void) setViewController: (NSViewController *) viewController {
+    if (_viewController == viewController)
+        return;
+    [viewController retain];
+    NSViewController *previous = _viewController;
+    _viewController = viewController;
+    // Drop the responder that lies in the retired view tree.
+    if (_initialFirstResponder == _view ||
+            (_view && [_initialFirstResponder isKindOfClass: [NSView class]] &&
+             [(NSView *)_initialFirstResponder isDescendantOf: _view]))
+        [self setInitialFirstResponder: nil];
+    [_view removeFromSuperview];
+    [self setView: nil];
+    [previous release];
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     NSUnimplementedMethod();
 }
@@ -65,9 +92,15 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
         _tabView = [keyed decodeObjectForKey: @"NSTabView"];
         _color = [[keyed decodeObjectForKey: @"NSColor"] retain];
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        // Seven objects in one group: identifier, view, label, colour, initial first
+        // responder, last key view and the tab view (a back-reference, not retained). The
+        // last key view has no accessor and is not kept.
+        id lastKeyView = nil, tabView = nil;
+        [coder decodeValuesOfObjCTypes: "@@@@@@@", &_identifier, &_view, &_label, &_color, &_initialFirstResponder,
+                                        &lastKeyView, &tabView];
+        [lastKeyView release];
+        _tabView = tabView;
+        [tabView release];
     }
 
     return self;
@@ -83,9 +116,11 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
 }
 
 - (void) dealloc {
+    [_viewController release];
     [_identifier release];
     [_label release];
     [_view release];
+    [_initialFirstResponder release];
     [_color release];
     [super dealloc];
 }
@@ -94,11 +129,34 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
     return _identifier;
 }
 
+- (void) setIdentifier: (id) identifier {
+    identifier = [identifier retain];
+    [_identifier release];
+    _identifier = identifier;
+}
+
 - (NSString *) label {
     return _label;
 }
 
 - view {
+    while (_view == nil && _viewController != nil && !_loadingControllerView) {
+        NSViewController *controller = [_viewController retain];
+        BOOL controllerChanged = NO;
+        _loadingControllerView = YES;
+        @try {
+            NSView *view = [controller view];
+            controllerChanged = controller != _viewController;
+            // Loading can replace the controller or install an explicit view.
+            if (controller == _viewController && _view == nil && view != nil)
+                [self setView: view];
+        } @finally {
+            _loadingControllerView = NO;
+            [controller release];
+        }
+        if (!controllerChanged)
+            break;
+    }
     return _view;
 }
 
@@ -130,7 +188,7 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
     _view = view;
 
     if (_initialFirstResponder == nil)
-        _initialFirstResponder = view;
+        [self setInitialFirstResponder: view];
     [view removeFromSuperview];
     [_tabView _itemViewDidChange: self];
 }
@@ -159,14 +217,22 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
 
 // This is private Apple API, BGHUDAppKit uses it, override for custom color
 - _labelColor {
+    // QUIRK: the selected tab of an active window is drawn on a blue segment, so its label is white.
+    // Evidence: black-box renders on macOS 10.14.4 (tier 2). Test: appkit-tabview-aqua.m
+    if ([_tabView selectedTabViewItem] == self && [[_tabView window] isKeyWindow])
+        return [NSColor whiteColor];
     return [NSColor blackColor];
 }
 
 - (NSDictionary *) labelAttributes {
-    return [NSDictionary
-            dictionaryWithObjectsAndKeys: [_tabView font], NSFontAttributeName,
-                                          [self _labelColor],
-                                          NSForegroundColorAttributeName, nil];
+    NSMutableDictionary *attributes = [NSMutableDictionary
+            dictionaryWithObject: [self _labelColor]
+                          forKey: NSForegroundColorAttributeName];
+
+    // a tab view decoded from an archive without a font has none; the text then takes the default
+    if ([_tabView font] != nil)
+        [attributes setObject: [_tabView font] forKey: NSFontAttributeName];
+    return attributes;
 }
 
 // our tabs draw too closely to the left mragin.
