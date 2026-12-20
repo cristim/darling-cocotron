@@ -97,7 +97,7 @@
 }
 
 - (NSItemProvider *) iconProvider {
-    if (_iconProvider == nil && _icon != nil) {
+    if (_iconProvider == nil && _image != nil) {
         _iconProvider = [[self providerForObject: _icon name: @"iconProvider"] retain];
     }
     return _iconProvider;
