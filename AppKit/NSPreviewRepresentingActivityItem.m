@@ -57,7 +57,7 @@
     if ((self = [super init])) {
         _item = [item retain];
         _title = [title copy];
-        _imageProvider = [imageProvider retain];
+        _imageProvider = imageProvider;
         _iconProvider = [iconProvider retain];
     }
     return self;
