@@ -133,10 +133,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         // lineFragmentRectForProposedRect but Cocoa doesn't do that
         _scanRect = NSZeroRect;
     }
-    if (_scanRect.size.height < wantedHeight) {
-#if DEBUG_GETLINEFRAGMENTRECT
-        NSLog(@"height: %f is too small", _scanRect.size.height);
-#endif
+    if (_scanRect.size.height <= 0) {
         // Too small for our text
         _scanRect = NSZeroRect;
     }
@@ -144,13 +141,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
         NSLog(@"applying padding: %f", _container.lineFragmentPadding);
 #endif
-        // We have some room available in the container
-        // Add left/right padding
-        _scanRect.size.width -= _container.lineFragmentPadding;
+        // Pad the first fragment of a line on both sides; later fragments
+        // of the line are already bounded by _fullLineRect.
         if ([_glyphRangesInLine count] == 0) {
-            // Add left padding too for the first fragment of the line
-            _scanRect.size.width -= _container.lineFragmentPadding;
             _scanRect.origin.x += _container.lineFragmentPadding;
+            _scanRect.size.width -= 2 * _container.lineFragmentPadding;
             _fullLineRect = _scanRect;
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_fullLineRect.size.width: %f", _fullLineRect.size.width);
@@ -267,9 +262,12 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSSize size = [cell cellSize];
 
             fragmentHeight = size.height;
-            glyphAdvance = _positionOfGlyph(_font, NULL, NSNullGlyph,
-                                            _previousGlyph, &isNominal)
-                                   .x;
+            /* An attachment has no glyph, so it must reserve its own width. Taking the font's
+             * null-glyph advance here left the run a few points wide while the attachment cell
+             * painted its full width over whatever followed (measured: a 24pt attachment reserved
+             * ~8pt and overprinted the next glyph). glyphMaxWidth already carried size.width for
+             * the wrapping tests, but only glyphAdvance moves the pen. */
+            glyphAdvance = size.width;
             glyphMaxWidth = size.width;
             _previousGlyph = NSNullGlyph;
         } else {
@@ -1086,6 +1084,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                           movementDirection: NSLineMovesDown
                                               remainingRect: &remainingRect];
         NSRect usedRect = _scanRect;
+        usedRect.origin.x += _container.lineFragmentPadding;
         usedRect.size.width = 10;
         [_layoutManager setExtraLineFragmentRect: _scanRect
                                         usedRect: usedRect

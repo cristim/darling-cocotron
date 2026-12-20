@@ -1,3 +1,6 @@
+#ifndef CGPATH_H
+#define CGPATH_H
+
 /* Copyright(c) 2007 Christopher J. W. Lloyd
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
@@ -57,7 +60,8 @@ COREGRAPHICS_EXPORT bool CGPathContainsPoint(CGPathRef self,
                                              const CGAffineTransform *xform,
                                              CGPoint point, bool evenOdd);
 
-COREGRAPHICS_EXPORT CGMutablePathRef CGPathCreateMutable(void);
+COREGRAPHICS_EXPORT CGMutablePathRef CGPathCreateMutable(void)
+    CF_SWIFT_NAME(CGMutablePath.init());
 
 COREGRAPHICS_EXPORT void CGPathMoveToPoint(CGMutablePathRef self,
                                            const CGAffineTransform *xform,
@@ -81,6 +85,10 @@ COREGRAPHICS_EXPORT void CGPathAddLines(CGMutablePathRef self,
 COREGRAPHICS_EXPORT void CGPathAddRect(CGMutablePathRef self,
                                        const CGAffineTransform *xform,
                                        CGRect rect);
+COREGRAPHICS_EXPORT void CGPathAddRoundedRect(CGMutablePathRef path,
+                                              const CGAffineTransform *transform,
+                                              CGRect rect, CGFloat cornerWidth,
+                                              CGFloat cornerHeight);
 COREGRAPHICS_EXPORT void CGPathAddRects(CGMutablePathRef self,
                                         const CGAffineTransform *xform,
                                         const CGRect *rects, size_t count);
@@ -105,10 +113,17 @@ COREGRAPHICS_EXPORT void CGPathAddPath(CGMutablePathRef self,
                                        CGPathRef other);
 
 COREGRAPHICS_EXPORT CGPathRef
-CGPathCreateWithEllipseInRect(CGRect rect, const CGAffineTransform *transform);
+CGPathCreateWithEllipseInRect(CGRect rect, const CGAffineTransform *transform)
+    CF_SWIFT_NAME(CGPath.init(ellipseIn:transform:));
 
 COREGRAPHICS_EXPORT CGPathRef
-CGPathCreateWithRect(CGRect rect, const CGAffineTransform *transform);
+CGPathCreateWithRect(CGRect rect, const CGAffineTransform *transform)
+    CF_SWIFT_NAME(CGPath.init(rect:transform:));
+
+COREGRAPHICS_EXPORT CGPathRef CGPathCreateWithRoundedRect(
+        CGRect rect, CGFloat cornerWidth, CGFloat cornerHeight,
+        const CGAffineTransform *transform)
+    CF_SWIFT_NAME(CGPath.init(roundedRect:cornerWidth:cornerHeight:transform:));
 
 COREGRAPHICS_EXPORT CGRect CGPathGetPathBoundingBox(CGPathRef path);
 
@@ -116,3 +131,5 @@ COREGRAPHICS_EXPORT CGPathRef CGPathCreateCopyByTransformingPath(
         CGPathRef path, CGAffineTransform *transform);
 
 CF_IMPLICIT_BRIDGING_DISABLED
+
+#endif /* CGPATH_H */

@@ -68,6 +68,7 @@ id _NSTabViewFloatingCell = nil;
             frame.size.width -= 15;
             switch (_controlSize) {
             case NSRegularControlSize:
+            case NSControlSizeLarge:
                 frame.origin.y += 12;
                 frame.size.height -= 16;
                 break;
@@ -311,9 +312,9 @@ id _NSTabViewFloatingCell = nil;
 
 - (void) addTabViewItem: (NSTabViewItem *) item {
     [_items addObject: item];
+    [item setTabView: self];
     if (_selectedItem == nil)
         [self selectTabViewItem: item];
-    [item setTabView: self];
 
     if ([_delegate respondsToSelector: @selector
                    (tabViewDidChangeNumberOfTabViewItems:)])
@@ -354,9 +355,9 @@ id _NSTabViewFloatingCell = nil;
 
 - (void) insertTabViewItem: (NSTabViewItem *) item atIndex: (NSInteger) index {
     [_items insertObject: item atIndex: index];
+    [item setTabView: self];
     if (_selectedItem == nil)
         [self selectTabViewItem: item];
-    [item setTabView: self];
 
     if ([_delegate respondsToSelector: @selector
                    (tabViewDidChangeNumberOfTabViewItems:)])

@@ -1,6 +1,7 @@
 #import <Onyx2D/O2Font_freetype.h>
 #ifdef FREETYPE_PRESENT
 #import <Onyx2D/O2Encoding.h>
+#import <string.h>
 
 @implementation O2Font_freetype
 
@@ -64,6 +65,100 @@ FcConfig *O2FontSharedFontConfig() {
     return fontConfig;
 }
 
+O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
+                                           size_t count, FT_Face baseFace,
+                                           const char *language) {
+    if (codePoints == NULL || count == 0)
+        return nil;
+
+    FcPattern *pattern = FcPatternCreate();
+    FcCharSet *characters = FcCharSetCreate();
+    if (pattern == NULL || characters == NULL) {
+        if (pattern != NULL)
+            FcPatternDestroy(pattern);
+        if (characters != NULL)
+            FcCharSetDestroy(characters);
+        return nil;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        if (codePoints[index] > 0x10FFFF ||
+            (codePoints[index] >= 0xD800 && codePoints[index] <= 0xDFFF) ||
+            !FcCharSetAddChar(characters, codePoints[index])) {
+            FcCharSetDestroy(characters);
+            FcPatternDestroy(pattern);
+            return nil;
+        }
+    }
+    FcBool added = FcPatternAddCharSet(pattern, FC_CHARSET, characters);
+    FcCharSetDestroy(characters);
+    if (!added) {
+        FcPatternDestroy(pattern);
+        return nil;
+    }
+
+    // Coverage is mandatory below; these properties rank suitable substitutes.
+    // Do not add the base file/index: that would pin selection to the old face.
+    if (baseFace != NULL) {
+        if (baseFace->family_name != NULL)
+            added = FcPatternAddString(pattern, FC_FAMILY,
+                    (const FcChar8 *)baseFace->family_name);
+        added = added && FcPatternAddInteger(pattern, FC_WEIGHT,
+                baseFace->style_flags & FT_STYLE_FLAG_BOLD
+                        ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
+        added = added && FcPatternAddInteger(pattern, FC_SLANT,
+                baseFace->style_flags & FT_STYLE_FLAG_ITALIC
+                        ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+        if (FT_IS_FIXED_WIDTH(baseFace))
+            added = added && FcPatternAddInteger(pattern, FC_SPACING, FC_MONO);
+    }
+    if (language != NULL && language[0] != '\0')
+        added = added && FcPatternAddString(pattern, FC_LANG,
+                                            (const FcChar8 *)language);
+    if (!added) {
+        FcPatternDestroy(pattern);
+        return nil;
+    }
+
+    FcConfig *config = O2FontSharedFontConfig();
+    if (config == NULL || !FcConfigSubstitute(config, pattern, FcMatchPattern)) {
+        FcPatternDestroy(pattern);
+        return nil;
+    }
+    FcDefaultSubstitute(pattern);
+    FcResult result;
+    FcPattern *match = FcFontMatch(config, pattern, &result);
+    FcPatternDestroy(pattern);
+    if (match == NULL)
+        return nil;
+
+    FcChar8 *filename = NULL;
+    int faceIndex = 0;
+    FcResult indexResult = FcPatternGetInteger(match, FC_INDEX, 0, &faceIndex);
+    if (FcPatternGetString(match, FC_FILE, 0, &filename) != FcResultMatch ||
+        (indexResult != FcResultMatch && indexResult != FcResultNoMatch) ||
+        faceIndex < 0) {
+        FcPatternDestroy(match);
+        return nil;
+    }
+    FT_Face face = NULL;
+    FT_Error error = FT_New_Face(O2FontSharedFreeTypeLibrary(),
+                                 (const char *)filename, faceIndex, &face);
+    FcPatternDestroy(match);
+    if (error != 0)
+        return nil;
+    if (FT_Select_Charmap(face, FT_ENCODING_UNICODE) != 0) {
+        FT_Done_Face(face);
+        return nil;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        if (FT_Get_Char_Index(face, codePoints[index]) == 0) {
+            FT_Done_Face(face);
+            return nil;
+        }
+    }
+    return [[O2Font_freetype alloc] initWithFace: face];
+}
+
 + (NSString *) filenameForPattern: (NSString *) pattern {
     FcConfig *config = O2FontSharedFontConfig();
 
@@ -125,9 +220,26 @@ FcConfig *O2FontSharedFontConfig() {
         return nil;
     }
 
+    // fontconfig reports the host's font path (e.g. /usr/share/fonts/...), which does not
+    // exist under the guest's own root, so -fileExistsAtPath: needs it prefixed with
+    // /Volumes/SystemRoot. FreeType is reached through the native passthrough, which already
+    // resolves those host paths itself: handing it the prefixed path instead makes every
+    // FT_New_Face fail with error 1 (FT_Err_Cannot_Open_Resource). So use the prefixed
+    // form only to decide *whether* the file is there, and always hand FreeType the raw
+    // fontconfig path.
+    NSString *freetypePath = filename;
+    if (![[NSFileManager defaultManager] fileExistsAtPath: filename]) {
+        NSString *rooted = [@"/Volumes/SystemRoot" stringByAppendingPathComponent: filename];
+        if (![[NSFileManager defaultManager] fileExistsAtPath: rooted]) {
+            NSLog(@"Font file not found: %@", filename);
+            [self release];
+            return nil;
+        }
+    }
+
     FT_Face face;
     FT_Error error = FT_New_Face(O2FontSharedFreeTypeLibrary(),
-                                 [filename fileSystemRepresentation], 0, &face);
+                                 [freetypePath fileSystemRepresentation], 0, &face);
 
     if (error != 0) {
         NSLog(@"FT_New_Face() = %d", error);
@@ -141,6 +253,7 @@ FcConfig *O2FontSharedFontConfig() {
 - (instancetype) initWithFace: (FT_Face) face {
     _face = face;
     _platformType = O2FontPlatformTypeFreeType;
+    _glyphCache = [NSMutableDictionary new];
 
     int i, numberOfCharMaps = face->num_charmaps;
     BOOL hasUnicode = FALSE;
@@ -171,7 +284,7 @@ FcConfig *O2FontSharedFontConfig() {
     }
 
     if (!(face->face_flags & FT_FACE_FLAG_SCALABLE)) {
-        NSLog(@"FreeType font face is not scalable");
+        NSLog(@"FreeType font face is not scalable for family: %s", face->family_name ? face->family_name : "unknown");
     }
 
     _unitsPerEm = (O2Float) face->units_per_EM;
@@ -193,6 +306,7 @@ FcConfig *O2FontSharedFontConfig() {
 
 - (void) dealloc {
     FT_Done_Face(_face);
+    [_glyphCache release];
     [_macRomanEncoding release];
     [_macExpertEncoding release];
     [_winAnsiEncoding release];
@@ -201,6 +315,40 @@ FcConfig *O2FontSharedFontConfig() {
 
 - (FT_Face) face {
     return _face;
+}
+
+- (NSCharacterSet *) coveredCharacterSet {
+    if (_coveredCharSet == nil && _face != NULL) {
+        @synchronized(self) {
+            if (_coveredCharSet == nil && _face != NULL) {
+                CFMutableCharacterSetRef set = CFCharacterSetCreateMutable(kCFAllocatorDefault);
+                FT_UInt gindex = 0;
+                FT_ULong charcode = FT_Get_First_Char(_face, &gindex);
+                FT_ULong rangeStart = 0;
+                FT_ULong rangeLength = 0;
+
+                while (gindex != 0) {
+                    if (charcode <= 0x10FFFF) {
+                        if (rangeLength > 0 && charcode == rangeStart + rangeLength) {
+                            rangeLength++;
+                        } else {
+                            if (rangeLength > 0) {
+                                CFCharacterSetAddCharactersInRange(set, CFRangeMake(rangeStart, rangeLength));
+                            }
+                            rangeStart = charcode;
+                            rangeLength = 1;
+                        }
+                    }
+                    charcode = FT_Get_Next_Char(_face, charcode, &gindex);
+                }
+                if (rangeLength > 0) {
+                    CFCharacterSetAddCharactersInRange(set, CFRangeMake(rangeStart, rangeLength));
+                }
+                _coveredCharSet = (NSCharacterSet *) set;
+            }
+        }
+    }
+    return _coveredCharSet;
 }
 
 FT_Face O2FontFreeTypeFace(O2Font_freetype *self) {
@@ -318,6 +466,91 @@ FT_Face O2FontFreeTypeFace(O2Font_freetype *self) {
     }
 
     return [self unicode_createEncodingForTextEncoding: encoding];
+}
+
+- (O2FreeTypeCachedGlyph *) rasterizeGlyph: (O2Glyph) glyph
+                                  pointSize: (O2Float) pointSize
+{
+    if (_face == NULL) {
+        return nil;
+    }
+
+    @synchronized(self) {
+        uint64_t keyValue = ((uint64_t)(uint32_t)((long)(pointSize * 64)) << 32) |
+                            glyph;
+        NSNumber *key = [NSNumber numberWithUnsignedLongLong: keyValue];
+
+        O2FreeTypeCachedGlyph *cached = [_glyphCache objectForKey: key];
+        if (cached != nil) {
+            return [[cached retain] autorelease];
+        }
+
+        if (FT_Load_Glyph(_face, glyph, FT_LOAD_DEFAULT) != 0) {
+            return nil;
+        }
+
+        if (FT_Render_Glyph(_face->glyph, FT_RENDER_MODE_NORMAL) != 0) {
+            return nil;
+        }
+
+        FT_GlyphSlot slot = _face->glyph;
+        cached = [[O2FreeTypeCachedGlyph alloc]
+                initWithBitmap: &slot->bitmap
+                          left: slot->bitmap_left
+                           top: slot->bitmap_top
+                       advance: slot->advance.x];
+
+        if ([_glyphCache count] >= O2FONT_GLYPH_CACHE_LIMIT) {
+            [_glyphCache removeAllObjects];
+        }
+
+        [_glyphCache setObject: cached forKey: key];
+        return [cached autorelease];
+    }
+}
+
+@end
+
+@implementation O2FreeTypeCachedGlyph
+
+- (instancetype) initWithBitmap: (const FT_Bitmap *) srcBitmap
+                            left: (NSInteger) left
+                             top: (NSInteger) top
+                         advance: (FT_Pos) advance
+{
+    bitmap.rows = srcBitmap->rows;
+    bitmap.width = srcBitmap->width;
+    bitmap.pitch = srcBitmap->width;
+    bitmap.num_grays = 256;
+    bitmap.pixel_mode = FT_PIXEL_MODE_GRAY;
+    bitmap.palette_mode = 0;
+    bitmap.palette = NULL;
+    bitmap.buffer = NULL;
+
+    self->left = left;
+    self->top = top;
+    self->advance = advance;
+
+    if (bitmap.rows > 0 && bitmap.width > 0) {
+        size_t bytes = bitmap.rows * bitmap.width;
+        unsigned char *data = NSZoneMalloc(NULL, bytes);
+
+        for (FT_Int row = 0; row < bitmap.rows; row++) {
+            memcpy(data + row * bitmap.width,
+                   srcBitmap->buffer + row * srcBitmap->pitch, bitmap.width);
+        }
+
+        bitmap.buffer = data;
+    }
+
+    return self;
+}
+
+- (void) dealloc {
+    if (bitmap.buffer != NULL) {
+        NSZoneFree(NULL, bitmap.buffer);
+    }
+    [super dealloc];
 }
 
 @end

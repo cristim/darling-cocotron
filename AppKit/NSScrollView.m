@@ -20,6 +20,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSCursor.h>
+#import <AppKit/NSEvent.h>
 #import <AppKit/NSGraphics.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSRulerView.h>
@@ -43,6 +44,9 @@ NSString *const NSPreferredScrollerStyleDidChangeNotification =
         @"NSPreferredScrollerStyleDidChangeNotification";
 
 @implementation NSScrollView
+
+@synthesize horizontalScrollElasticity = _horizontalScrollElasticity;
+@synthesize verticalScrollElasticity = _verticalScrollElasticity;
 
 static Class _rulerViewClass = nil;
 
@@ -93,10 +97,11 @@ static Class _rulerViewClass = nil;
                        controlSize: (NSControlSize) controlSize
                      scrollerStyle: (NSScrollerStyle) scrollerStyle
 {
-    NSUnimplementedMethod();
+    // Only legacy scrollers take up space; the control size isn't used.
+    BOOL legacy = scrollerStyle == NSScrollerStyleLegacy;
     return [self frameSizeForContentSize: cSize
-                   hasHorizontalScroller: YES
-                     hasVerticalScroller: YES
+                   hasHorizontalScroller: legacy && horizontalScrollerClass != Nil
+                     hasVerticalScroller: legacy && verticalScrollerClass != Nil
                               borderType: type];
 }
 
@@ -141,7 +146,11 @@ static Class _rulerViewClass = nil;
                        controlSize: (NSControlSize) controlSize
                      scrollerStyle: (NSScrollerStyle) scrollerStyle
 {
-    NSUnimplementedMethod();
+    BOOL legacy = scrollerStyle == NSScrollerStyleLegacy;
+    return [self contentSizeForFrameSize: fSize
+                   hasHorizontalScroller: legacy && horizontalScrollerClass != Nil
+                     hasVerticalScroller: legacy && verticalScrollerClass != Nil
+                              borderType: type];
 }
 
 + (void) setRulerViewClass: (Class) class {
@@ -239,6 +248,16 @@ static Class _rulerViewClass = nil;
     }
 
     return bounds;
+}
+
+// Private AppKit: how far the border insets the content on each side.
+- (NSEdgeInsets) _boundsInsetForBorder {
+    NSRect bounds = [self bounds];
+    NSRect inset = [self insetBounds];
+    return NSEdgeInsetsMake(NSMinY(inset) - NSMinY(bounds),
+                            NSMinX(inset) - NSMinX(bounds),
+                            NSMaxY(bounds) - NSMaxY(inset),
+                            NSMaxX(bounds) - NSMaxX(inset));
 }
 
 - (NSView *) _headerView {
@@ -667,11 +686,13 @@ static Class _rulerViewClass = nil;
     [self addSubview: _clipView];
     [_clipView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
     [_clipView setAutoresizesSubviews: YES];
+    [_clipView setDrawsBackground: _drawsBackground];
     [self tile];
 }
 
 - (void) setDrawsBackground: (BOOL) value {
     _drawsBackground = value;
+    [_clipView setDrawsBackground: value];
     if (!_drawsBackground)
         [_clipView setCopiesOnScroll: NO];
 }
@@ -847,6 +868,23 @@ static Class _rulerViewClass = nil;
         [self setMagnification: value];
 }
 
+// The content insets live on the clip view, where nibs archive them.
+- (BOOL) automaticallyAdjustsContentInsets {
+    return [_clipView automaticallyAdjustsContentInsets];
+}
+
+- (void) setAutomaticallyAdjustsContentInsets: (BOOL) value {
+    [_clipView setAutomaticallyAdjustsContentInsets: value];
+}
+
+- (NSEdgeInsets) contentInsets {
+    return [_clipView contentInsets];
+}
+
+- (void) setContentInsets: (NSEdgeInsets) insets {
+    [_clipView setContentInsets: insets];
+}
+
 - (void) setAllowsMagnification: (BOOL) value {
     _allowsMagnification = value;
 }
@@ -985,6 +1023,33 @@ static Class _rulerViewClass = nil;
         NSDrawGroove(_bounds, rect);
         break;
     }
+}
+
+- (void) scrollWheel: (NSEvent *) event {
+    NSView *documentView = [self documentView];
+    if (documentView == nil) {
+        [super scrollWheel: event];
+        return;
+    }
+
+    NSRect bounds = [documentView bounds];
+    NSRect visible = [documentView visibleRect];
+    CGFloat direction = [documentView isFlipped] ? -1 : 1;
+
+    visible.origin.x += [event deltaX] * [self horizontalLineScroll] * 3;
+    visible.origin.y +=
+            [event deltaY] * direction * [self verticalLineScroll] * 3;
+
+    if (visible.origin.y < bounds.origin.y)
+        visible.origin.y = bounds.origin.y;
+    if (visible.origin.x < bounds.origin.x)
+        visible.origin.x = bounds.origin.x;
+    if (NSMaxY(visible) > NSMaxY(bounds))
+        visible.origin.y = NSMaxY(bounds) - visible.size.height;
+    if (NSMaxX(visible) > NSMaxX(bounds))
+        visible.origin.x = NSMaxX(bounds) - visible.size.width;
+
+    [documentView scrollRectToVisible: visible];
 }
 
 - (void) _verticalScroll: (NSScroller *) scroller {

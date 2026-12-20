@@ -4,6 +4,7 @@
 #import <QuartzCore/CARenderer.h>
 #import "CALayerInternal.h"
 #import <OpenGL/CGLInternal.h>
+#include <math.h>
 
 @class CAMetalLayerInternal;
 
@@ -12,6 +13,10 @@
 @synthesize glContext = _glContext;
 
 - initWithFrame: (CGRect) rect {
+    self = [super init];
+    if (self == nil)
+        return nil;
+
     CGLError error;
 
     CGLPixelFormatAttribute attributes[1] = {
@@ -19,12 +24,20 @@
     };
     GLint numberOfVirtualScreens;
 
-    CGLChoosePixelFormat(attributes, &_pixelFormat, &numberOfVirtualScreens);
+    error = CGLChoosePixelFormat(attributes, &_pixelFormat, &numberOfVirtualScreens);
+    if (error != kCGLNoError) {
+        NSLog(@"CGLChoosePixelFormat failed with %d", error);
+        [self release];
+        return nil;
+    }
 
     if ((error = CGLCreateContext(_pixelFormat, NULL, &_glContext)) !=
-        kCGLNoError)
+        kCGLNoError) {
         NSLog(@"CGLCreateContext failed with %d in %s %d", error, __FILE__,
               __LINE__);
+        [self release];
+        return nil;
+    }
 
     _frame = rect;
 
@@ -37,9 +50,15 @@
 - (void) dealloc {
     [_timer invalidate];
     [_timer release];
+    // Layers can outlive their context. Clear the borrowed pointer while the
+    // context can still receive texture-cleanup requests from _setContext:.
+    if ([_layer _context] == self)
+        [_layer _setContext: nil];
     [_renderer release];
     CGLReleaseContext(_glContext);
-    CGLDestroyWindow(_cglWindow);
+    CGLReleasePixelFormat(_pixelFormat);
+    if (_cglWindow != NULL)
+        CGLDestroyWindow(_cglWindow);
     [_subwindow release];
     [_layer release];
     [super dealloc];
@@ -52,6 +71,10 @@
 
 - (void) setLayer: (CALayer *) layer {
     layer = [layer retain];
+    // Keep self-assignment intact, and do not detach a root that has already
+    // been rebound to another context while this one still retains it.
+    if (_layer != layer && [_layer _context] == self)
+        [_layer _setContext: nil];
     [_layer release];
     _layer = layer;
 
@@ -59,11 +82,23 @@
     [_renderer setLayer: layer];
 }
 
+// A transparent or hidden root layer still has a native child window.
+- (void) setHidden: (BOOL) hidden {
+    if (hidden)
+        [_subwindow hide];
+    else
+        [_subwindow show];
+}
+
 - (void) setSubwindow: (CGSubWindow*) subwindow
 {
     CGSubWindow* oldSubwindow = _subwindow;
 
     if (_cglWindow) {
+        // EGL defers destruction of a current surface. Unbind before releasing
+        // its native window so Mesa cannot retain a dangling wl_egl_window.
+        if (CGLGetCurrentContext() == _glContext && CGLSetCurrentContext(NULL) != kCGLNoError)
+            return;
         CGLDestroyWindow(_cglWindow);
     }
 
@@ -78,6 +113,9 @@
 }
 
 - (void) invalidate {
+    [_timer invalidate];
+    [_timer release];
+    _timer = nil;
 }
 
 - (void) assignTextureIdsToLayerTree: (CALayer *) layer {
@@ -93,16 +131,64 @@
         [self assignTextureIdsToLayerTree: child];
 }
 
+// A Metal layer is usually installed as some view's layer, and every view below
+// the topmost layer-backed one in a window contributes a sublayer, so the Metal
+// layer is rarely the context's root. Preparing only the root left a nested one
+// with whatever _setContext: allocated, whose contents glTextureStorage2D leaves
+// undefined, which the self-draw hook then composited verbatim.
+//
+// Only a CAMetalLayerInternal needs this, and for one with an empty queue
+// -prepareRender is a lock and an @synchronized, no GL work. The drawable pool
+// and its fd export live in -recreateDrawables, which only the property setters
+// call, so walking the tree cannot repeat that per frame.
+- (void) prepareMetalLayersInLayerTree: (CALayer *) layer {
+
+    if ([[layer class] isSubclassOfClass: [CAMetalLayerInternal class]]) {
+        CAMetalLayerInternal* mtl = (CAMetalLayerInternal*)layer;
+        [mtl prepareRender];
+    }
+
+    for (CALayer *child in layer.sublayers)
+        [self prepareMetalLayersInLayerTree: child];
+}
+
 - (void) renderLayer: (CALayer *) layer {
-    CGLContextMakeCurrentAndAttachToWindow(_glContext, _cglWindow);
+    _rendered = NO;
+    if ([_subwindow respondsToSelector: @selector(requiresMainThreadPresentation)] &&
+        [_subwindow requiresMainThreadPresentation] && ![NSThread isMainThread]) {
+        NSLog(@"This window backend requires OpenGL rendering on the main thread");
+        return;
+    }
+    CGLError error = CGLContextMakeCurrentAndAttachToWindow(_glContext, _cglWindow);
+    if (error != kCGLNoError) {
+        NSLog(@"Layer drawable attachment failed with CGL error %d", error);
+        return;
+    }
 
     glEnable(GL_DEPTH_TEST);
     glShadeModel(GL_SMOOTH);
 
-    GLint width = _frame.size.width;
-    GLint height = _frame.size.height;
+    CGFloat width = _frame.size.width;
+    CGFloat height = _frame.size.height;
+    if (!isfinite(width) || !isfinite(height) || width <= 0 || height <= 0 ||
+        width > 16384 || height > 16384) return;
 
-    glViewport(0, 0, width, height);
+    // A fractional-scale backend rounds its drawable allocation once. Repeating
+    // width*scale here can truncate to a different size and leave an edge stale.
+    CGSize pixels = [_subwindow respondsToSelector: @selector(drawablePixelSize)]
+        ? [_subwindow drawablePixelSize] : CGSizeZero;
+    if (CGSizeEqualToSize(pixels, CGSizeZero)) {
+        // Preserve the original API for older/native backends.
+        CGFloat scale = [_subwindow respondsToSelector: @selector(backingScaleFactor)]
+            ? [_subwindow backingScaleFactor] : 1.0;
+        if (!isfinite(scale) || scale <= 0 ||
+            ceil(width) * scale > 16384 || ceil(height) * scale > 16384) return;
+        pixels = CGSizeMake(floor(ceil(width) * scale), floor(ceil(height) * scale));
+    } else if (!isfinite(pixels.width) || !isfinite(pixels.height) ||
+        pixels.width < 1 || pixels.height < 1 ||
+        pixels.width > 16384 || pixels.height > 16384 ||
+        floor(pixels.width) != pixels.width || floor(pixels.height) != pixels.height) return;
+    glViewport(0, 0, (GLsizei)pixels.width, (GLsizei)pixels.height);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glOrtho(0, width, 0, height, -1, 1);
@@ -120,28 +206,57 @@
 
     [self assignTextureIdsToLayerTree: layer];
 
-    // this is where the Metal layer renders to an internal texture for us to use
-    if ([[layer class] isSubclassOfClass: [CAMetalLayerInternal class]]) {
-        CAMetalLayerInternal* mtl = (CAMetalLayerInternal*)layer;
-        [mtl prepareRender];
-    }
+    [self prepareMetalLayersInLayerTree: layer];
 
     [_renderer render];
+    _rendered = YES;
 }
 
 - (void) render {
     [self renderLayer: _layer];
 }
 
+static BOOL layerTreeNeedsAnotherFrame(CALayer *layer) {
+    if ([[layer animationKeys] count] > 0)
+        return YES;
+    // A Metal layer's frames arrive as presents from the app rather than as
+    // layer-tree mutations, so the tree stays animation-free between them and the
+    // animation check alone stops the timer after every present, costing a fresh
+    // timer and its first 1/60s delay each time.
+    if ([[layer class] isSubclassOfClass: [CAMetalLayerInternal class]] &&
+        [(CAMetalLayerInternal*)layer hasQueuedDrawables])
+        return YES;
+    for (CALayer *child in layer.sublayers)
+        if (layerTreeNeedsAnotherFrame(child))
+            return YES;
+    return NO;
+}
+
 - (void) timer: (NSTimer *) timer {
+    // Consume requests for this frame before callbacks can request another.
+    _renderRequested = NO;
     [_renderer beginFrameAtTime: CACurrentMediaTime() timeStamp: NULL];
 
     [self render];
 
     [_renderer endFrame];
+
+    // Animation frames aren't part of a view display pass, so present them here.
+    [self flush];
+
+    // beginFrameAtTime: drops finished animations. Once none are left, the frame
+    // just drawn shows the final values: stop until an animation is added again,
+    // or until a Metal layer has another present waiting to be composited,
+    // or unless callbacks requested a subsequent frame while rendering or presenting this one.
+    if (!_renderRequested && !layerTreeNeedsAnotherFrame(_layer)) {
+        [_timer invalidate];
+        [_timer release];
+        _timer = nil;
+    }
 }
 
 - (void) startTimerIfNeeded {
+    _renderRequested = YES;
     if (_timer == nil)
         _timer = [[NSTimer scheduledTimerWithTimeInterval: 1.0 / 60.0
                                                    target: self
@@ -155,7 +270,20 @@
 }
 
 - (void) flush {
-    CGLFlushDrawable(_glContext);
+    // Wayland geometry, EGL swap and parent commit must be one UI-thread
+    // transaction. Do not swap first then dispatch only presentation to main.
+    if ([_subwindow respondsToSelector: @selector(requiresMainThreadPresentation)] &&
+        [_subwindow requiresMainThreadPresentation] && ![NSThread isMainThread]) {
+        static int warned;
+        if (!__sync_lock_test_and_set(&warned, 1))
+            NSLog(@"This window backend requires OpenGL presentation on the main thread");
+        return;
+    }
+    if (!_rendered) return;
+    _rendered = NO;
+    if (CGLFlushDrawable(_glContext) == kCGLNoError &&
+        [_subwindow respondsToSelector: @selector(flush)])
+        [_subwindow flush];
 }
 
 @end

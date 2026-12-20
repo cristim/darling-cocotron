@@ -21,6 +21,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Onyx2D/O2ColorSpace.h>
 
 const CFStringRef kCGColorSpaceDisplayP3 = CFSTR("kCGColorSpaceDisplayP3");
+const CFStringRef kCGColorSpaceExtendedDisplayP3 =
+        CFSTR("kCGColorSpaceExtendedDisplayP3");
+const CFStringRef kCGColorSpaceLinearDisplayP3 =
+        CFSTR("kCGColorSpaceLinearDisplayP3");
+const CFStringRef kCGColorSpaceExtendedLinearDisplayP3 =
+        CFSTR("kCGColorSpaceExtendedLinearDisplayP3");
 const CFStringRef kCGColorSpaceGenericGray = CFSTR("kCGColorSpaceGenericGray");
 const CFStringRef kCGColorSpaceGenericRGB = CFSTR("kCGColorSpaceGenericRGB");
 const CFStringRef kCGColorSpaceGenericCMYK = CFSTR("kCGColorSpaceGenericCMYK");
@@ -37,6 +43,7 @@ const CFStringRef kCGColorSpaceACESCGLinear =
         CFSTR("kCGColorSpaceACESCGLinear");
 const CFStringRef kCGColorSpaceITUR_709 = CFSTR("kCGColorSpaceITUR_709");
 const CFStringRef kCGColorSpaceITUR_2020 = CFSTR("kCGColorSpaceITUR_2020");
+const CFStringRef kCGColorSpaceITUR_2100_PQ = CFSTR("kCGColorSpaceITUR_2100_PQ");
 const CFStringRef kCGColorSpaceROMMRGB = CFSTR("kCGColorSpaceROMMRGB");
 const CFStringRef kCGColorSpaceDCIP3 = CFSTR("kCGColorSpaceDCIP3");
 const CFStringRef kCGColorSpaceExtendedSRGB =
@@ -84,4 +91,58 @@ size_t CGColorSpaceGetNumberOfComponents(CGColorSpaceRef self) {
 
 CGColorSpaceRef CGColorSpaceCreateWithName(CFStringRef name) {
     return (CGColorSpaceRef) O2ColorSpaceCreateWithName(name);
+}
+
+CFStringRef CGColorSpaceGetName(CGColorSpaceRef colorSpace) {
+    return O2ColorSpaceGetName((O2ColorSpaceRef)colorSpace);
+}
+
+CFStringRef CGColorSpaceCopyName(CGColorSpaceRef colorSpace) {
+    CFStringRef name = CGColorSpaceGetName(colorSpace);
+    if (name != NULL)
+        CFRetain(name);
+    return name;
+}
+
+typedef struct {
+    const CFStringRef *name;
+    const CFStringRef *extended;
+    const CFStringRef *extendedLinear;
+} CGColorSpaceRangeForms;
+
+static const CGColorSpaceRangeForms rangeForms[] = {
+    {&kCGColorSpaceSRGB, &kCGColorSpaceExtendedSRGB, &kCGColorSpaceExtendedLinearSRGB},
+    {&kCGColorSpaceExtendedSRGB, &kCGColorSpaceExtendedSRGB, &kCGColorSpaceExtendedLinearSRGB},
+    {&kCGColorSpaceLinearSRGB, &kCGColorSpaceExtendedLinearSRGB, &kCGColorSpaceExtendedLinearSRGB},
+    {&kCGColorSpaceExtendedLinearSRGB, &kCGColorSpaceExtendedLinearSRGB, &kCGColorSpaceExtendedLinearSRGB},
+    {&kCGColorSpaceDisplayP3, &kCGColorSpaceExtendedDisplayP3, &kCGColorSpaceExtendedLinearDisplayP3},
+    {&kCGColorSpaceExtendedDisplayP3, &kCGColorSpaceExtendedDisplayP3, &kCGColorSpaceExtendedLinearDisplayP3},
+    {&kCGColorSpaceLinearDisplayP3, &kCGColorSpaceExtendedLinearDisplayP3, &kCGColorSpaceExtendedLinearDisplayP3},
+    {&kCGColorSpaceExtendedLinearDisplayP3, &kCGColorSpaceExtendedLinearDisplayP3, &kCGColorSpaceExtendedLinearDisplayP3},
+};
+
+static const CGColorSpaceRangeForms *rangeFormsForSpace(CGColorSpaceRef space) {
+    CFStringRef name = CGColorSpaceGetName(space);
+    if (name == NULL)
+        return NULL;
+    for (size_t i = 0; i < sizeof(rangeForms) / sizeof(rangeForms[0]); i++) {
+        if (CFEqual(name, *rangeForms[i].name))
+            return &rangeForms[i];
+    }
+    return NULL;
+}
+
+CGColorSpaceRef CGColorSpaceCreateExtended(CGColorSpaceRef space) {
+    const CGColorSpaceRangeForms *forms = rangeFormsForSpace(space);
+    return forms ? CGColorSpaceCreateWithName(*forms->extended) : NULL;
+}
+
+CGColorSpaceRef CGColorSpaceCreateExtendedLinearized(CGColorSpaceRef space) {
+    const CGColorSpaceRangeForms *forms = rangeFormsForSpace(space);
+    return forms ? CGColorSpaceCreateWithName(*forms->extendedLinear) : NULL;
+}
+
+bool CGColorSpaceUsesExtendedRange(CGColorSpaceRef space) {
+    const CGColorSpaceRangeForms *forms = rangeFormsForSpace(space);
+    return forms != NULL && forms->name == forms->extended;
 }

@@ -15,7 +15,9 @@ include_directories(
 )
 
 set(CoreText_sources
+	CTAdaptiveImageGlyph.m
 	CTFont.m
+	CTGlyphInfo.m
 	CTParagraphStyle.m
 	CTStringATtributes.m
 	CTFontCollection.m
@@ -25,8 +27,9 @@ set(CoreText_sources
 	CTFrameSetter.m
 	CTLine.m
 	CTRun.m
+	CTRunDelegate.c
+	CTTypesetter.m
 	KTFont.m
-	KTFont_FT.m
 	constants.c
 	stubs.c
 )

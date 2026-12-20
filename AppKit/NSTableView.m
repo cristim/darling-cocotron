@@ -132,9 +132,21 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
         _editedRow = -1;
         _numberOfRows = -1;
         _draggingRow = -1;
+        _draggingSourceMaskLocal = NSDragOperationEvery;
+        _draggingSourceMaskNonLocal = NSDragOperationNone;
+        // Nibs archive "every operation" as -1; NSDragOperationEvery is 32 bits wide here.
+        if ([keyed containsValueForKey: @"NSDraggingSourceMaskForLocal"])
+            _draggingSourceMaskLocal = (NSDragOperation) [keyed
+                    decodeIntegerForKey: @"NSDraggingSourceMaskForLocal"] &
+                    NSDragOperationEvery;
+        if ([keyed containsValueForKey: @"NSDraggingSourceMaskForNonLocal"])
+            _draggingSourceMaskNonLocal = (NSDragOperation) [keyed
+                    decodeIntegerForKey: @"NSDraggingSourceMaskForNonLocal"] &
+                    NSDragOperationEvery;
 
         // row background and grid attributes for OS X >= 10.3
         _alternatingRowBackground = (flags & 0x00800000) ? YES : NO;
+        _floatsGroupRows = YES;
         if ([keyed containsValueForKey: @"NSGridStyleMask"])
             _gridStyleMask = [keyed decodeIntForKey: @"NSGridStyleMask"];
         else
@@ -159,6 +171,8 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
     _editedRow = -1;
     _numberOfRows = -1;
     _draggingRow = -1;
+    _draggingSourceMaskLocal = NSDragOperationEvery;
+    _draggingSourceMaskNonLocal = NSDragOperationNone;
 
     _allowsColumnReordering = YES;
     _allowsColumnResizing = YES;
@@ -186,6 +200,7 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
     // row background and grid attributes for OS X >= 10.3
     _alternatingRowBackground = NO;
     _gridStyleMask = NSTableViewGridNone;
+    _floatsGroupRows = YES;
 
     return self;
 }
@@ -262,6 +277,21 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
     return _selectionHighlightStyle;
 }
 
+- (BOOL) floatsGroupRows {
+    return _floatsGroupRows;
+}
+
+- (NSTableViewRowSizeStyle) rowSizeStyle {
+    return _rowSizeStyle;
+}
+
+// Darling has no sidebar size setting; Medium is macOS's out-of-the-box choice.
+- (NSTableViewRowSizeStyle) effectiveRowSizeStyle {
+    if (_rowSizeStyle == NSTableViewRowSizeStyleDefault)
+        return NSTableViewRowSizeStyleMedium;
+    return _rowSizeStyle;
+}
+
 - (BOOL) allowsColumnReordering {
     return _allowsColumnReordering;
 }
@@ -284,6 +314,10 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
 
 - (BOOL) allowsColumnSelection {
     return _allowsColumnSelection;
+}
+
+- (BOOL) allowsTypeSelect {
+    return _allowsTypeSelect;
 }
 
 - (BOOL) autosaveTableColumns {
@@ -363,11 +397,29 @@ const CGFloat NSTableViewDefaultRowHeight = 16.0f;
     return nil;
 }
 
+// Apple gives no heights for the small, medium and large styles; use the line
+// height of the system font for the matching control size.
+static CGFloat styledRowHeight(NSTableViewRowSizeStyle style) {
+    NSControlSize size = NSControlSizeRegular;
+
+    if (style == NSTableViewRowSizeStyleSmall)
+        size = NSControlSizeSmall;
+    else if (style == NSTableViewRowSizeStyleLarge)
+        size = NSControlSizeLarge;
+    return [[NSFont systemFontOfSize: [NSFont systemFontSizeForControlSize: size]]
+            defaultLineHeightForFont];
+}
+
+- (CGFloat) _effectiveRowHeight {
+    return _rowSizeStyle == NSTableViewRowSizeStyleCustom ? _standardRowHeight
+                                                          : _styledRowHeight;
+}
+
 static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     if (index < self->_rowHeightsCount)
         return self->_rowHeights[index];
 
-    return self->_standardRowHeight;
+    return [self _effectiveRowHeight];
 }
 
 - (NSRect) rectOfRow: (NSInteger) row {
@@ -605,7 +657,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         _standardRowHeight = 0.;
 
     for (i = 0; i < _rowHeightsCount; i++)
-        _rowHeights[i] = _standardRowHeight;
+        _rowHeights[i] = [self _effectiveRowHeight];
 
     [self tile];
 }
@@ -665,6 +717,10 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     _allowsColumnSelection = flag;
 }
 
+- (void) setAllowsTypeSelect: (BOOL) flag {
+    _allowsTypeSelect = flag;
+}
+
 - (void) setAutosaveTableColumns: (BOOL) flag {
     NSUnimplementedMethod();
 }
@@ -683,6 +739,17 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 {
     _selectionHighlightStyle = value;
     [self setNeedsDisplay: YES];
+}
+
+- (void) setFloatsGroupRows: (BOOL) flag {
+    _floatsGroupRows = flag;
+}
+
+- (void) setRowSizeStyle: (NSTableViewRowSizeStyle) style {
+    _rowSizeStyle = style;
+    if (style != NSTableViewRowSizeStyleCustom)
+        _styledRowHeight = styledRowHeight([self effectiveRowSizeStyle]);
+    [self tile];
 }
 
 // the appkit dox are pretty vague on these two. should they trigger a redraw or
@@ -1043,22 +1110,45 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 }
 
 - (void) selectColumn: (NSInteger) column byExtendingSelection: (BOOL) extend {
-    NSTableColumn *tableColumn = [_tableColumns objectAtIndex: column];
+    [self selectColumnIndexes: [NSIndexSet indexSetWithIndex: column]
+         byExtendingSelection: extend];
+}
 
-    // selecting a column deselects all rows
-    [self selectRowIndexes: [NSIndexSet indexSet] byExtendingSelection: NO];
+- (void) selectColumnIndexes: (NSIndexSet *) indexes
+        byExtendingSelection: (BOOL) extend
+{
+    // Like selectRowIndexes:, out-of-range indexes leave the selection untouched.
+    if ([indexes count] > 0 && [indexes lastIndex] >= [_tableColumns count])
+        return;
+
+    // Selecting a column deselects all rows. Not through selectRowIndexes:, which
+    // also clears the columns and, without allowsEmptySelection, re-selects row 0.
+    if ([_selectedRowIndexes count] > 0) {
+        [self willChangeValueForKey: @"selectedRowIndexes"];
+        [_selectedRowIndexes release];
+        _selectedRowIndexes = [[NSIndexSet alloc] init];
+        [self didChangeValueForKey: @"selectedRowIndexes"];
+    }
 
     if (extend == NO)
         [_selectedColumns removeAllObjects];
 
-    if ([_selectedColumns containsObject: tableColumn] == NO) {
-        if ([self delegateShouldSelectTableColumn: tableColumn] == YES)
+    for (NSUInteger i = [indexes firstIndex]; i != NSNotFound;
+         i = [indexes indexGreaterThanIndex: i]) {
+        NSTableColumn *tableColumn = [_tableColumns objectAtIndex: i];
+
+        if (![_selectedColumns containsObject: tableColumn] &&
+            [self delegateShouldSelectTableColumn: tableColumn])
             [_selectedColumns addObject: tableColumn];
     }
 
     [self noteSelectionDidChange];
     [self setNeedsDisplay: YES];
     [_headerView setNeedsDisplay: YES];
+}
+
+- (NSIndexSet *) columnIndexesInRect: (NSRect) rect {
+    return [NSIndexSet indexSetWithIndexesInRange: [self columnsInRect: rect]];
 }
 
 - (void) deselectRow: (NSInteger) row {
@@ -1124,7 +1214,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
         }
     } else {
         while (row != NSNotFound) {
-            _rowHeights[row] = _standardRowHeight;
+            _rowHeights[row] = [self _effectiveRowHeight];
             row = [indexSet indexGreaterThanIndex: row];
         }
     }
@@ -1201,7 +1291,7 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     [_headerView setFrameSize: rect.size];
 
     [[self enclosingScrollView]
-            setVerticalLineScroll: _standardRowHeight +
+            setVerticalLineScroll: [self _effectiveRowHeight] +
                                    _intercellSpacing.height];
 
     [self setNeedsDisplay: YES];
@@ -1352,9 +1442,9 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
                     rectToFill.size.height; // This is for beyond the loop.
             heightFilled = rectToFill.origin.y;
         }
-        if (_standardRowHeight > 0.) {
+        if ([self _effectiveRowHeight] > 0.) {
             rectToFill.size.height =
-                    _standardRowHeight + _intercellSpacing.height;
+                    [self _effectiveRowHeight] + _intercellSpacing.height;
             while (heightFilled < clipRect.size.height) {
                 [(NSColor *) [rowColors objectAtIndex: i % colorCount] setFill];
                 NSRectFill(rectToFill);
@@ -1403,9 +1493,9 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
             [line lineToPoint: NSMakePoint(x + clipRect.size.width, y)];
         }
 
-        if (_standardRowHeight > 0.0) {
+        if ([self _effectiveRowHeight] > 0.0) {
             while (y < clipRect.size.height) {
-                y += _standardRowHeight + _intercellSpacing.height;
+                y += [self _effectiveRowHeight] + _intercellSpacing.height;
                 [line moveToPoint: NSMakePoint(clipRect.origin.x, y)];
                 [line lineToPoint: NSMakePoint(clipRect.origin.x +
                                                        clipRect.size.width,
@@ -1958,8 +2048,17 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     [self tile];
 }
 
+- (void) setDraggingSourceOperationMask: (NSDragOperation) mask
+                               forLocal: (BOOL) isLocal
+{
+    if (isLocal)
+        _draggingSourceMaskLocal = mask;
+    else
+        _draggingSourceMaskNonLocal = mask;
+}
+
 - (NSDragOperation) draggingSourceOperationMaskForLocal: (BOOL) isLocal {
-    return NSDragOperationCopy;
+    return isLocal ? _draggingSourceMaskLocal : _draggingSourceMaskNonLocal;
 }
 
 - (NSInteger) _getDraggedRow: (id<NSDraggingInfo>) info {
@@ -2089,5 +2188,15 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
 @end
 
 @implementation NSTableView (Bindings)
+
+@end
+
+@implementation NSTableView (NSTableViewStyle)
+
+// Private AppKit: the insets a table view style adds around its rows. Cocotron
+// has only the plain style.
+- (NSEdgeInsets) _styleContentInsets {
+    return NSEdgeInsetsMake(0, 0, 0, 0);
+}
 
 @end

@@ -54,14 +54,13 @@ typedef enum {
     NSFontAntialiasedIntegerAdvancementsRenderingMode,
 } NSFontRenderingMode;
 
-@interface NSFont : NSObject <NSCopying> {
+@interface NSFont : NSObject <NSCopying, NSSecureCoding> {
     NSString *_name;
     CGFloat _pointSize;
     CGFloat _matrix[6];
     NSStringEncoding _encoding;
 
     CGFontRef _cgFont;
-    CTFontRef _ctFont;
 }
 
 + (CGFloat) systemFontSize;

@@ -78,6 +78,7 @@ set(CoreGraphics_sources
 	CGDisplayConfiguration.m
 	CGDisplayStream.m
 	src/CGEvent.c
+	src/CGColorMatching.c
 	src/stubs.c
 	CGFont.m
 	CGFunction.m
@@ -138,9 +139,18 @@ add_framework(CoreGraphics
 		IOKit
 )
 
+# Since macOS 14 the CoreGraphics Swift overlay is part of CoreGraphics.framework, so apps bind symbols such as
+# $sSo12CGContextRefa12CoreGraphicsE7addLine2toySo7CGPointV_tF to CoreGraphics. Re-export the overlay from
+# src/external/swift (installed as /usr/lib/swift/libswiftCoreGraphics.dylib) so those binds resolve.
+set_property(TARGET CoreGraphics APPEND_STRING PROPERTY
+	LINK_FLAGS " -Wl,-reexport_library,${CMAKE_SOURCE_DIR}/src/external/swift/libswiftCoreGraphics.dylib ")
+
+# NSBundle finds the backends through the framework's Resources link.
+InstallSymlink("Versions/Current/Resources" "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/CoreGraphics.framework/Resources")
+
 function(add_backend name)
 	cmake_parse_arguments(BACKEND "" "INFO_PLIST" "SOURCES;DEPENDENCIES;RESOURCES" ${ARGN})
-	set(path "/System/Library/Frameworks/CoreGraphics.framework/Versions/C/Resources/Backends/${name}.backend/Contents")
+	set(path "/System/Library/Frameworks/CoreGraphics.framework/Versions/${FRAMEWORK_VERSION}/Resources/Backends/${name}.backend/Contents")
 	set(DYLIB_INSTALL_NAME "${path}/MacOS/${name}")
 
 	add_darling_library(${name}_cgbackend SHARED ${BACKEND_SOURCES})
@@ -169,3 +179,4 @@ function(add_backend name)
 endfunction(add_backend)
 
 add_subdirectory(X11.backend)
+add_subdirectory(Wayland.backend)

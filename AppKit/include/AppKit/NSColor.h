@@ -27,8 +27,17 @@ typedef NSString *NSColorListName;
 typedef NSString *NSColorName;
 typedef NSString *NSColorSpaceName;
 
+typedef NS_ENUM(NSInteger, NSColorType) {
+    NSColorTypeComponentBased = 0,
+    NSColorTypePattern = 1,
+    NSColorTypeCatalog = 2,
+};
+
 @class NSImage;
 @class NSPasteboard;
+
+@class NSColorSpace;
+@class NSAppearance;
 
 @interface NSColor : NSObject <NSCopying, NSCoding> {
     NSColorListName _catalogName;
@@ -36,7 +45,28 @@ typedef NSString *NSColorSpaceName;
     NSImage *_pattern;
 }
 
++ (NSColor *) colorWithCGColor: (CGColorRef) color;
++ (NSColor *) colorWithColorSpace: (NSColorSpace *) space
+                       components: (const CGFloat *) components
+                            count: (NSInteger) count;
+
 @property(class, strong, readonly) NSColor *labelColor;
+@property(class, strong, readonly) NSColor *secondaryLabelColor;
+@property(class, strong, readonly) NSColor *tertiaryLabelColor;
+@property(class, strong, readonly) NSColor *quaternaryLabelColor;
+@property(class, strong, readonly) NSColor *systemRedColor;
+@property(class, strong, readonly) NSColor *systemGreenColor;
+@property(class, strong, readonly) NSColor *systemBlueColor;
+@property(class, strong, readonly) NSColor *systemOrangeColor;
+@property(class, strong, readonly) NSColor *systemYellowColor;
+@property(class, strong, readonly) NSColor *systemBrownColor;
+@property(class, strong, readonly) NSColor *systemPinkColor;
+@property(class, strong, readonly) NSColor *systemPurpleColor;
+@property(class, strong, readonly) NSColor *systemGrayColor;
+@property(class, strong, readonly) NSColor *systemTealColor;
+@property(class, strong, readonly) NSColor *systemIndigoColor;
+@property(class, strong, readonly) NSColor *systemMintColor;
+@property(class, strong, readonly) NSColor *systemCyanColor;
 
 @property(class, strong, readonly) NSColor *textColor;
 @property(class, strong, readonly) NSColor *selectedTextColor;
@@ -120,6 +150,7 @@ typedef NSString *NSColorSpaceName;
 @property(copy, readonly) NSColorName colorNameComponent;
 
 @property(readonly) CGColorRef CGColor;
+@property(readonly) NSColorType type;
 
 @property(class) BOOL ignoresAlpha;
 @property(copy, readonly) NSColorSpaceName colorSpaceName;
@@ -199,6 +230,10 @@ typedef NSString *NSColorSpaceName;
                          green: (CGFloat) green
                           blue: (CGFloat) blue
                          alpha: (CGFloat) alpha;
++ (NSColor *) colorWithDisplayP3Red: (CGFloat) red
+                              green: (CGFloat) green
+                               blue: (CGFloat) blue
+                              alpha: (CGFloat) alpha;
 + (NSColor *) colorWithDeviceHue: (CGFloat) hue
                       saturation: (CGFloat) saturation
                       brightness: (CGFloat) brightness
@@ -224,6 +259,13 @@ typedef NSString *NSColorSpaceName;
 
 + (NSColor *) colorWithCatalogName: (NSString *) catalogName
                          colorName: (NSString *) colorName;
+
++ (NSColor *) colorNamed: (NSColorName) name;
++ (NSColor *) colorNamed: (NSColorName) name bundle: (NSBundle *) bundle;
+NS_ASSUME_NONNULL_BEGIN
++ (NSColor *) colorWithName: (nullable NSColorName) colorName
+              dynamicProvider: (NSColor * (^)(NSAppearance *appearance)) dynamicProvider;
+NS_ASSUME_NONNULL_END
 
 + (NSColor *) colorFromPasteboard: (NSPasteboard *) pasteboard;
 
@@ -283,4 +325,8 @@ typedef NSString *NSColorSpaceName;
 
 - (void) writeToPasteboard: (NSPasteboard *) pasteboard;
 
+@end
+
+@interface NSColor (NSColorSpaceConversion)
+- (NSColor *) colorUsingColorSpace: (NSColorSpace *) space;
 @end

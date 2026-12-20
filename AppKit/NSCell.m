@@ -280,7 +280,7 @@ NSNotificationName NSControlTintDidChangeNotification = @"NSControlTintDidChange
         [self setFormatter: [keyed decodeObjectForKey: @"NSFormatter"]];
 
         if (_font == nil)
-            _font = [[NSFont userFontOfSize: 13 - _controlSize * 2] retain];
+            _font = [[NSFont userFontOfSize: [NSFont systemFontSizeForControlSize: _controlSize]] retain];
     } else {
         NSInteger version = [coder versionForClassName: @"NSCell"];
         if (version < 54)
@@ -335,7 +335,7 @@ NSNotificationName NSControlTintDidChangeNotification = @"NSControlTintDidChange
         [self setRepresentedObject: o3];
 
         // Is this correct?
-        _font = [[NSFont userFontOfSize: 13 - _controlSize * 2] retain];
+        _font = [[NSFont userFontOfSize: [NSFont systemFontSizeForControlSize: _controlSize]] retain];
     }
     return self;
 }
@@ -412,6 +412,7 @@ NSNotificationName NSControlTintDidChangeNotification = @"NSControlTintDidChange
     [_formatter release];
     [_representedObject release];
     [_identifier release];
+    [_cellMenu release];
     [super dealloc];
 }
 
@@ -423,8 +424,19 @@ NSNotificationName NSControlTintDidChangeNotification = @"NSControlTintDidChange
     copy->_image = [_image retain];
     copy->_formatter = [_formatter retain];
     copy->_representedObject = [_representedObject retain];
+    copy->_cellMenu = [_cellMenu retain];
 
     return copy;
+}
+
+- (NSMenu *) menu {
+    return _cellMenu;
+}
+
+- (void) setMenu: (NSMenu *) menu {
+    menu = [menu retain];
+    [_cellMenu release];
+    _cellMenu = menu;
 }
 
 - (NSView *) controlView {
@@ -690,6 +702,14 @@ NSNotificationName NSControlTintDidChangeNotification = @"NSControlTintDidChange
 
 - (NSBackgroundStyle) backgroundStyle {
     return _backgroundStyle;
+}
+
+- (NSBackgroundStyle) interiorBackgroundStyle {
+    return _backgroundStyle;
+}
+
+- (void) setInteriorBackgroundStyle: (NSBackgroundStyle) value {
+    _backgroundStyle = value;
 }
 
 - (void) setControlView: (NSView *) view {
@@ -971,7 +991,7 @@ NSNotificationName NSControlTintDidChangeNotification = @"NSControlTintDidChange
 - (void) setControlSize: (NSControlSize) size {
     _controlSize = size;
     [_font release];
-    _font = [[NSFont userFontOfSize: 13 - _controlSize * 2] retain];
+    _font = [[NSFont userFontOfSize: [NSFont systemFontSizeForControlSize: _controlSize]] retain];
     if ([[self controlView] respondsToSelector: @selector(updateCell:)]) {
         [[self controlView] performSelector: @selector(updateCell:)
                                  withObject: self];
@@ -1313,6 +1333,13 @@ static NSString *NSStringFromCellType(NSCellType type) {
 - (void) _validateEditing: (id)unknown
 {
     // required by ibtool
+}
+
+- (NSMenu *) menuForEvent: (NSEvent *) event
+                   inRect: (NSRect) rect
+                   ofView: (NSView *) view
+{
+    return [self menu];
 }
 
 @end

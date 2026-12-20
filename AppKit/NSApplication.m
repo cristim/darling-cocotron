@@ -28,6 +28,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSImageView.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
+#import <AppKit/NSKeyValueBinding.h>
+#import <AppKit/NSObject+BindingSupport.h>
 #import <AppKit/NSModalSessionX.h>
 #import <AppKit/NSNibLoading.h>
 #import <AppKit/NSPageLayout.h>
@@ -36,12 +38,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSScreen.h>
 #import <AppKit/NSSheetContext.h>
 #import <AppKit/NSSpellChecker.h>
+#import <AppKit/NSStoryboard-Private.h>
 #import <AppKit/NSSystemInfoPanel.h>
 #import <AppKit/NSWindow-Private.h>
 #import <AppKit/NSWorkspace.h>
-#import <CoreGraphics/CGWindow.h>
+#import <CoreGraphics/CGWindowPrivate.h>
 #import <objc/message.h>
 #import <pthread.h>
+#import <stdatomic.h>
+
+@interface NSEvent (LocalMonitorsInternal)
++ (NSEvent *) _filterEventWithLocalMonitors: (NSEvent *) event;
+@end
 
 const NSRunLoopMode NSModalPanelRunLoopMode = @"NSModalPanelRunLoopMode";
 const NSRunLoopMode NSEventTrackingRunLoopMode = @"NSEventTrackingRunLoopMode";
@@ -50,6 +58,8 @@ const NSNotificationName NSApplicationWillFinishLaunchingNotification =
         @"NSApplicationWillFinishLaunchingNotification";
 const NSNotificationName NSApplicationDidFinishLaunchingNotification =
         @"NSApplicationDidFinishLaunchingNotification";
+const NSNotificationName NSApplicationDidFinishRestoringWindowsNotification =
+        @"NSApplicationDidFinishRestoringWindowsNotification";
 
 const NSNotificationName NSApplicationWillBecomeActiveNotification =
         @"NSApplicationWillBecomeActiveNotification";
@@ -102,6 +112,30 @@ NSApplication *NSApp = nil;
 @end
 
 @implementation NSApplication
+
+- (NSUserInterfaceLayoutDirection) userInterfaceLayoutDirection {
+    // Use the app's selected localization, not the user's regional locale:
+    // an app without an RTL localization still presents its LTR interface.
+    NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+    if (language != nil &&
+        [NSLocale characterDirectionForLanguage: language] ==
+                NSLocaleLanguageDirectionRightToLeft) {
+        return NSUserInterfaceLayoutDirectionRightToLeft;
+    }
+    return NSUserInterfaceLayoutDirectionLeftToRight;
+}
+
+@synthesize appearance = _appearance;
+
+- (NSAppearance *) effectiveAppearance {
+    static NSAppearance *aqua = nil;
+
+    if (_appearance != nil)
+        return _appearance;
+    if (aqua == nil)
+        aqua = [[NSAppearance appearanceNamed: NSAppearanceNameAqua] retain];
+    return aqua;
+}
 
 + (NSApplication *) sharedApplication {
     if (NSApp == nil) {
@@ -195,13 +229,16 @@ NSApplication *NSApp = nil;
     return _windows;
 }
 
+// Window numbers come from CGWindow's registry, so look the number up there.
+// Asking every window for its number instead would create a platform window
+// for each window that doesn't have one yet, now on every mouse event too.
 - (NSWindow *) windowWithWindowNumber: (NSInteger) number {
-    for (NSWindow *window in _windows) {
-        if ([window windowNumber] == number) {
-            return window;
-        }
-    }
-    return nil;
+    NSWindow *window = [[CGWindow windowWithWindowNumber: number] delegate];
+
+    if (window == nil ||
+        [_windows indexOfObjectIdenticalTo: window] == NSNotFound)
+        return nil;
+    return window;
 }
 
 - (NSMenu *) mainMenu {
@@ -401,6 +438,26 @@ NSApplication *NSApp = nil;
     }
 }
 
+- (BOOL) isAutomaticCustomizeTouchBarMenuItemEnabled {
+    return _automaticCustomizeTouchBarMenuItemEnabled;
+}
+
+- (void) setAutomaticCustomizeTouchBarMenuItemEnabled: (BOOL) enabled {
+    _automaticCustomizeTouchBarMenuItemEnabled = enabled;
+}
+
+- (NSInteger) contextID {
+    return CGSMainConnectionID();
+}
+
+- (BOOL) isDefaultHelpBookSearchEnabled {
+    return _defaultHelpBookSearchEnabled;
+}
+
+- (void) setDefaultHelpBookSearchEnabled: (BOOL) enabled {
+    _defaultHelpBookSearchEnabled = enabled;
+}
+
 - (void) setMenu: (NSMenu *) menu {
     [self setMainMenu: menu];
 }
@@ -516,12 +573,45 @@ NSApplication *NSApp = nil;
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
     id nsOpen = [defaults objectForKey: @"NSOpen"];
-    NSArray *openFiles = nil;
+    NSMutableArray *openFiles = [NSMutableArray array];
 
     if ([nsOpen isKindOfClass: [NSString class]] && [nsOpen length]) {
-        openFiles = [NSArray arrayWithObject: nsOpen];
+        [openFiles addObject: nsOpen];
     } else if ([nsOpen isKindOfClass: [NSArray class]]) {
-        openFiles = nsOpen;
+        [openFiles addObjectsFromArray: nsOpen];
+    }
+
+    if ([openFiles count] == 0) {
+        /* Launch Services passes documents to open in the NSOpen user default. Apps launched directly,
+         * which is how Darling launches them, never get NSOpen set, so every document named on the command
+         * line was dropped and the app came up with no windows and no error. Fall back to the process
+         * arguments so "App file" opens the file. NSProcessInfo has no argv accessor, so read procfs. */
+        NSMutableArray *arguments = [NSMutableArray array];
+        FILE *cmdline = fopen("/proc/self/cmdline", "rb");
+        if (cmdline != NULL) {
+            char buffer[4096];
+            size_t got = fread(buffer, 1, sizeof(buffer) - 1, cmdline);
+            fclose(cmdline);
+            buffer[got] = '\0';
+            size_t start = 0;
+            for (size_t i = 0; i <= got; i++) {
+                if (buffer[i] == '\0' || i == got) {
+                    if (i > start)
+                        [arguments addObject: [[NSString alloc] initWithBytes: buffer + start
+                                                                      length: i - start
+                                                                    encoding: NSUTF8StringEncoding]];
+                    start = i + 1;
+                }
+            }
+        }
+
+        // argv[0] is the executable; anything starting with "-" is a switch, not a document.
+        for (NSUInteger i = 1; i < [arguments count]; i++) {
+            NSString *argument = [arguments objectAtIndex: i];
+            if ([argument length] > 0 && ![argument hasPrefix: @"-"])
+                [openFiles addObject: argument];
+        }
+        [arguments release];
     }
 
     if ([openFiles count] == 0) {
@@ -716,10 +806,19 @@ NSApplication *NSApp = nil;
 }
 
 - (void) sendEvent: (NSEvent *) event {
+    event = [NSEvent _filterEventWithLocalMonitors: event];
+    if (event == nil)
+        return;
+
     if ([event type] == NSKeyDown) {
         unsigned modifierFlags = [event modifierFlags];
 
-        if (modifierFlags & (NSCommandKeyMask | NSAlternateKeyMask))
+        // The classic Mac clipboard and editing bindings (Ctrl-C/X/V/A/E, Ctrl-Left/Right,
+        // ...) are Control-based, not Command-based, so Control has to reach menu key
+        // equivalents alongside Command and Option. Without it, Edit-menu Copy/Paste only
+        // respond to the mouse: Ctrl-C inserted a control character instead of copying.
+        if (modifierFlags &
+            (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask))
             if ([self _performKeyEquivalent: event])
                 return;
     }
@@ -729,7 +828,17 @@ NSApplication *NSApp = nil;
 
 // This method is used by NSWindow
 - (void) _displayAllWindowsIfNeeded {
-    [[NSApp windows] makeObjectsPerformSelector: @selector(displayIfNeeded)];
+    // Constraint/layout callbacks may close windows or open new ones.
+    NSArray *windows = [[NSApp windows] copy];
+    @try {
+        for (NSWindow *window in windows) {
+            if ([window isVisible] && ![window isMiniaturized])
+                [[window _backgroundView] layoutSubtreeIfNeeded];
+            [window displayIfNeeded];
+        }
+    } @finally {
+        [windows release];
+    }
 }
 
 - (NSEvent *) nextEventMatchingMask: (NSEventMask) mask
@@ -888,6 +997,14 @@ NSApplication *NSApp = nil;
 }
 
 - (BOOL) sendAction: (SEL) action to: target from: sender {
+    // Choosing a menu item whose value is bound and that has no action toggles
+    // its state; the binding writes the new value to the bound object.
+    if (action == NULL && [sender isKindOfClass: [NSMenuItem class]] &&
+        [sender _binderForBinding: NSValueBinding] != nil) {
+        [sender setState: [sender state] == NSOnState ? NSOffState : NSOnState];
+        return YES;
+    }
+
     if ([target respondsToSelector: action]) {
         [target performSelector: action withObject: sender];
         return YES;
@@ -925,8 +1042,29 @@ NSApplication *NSApp = nil;
     [_windows makeObjectsPerformSelector: @selector(update)];
 }
 
+// There are no other Darling applications to take activation from, so activating
+// means making a window key again, which asks the platform for input focus: the
+// key window, else the main window, else the frontmost window that can become key.
 - (void) activateIgnoringOtherApps: (BOOL) flag {
-    NSUnimplementedMethod();
+    NSWindow *window = _keyWindow;
+
+    if (![window isVisible])
+        window = _mainWindow;
+    if (![window isVisible]) {
+        window = nil;
+        for (NSWindow *check in [self orderedWindows]) {
+            if ([check isVisible] && [check canBecomeKeyWindow]) {
+                window = check;
+                break;
+            }
+        }
+    }
+
+    [window makeKeyAndOrderFront: self];
+}
+
+- (void) activate {
+    [self activateIgnoringOtherApps: NO];
 }
 
 - (void) deactivate {
@@ -1124,7 +1262,7 @@ NSApplication *NSApp = nil;
         }
         [sheet _setSheetContext: nil];
     } else {
-        NSUInteger count = [_windows count];
+        NSInteger count = [_windows count];
 
         while (--count >= 0) {
             NSWindow *check = _windows[count];
@@ -1149,11 +1287,11 @@ NSApplication *NSApp = nil;
 }
 
 - (void) endSheet: (NSWindow *) sheet {
-    [self endSheet: sheet returnCode: 0];
+    [self endSheet: sheet returnCode: NSRunStoppedResponse];
 }
 
 - (void) reportException: (NSException *) exception {
-    NSLog(@"NSApplication got exception: %@", exception);
+    NSLog(@"NSApplication got exception: %@, reason: %@, stack: %@", exception, [exception reason], [exception callStackSymbols]);
 }
 
 - (void) _attentionTimer: (NSTimer *) timer {
@@ -1472,6 +1610,24 @@ NSApplication *NSApp = nil;
     return _dockTile;
 }
 
+// Darling has no login session that relaunches apps, so these only record the setting.
+static _Atomic long relaunchOnLoginDisableCount;
+
+- (void) disableRelaunchOnLogin {
+    atomic_fetch_add(&relaunchOnLoginDisableCount, 1);
+}
+
+- (void) enableRelaunchOnLogin {
+    long count = atomic_load(&relaunchOnLoginDisableCount);
+    while (count > 0 && !atomic_compare_exchange_weak(&relaunchOnLoginDisableCount,
+                                                      &count, count - 1))
+        ;
+}
+
+- (BOOL) _relaunchesOnLogin {
+    return atomic_load(&relaunchOnLoginDisableCount) == 0;
+}
+
 - (void) doCommandBySelector: (SEL) selector {
     if ([_delegate respondsToSelector: selector])
         [_delegate performSelector: selector withObject: nil];
@@ -1633,17 +1789,16 @@ int NSApplicationMain(int argc, const char *argv[]) {
     Class class = [bundle principalClass];
     NSString *nibFile = [bundle infoDictionary][@"NSMainNibFile"];
 
-#ifndef DARLING
-    if (argc > 1) {
+if (argc > 1) {
         NSMutableArray *arguments =
-                [NSMutableArray arrayWithCapacity: arg c - 1];
+                [NSMutableArray arrayWithCapacity: argc - 1];
         for (int i = 1; i < argc; i++)
             if (argv[i][0] != '-')
                 [arguments addObject: [NSString stringWithUTF8String: argv[i]]];
             else if (argv[i][1] == '-' && argv[i][2] == '\0')
                 break;
             else // (argv[i][0] == '-' && argv[i] != "--")
-                    if (*(int64_t *) argv[i] != *(int64_t *) "-NSOpen")
+                    if (strcmp(argv[i], "-NSOpen") != 0)
                 i++;
 
         if ((argc = [arguments count]))
@@ -1653,6 +1808,7 @@ int NSApplicationMain(int argc, const char *argv[]) {
                        forKey: @"NSOpen"];
     }
 
+#ifndef DARLING
     [NSClassFromString(@"Win32RunningCopyPipe")
             performSelector: @selector(startRunningCopyPipe)];
 #endif
@@ -1662,10 +1818,15 @@ int NSApplicationMain(int argc, const char *argv[]) {
 
     [class sharedApplication];
 
-    nibFile = [nibFile stringByDeletingPathExtension];
+    NSStoryboard *storyboard = [NSStoryboard mainStoryboard];
+    if (storyboard != nil)
+        [storyboard _instantiateAsMainStoryboard];
+    else {
+        nibFile = [nibFile stringByDeletingPathExtension];
 
-    if (![NSBundle loadNibNamed: nibFile owner: NSApp])
-        NSLog(@"Unable to load main nib file %@", nibFile);
+        if (![NSBundle loadNibNamed: nibFile owner: NSApp])
+            NSLog(@"Unable to load main nib file %@", nibFile);
+    }
 
     [pool release];
 
@@ -1682,3 +1843,36 @@ BOOL NSPerformService(NSString *itemName, NSPasteboard *pasteboard) {
     NSUnimplementedFunction();
     return NO;
 }
+
+@implementation NSApplication (NSWindowEnumeration)
+
+- (void) enumerateWindowsWithOptions: (NSWindowListOptions) options
+                          usingBlock: (void (^)(NSWindow *window, BOOL *stop)) block
+{
+    if (block == nil)
+        return;
+    NSArray *windows = (options & NSWindowListOrderedFrontToBack)
+                               ? [self orderedWindows]
+                               : [[[self windows] copy] autorelease];
+    BOOL stop = NO;
+    for (NSWindow *window in windows) {
+        block(window, &stop);
+        if (stop)
+            break;
+    }
+}
+
+@end
+
+@implementation NSApplication (NSApplicationPerformanceTesting)
+
+- (void) startedTest: (NSString *) name {
+}
+
+- (void) finishedTest: (NSString *) name {
+}
+
+- (void) failedTest: (NSString *) name withFailure: (NSString *) failureReason {
+}
+
+@end

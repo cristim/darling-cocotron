@@ -39,6 +39,28 @@
 #import <X11/Xatom.h>
 #import <X11/Xutil.h>
 
+// NSView replaces the user CTM whenever it locks focus, so the backing scale
+// has to live in the device transform, exactly as WaylandDrawingContext does
+// (see AppKit/Wayland.backend/WaylandWindow.m). O2ContextSetCTM rebuilds the
+// device transform from _userToDeviceTransform on every call, so a scale held
+// anywhere else is discarded on the first lock.
+@interface X11DrawingContext : O2Context_builtin_FT
+- (id) initWithSurface: (O2Surface *) surface logicalSize: (NSSize) logicalSize;
+@end
+
+@implementation X11DrawingContext
+- (id) initWithSurface: (O2Surface *) surface logicalSize: (NSSize) logicalSize {
+    if ((self = [super initWithSurface: surface flipped: NO]) != nil) {
+        CGFloat sx = O2SurfaceGetWidth(surface) / logicalSize.width;
+        CGFloat sy = O2SurfaceGetHeight(surface) / logicalSize.height;
+        _userToDeviceTransform = O2AffineTransformMake(sx, 0, 0, -sy, 0,
+                O2SurfaceGetHeight(surface));
+        O2ContextSetCTM(self, O2AffineTransformIdentity);
+    }
+    return self;
+}
+@end
+
 @implementation X11Window
 
 + (Visual *) visual {
@@ -198,9 +220,12 @@ static NSData *makeWindowIcon() {
     xattr_mask = CWOverrideRedirect | CWColormap;
     xattr.colormap = cmap;
 
+    // _frame is in logical points; X wants device pixels.
+    O2Rect deviceFrame = [self deviceRect: _frame];
     _window = XCreateWindow(
-            _display, DefaultRootWindow(_display), _frame.origin.x,
-            _frame.origin.y, _frame.size.width, _frame.size.height, 0,
+            _display, DefaultRootWindow(_display), deviceFrame.origin.x,
+            deviceFrame.origin.y, deviceFrame.size.width,
+            deviceFrame.size.height, 0,
             (_visualInfo == NULL) ? CopyFromParent : _visualInfo->depth,
             InputOutput,
             (_visualInfo == NULL) ? CopyFromParent : _visualInfo->visual,
@@ -248,11 +273,23 @@ static NSData *makeWindowIcon() {
         XSetTransientForHint(_display, _window, [mainWindow windowHandle]);
     }
 
+#if defined(DARLING) && defined(__arm64__)
+    // XCreateIC() is variadic and lives in the native (Linux) libX11. Darwin arm64 passes
+    // variadic arguments on the stack, Linux arm64 in registers, so call it through a
+    // non-variadic prototype: all 8 arguments then go in x0-x7, where libX11 reads them.
+    _xic = ((XIC (*)(XIM, const char *, long, const char *, Window, const char *, Window, void *)) XCreateIC)(
+        x11disp->_xim,
+        XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+        XNClientWindow, _window,
+        XNFocusWindow, _window,
+        NULL);
+#else
     _xic = XCreateIC(x11disp->_xim,
         XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
         XNClientWindow, _window,
         XNFocusWindow, _window,
         NULL);
+#endif
 
     _cglWindow = CGLGetWindow((void *) _window);
 
@@ -279,22 +316,30 @@ static NSData *makeWindowIcon() {
     return _styleMask;
 }
 
+// The mask is passed in rather than read from _styleMask because
+// -setStyleMask: hands the new mask here before it stores it. The hinted size is
+// _frame's, so a caller that just resized has to re-issue these.
+- (void) updateSizeHints: (NSUInteger) mask {
+    XSizeHints *sh = XAllocSizeHints();
+    if (mask & NSWindowStyleMaskResizable) {
+        // Make resizable
+        sh->flags = 0;
+    } else {
+        // Make non-resizable. WM size hints are in device pixels too.
+        NSSize device = [self deviceSize: _frame.size];
+        sh->flags = PMinSize | PMaxSize;
+        sh->min_width = sh->max_width = device.width;
+        sh->min_height = sh->max_height = device.height;
+    }
+
+    XSetWMSizeHints(_display, _window, sh, XA_WM_NORMAL_HINTS);
+    XFree(sh);
+}
+
 - (void) setStyleMaskInternal: (NSUInteger) mask force: (BOOL) force {
     if (force || (mask & NSWindowStyleMaskResizable) !=
                          (_styleMask & NSWindowStyleMaskResizable)) {
-        XSizeHints *sh = XAllocSizeHints();
-        if (mask & NSWindowStyleMaskResizable) {
-            // Make resizable
-            sh->flags = 0;
-        } else {
-            // Make non-resizable
-            sh->flags = PMinSize | PMaxSize;
-            sh->min_width = sh->max_width = _frame.size.width;
-            sh->min_height = sh->max_height = _frame.size.height;
-        }
-
-        XSetWMSizeHints(_display, _window, sh, XA_WM_NORMAL_HINTS);
-        XFree(sh);
+        [self updateSizeHints: mask];
     }
 
     if (!_mapped) {
@@ -358,7 +403,12 @@ static NSData *makeWindowIcon() {
     if (!_mapped) {
         XMapWindow(_display, _window);
         _mapped = YES;
+        XFlush(_display);
     }
+}
+
+- (BOOL) isMapped {
+    return _mapped;
 }
 
 - (void) showWindowWithoutActivation {
@@ -389,6 +439,27 @@ static NSData *makeWindowIcon() {
     // TODO: background color
 }
 
+// Window opacity through the EWMH _NET_WM_WINDOW_OPACITY property (a CARDINAL
+// where 0xffffffff is fully opaque), honoured by compositing window managers.
+- (void) setAlphaValue: (CGFloat) value {
+    // After -invalidate there is no X window (CGSSetWindowAlpha can still find
+    // this object by number until it is deallocated).
+    if (_window == 0)
+        return;
+
+    Atom opacity = XInternAtom(_display, "_NET_WM_WINDOW_OPACITY", False);
+
+    if (value >= 1.0) {
+        XDeleteProperty(_display, _window, opacity);
+    } else {
+        unsigned long cardinal =
+                (unsigned long) (MAX(value, 0.0) * (double) 0xffffffffUL);
+        XChangeProperty(_display, _window, opacity, XA_CARDINAL, 32,
+                        PropModeReplace, (unsigned char *) &cardinal, 1);
+    }
+    XFlush(_display);
+}
+
 - (void) invalidate {
     // This is essentially dealloc; we release our contexts
     // and windows, but unlike dealloc, this method can be called
@@ -412,7 +483,11 @@ static NSData *makeWindowIcon() {
     }
 
     if (_window) {
-        XDestroyIC(_xic);
+        // _xic is NULL when there is no input method; XDestroyIC() doesn't accept NULL.
+        if (_xic != NULL) {
+            XDestroyIC(_xic);
+            _xic = NULL;
+        }
 
         [(X11Display *) [NSDisplay currentDisplay] setWindow: nil
                                                        forID: _window];
@@ -427,19 +502,29 @@ static NSData *makeWindowIcon() {
 
 - (O2Context *) createCGContextIfNeeded {
     if (_context == nil) {
+        // The only device-surface allocation site: -[O2Context
+        // resizeWithNewSize:] always fails, so the context is rebuilt here
+        // rather than resized.
+        NSSize device = [self deviceSize: _frame.size];
+        // The drawing context divides by the logical size, so a degenerate one
+        // would put inf/NaN in the device transform.
+        if (!isfinite(_frame.size.width) || !isfinite(_frame.size.height) ||
+            _frame.size.width < 1 || _frame.size.height < 1 ||
+            device.width > INT32_MAX || device.height > INT32_MAX)
+            return nil;
         O2ColorSpaceRef colorSpace = O2ColorSpaceCreateDeviceRGB();
         O2Surface *surface = [[O2Surface alloc]
                    initWithBytes: NULL
-                           width: _frame.size.width
-                          height: _frame.size.height
+                           width: device.width
+                          height: device.height
                 bitsPerComponent: 8
                      bytesPerRow: 0
                       colorSpace: colorSpace
                       bitmapInfo: kO2ImageAlphaPremultipliedFirst |
                                   kO2BitmapByteOrder32Little];
         O2ColorSpaceRelease(colorSpace);
-        _context = [[O2Context_builtin_FT alloc] initWithSurface: surface
-                                                         flipped: NO];
+        _context = [[X11DrawingContext alloc] initWithSurface: surface
+                                                  logicalSize: _frame.size];
         [surface release];
     }
     return _context;
@@ -449,12 +534,15 @@ static NSData *makeWindowIcon() {
     return [self createCGContextIfNeeded];
 }
 
+// `size` is in logical points, like the rest of AppKit-level geometry. The
+// device surface is not resized here: -[O2Context resizeWithNewSize:] always
+// returns NO, so the context is dropped and rebuilt at the new device size.
 - (void) invalidateContextWithNewSize: (NSSize) size
                          forceRebuild: (BOOL) forceRebuild
 {
     if (!NSEqualSizes(_frame.size, size) || forceRebuild) {
         _frame.size = size;
-        if (![_context resizeWithNewSize: size]) {
+        if (_context != nil) {
             [_context release];
             _context = nil;
             [_delegate platformWindowDidInvalidateCGContext: self];
@@ -467,18 +555,56 @@ static NSData *makeWindowIcon() {
 }
 
 - (void) setTitle: (NSString *) title {
-    XTextProperty prop;
-    const char *text = [title cString];
-    XStringListToTextProperty((char **) &text, 1, &prop);
-    XSetWMName(_display, _window, &prop);
+    if (_display == NULL || _window == 0)
+        return;
+
+    const char *text = [title UTF8String];
+    // -setTitle: nil is undefined, but it used to reach here without a crash and
+    // strlen(NULL) would not survive it.
+    if (text == NULL)
+        text = "";
+    int length = (int) strlen(text);
+
+    // EWMH says the title is _NET_WM_NAME as UTF8_STRING, and nothing set it, so
+    // a title outside Latin-1 arrived as whatever XStringListToTextProperty could
+    // do with it. The bytes used to come from -[NSString cString], which converts
+    // to the system encoding and raises when a character does not fit. WM_NAME
+    // gets the same bytes for a window manager predating EWMH.
+    //
+    // No return check here. XChangeProperty reports through the X error handler, not
+    // its return value: it returns 1 on success, so comparing against Success (0)
+    // logged "failed" on every title, including the ones that demonstrably landed.
+    // -[X11Display handleError:] is what reports a real failure, with request and
+    // error codes.
+    XChangeProperty(_display, _window,
+                    XInternAtom(_display, "_NET_WM_NAME", False),
+                    XInternAtom(_display, "UTF8_STRING", False), 8,
+                    PropModeReplace, (const unsigned char *) text, length);
+
+    XChangeProperty(_display, _window, XA_WM_NAME, XA_STRING, 8, PropModeReplace,
+                    (const unsigned char *) text, length);
 }
 
 - (void) setFrame: (O2Rect) frame {
-    frame = [self transformFrame: frame];
-    XMoveResizeWindow(_display, _window, frame.origin.x, frame.origin.y,
-                      frame.size.width, frame.size.height);
+    // _frame stays in logical points; only the X call and the surface use device
+    // pixels. Assign _frame before invalidating so the rebuilt context is
+    // allocated at the new size.
+    O2Rect transformed = [self transformFrame: frame];
+    O2Rect deviceFrame = [self deviceRect: transformed];
+    NSSize previousDeviceSize = [self deviceSize: _frame.size];
+    XMoveResizeWindow(_display, _window, deviceFrame.origin.x,
+                      deviceFrame.origin.y, deviceFrame.size.width,
+                      deviceFrame.size.height);
+    // -frame applies transformFrame:, so _frame is stored bottom-left origin. Storing
+    // the caller's frame unflipped made -frame mirror the position.
+    _frame = transformed;
     [self invalidateContextWithNewSize: frame.size];
-    _frame = frame;
+    // A non-resizable window hints PMinSize == PMaxSize, and a window manager
+    // refuses any resize that falls outside the pair, so the hints have to follow
+    // the size. Compared in device pixels, which is what they carry, and only on a
+    // real change so a drag does not re-issue them per pixel.
+    if (!NSEqualSizes(previousDeviceSize, deviceFrame.size))
+        [self updateSizeHints: _styleMask];
 }
 
 - (void) setHasShadow: (BOOL) value {
@@ -515,6 +641,9 @@ static NSData *makeWindowIcon() {
 - (void) hideWindow {
     XUnmapWindow(_display, _window);
     _mapped = NO;
+    // A focus request still waiting for MapNotify is void once the window is
+    // ordered out; otherwise a later non-key orderFront would take focus.
+    _wantsInputFocus = NO;
 }
 
 - (void) placeAboveWindow: (NSInteger) otherNumber {
@@ -541,15 +670,129 @@ static NSData *makeWindowIcon() {
     }
 }
 
+// Without a window manager nothing moves X input focus: it stays PointerRoot, so
+// key events went to whichever window was under the pointer and no window ever
+// received FocusIn, which left -[NSApplication keyWindow] nil. Ask for focus
+// explicitly: through the EWMH _NET_ACTIVE_WINDOW request when a window manager
+// is running, otherwise with XSetInputFocus once the window is viewable.
+static Window supportingWMCheckWindow(Display *display, Window window,
+                                      Atom check)
+{
+    Atom type;
+    int format;
+    unsigned long count, remaining;
+    unsigned char *data = NULL;
+    Window result = None;
+
+    if (XGetWindowProperty(display, window, check, 0, 1, False, XA_WINDOW,
+                           &type, &format, &count, &remaining, &data) ==
+                Success &&
+        data != NULL && type == XA_WINDOW && format == 32 && count == 1)
+        result = (Window) * (long *) data;
+    if (data != NULL)
+        XFree(data);
+    return result;
+}
+
+static BOOL windowManagerIsRunning(Display *display) {
+    Atom check = XInternAtom(display, "_NET_SUPPORTING_WM_CHECK", True);
+    if (check == None)
+        return NO;
+
+    // A window manager that exited can leave the root property behind. Per
+    // EWMH the child window it names must carry the same property naming
+    // itself; a stale id fails that (the BadWindow is only logged).
+    Window child =
+            supportingWMCheckWindow(display, DefaultRootWindow(display), check);
+    return child != None &&
+           supportingWMCheckWindow(display, child, check) == child;
+}
+
+- (void) requestInputFocus {
+    Window focused;
+    int revert;
+    XGetInputFocus(_display, &focused, &revert);
+    if (focused == _window) {
+        _wantsInputFocus = NO;
+        return;
+    }
+
+    if (windowManagerIsRunning(_display)) {
+        XEvent event;
+        memset(&event, 0, sizeof(event));
+        event.xclient.type = ClientMessage;
+        event.xclient.window = _window;
+        event.xclient.message_type =
+                XInternAtom(_display, "_NET_ACTIVE_WINDOW", False);
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = 1; // source indication: application
+        event.xclient.data.l[1] = CurrentTime;
+        XSendEvent(_display, DefaultRootWindow(_display), False,
+                   SubstructureRedirectMask | SubstructureNotifyMask, &event);
+        XFlush(_display);
+        _wantsInputFocus = NO;
+        return;
+    }
+
+    XWindowAttributes attributes;
+    if (XGetWindowAttributes(_display, _window, &attributes) &&
+        attributes.map_state == IsViewable) {
+        XSetInputFocus(_display, _window, RevertToPointerRoot, CurrentTime);
+        // Send it now: an idle run loop may not flush Xlib's output buffer until the
+        // next event, so key events typed meanwhile would still go to the old window.
+        XFlush(_display);
+        _wantsInputFocus = NO;
+    } else {
+        // Not viewable yet (the map request is still pending): retry on MapNotify.
+        _wantsInputFocus = YES;
+    }
+}
+
+- (void) mapNotified {
+    if (_wantsInputFocus)
+        [self requestInputFocus];
+}
+
 - (void) makeKey {
     [self ensureMapped];
     XRaiseWindow(_display, _window);
+    // FocusIn activates the NSWindow, which makes it key again and ends up here.
+    // Requesting focus from that path would answer every (possibly stale) FocusIn
+    // with a new focus change, and two windows would bounce focus forever.
+    if (!_receivingFocus)
+        [self requestInputFocus];
 }
 
 - (void) makeMain {
 }
 
 - (void) captureEvents {
+}
+
+// -[NSApplication requestUserAttention:] reaches this unconditionally about
+// three seconds later, and without an override CGWindow raises
+// NSInvalidAbstractInvocation, so any app that asks for attention died there.
+// The EWMH request is per-window; XBell would ring the screen bell instead.
+- (void) flashWindow {
+    // -invalidate leaves no X window behind.
+    if (_window == 0)
+        return;
+
+    XEvent event = {0};
+    event.xclient.type = ClientMessage;
+    event.xclient.window = _window;
+    event.xclient.message_type = XInternAtom(_display, "_NET_WM_STATE", False);
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = 1; // add
+    event.xclient.data.l[1] =
+        (long) XInternAtom(_display, "_NET_WM_STATE_DEMANDS_ATTENTION", False);
+    event.xclient.data.l[2] = 1; // source indication: application
+    event.xclient.data.l[3] = CurrentTime;
+    XSendEvent(_display, DefaultRootWindow(_display), False,
+               SubstructureRedirectMask | SubstructureNotifyMask, &event);
+    // Nothing else happens on this path, and an idle run loop may sit on the
+    // request until the next event or the next X call.
+    XFlush(_display);
 }
 
 - (void) miniaturize {
@@ -644,12 +887,35 @@ static NSData *makeWindowIcon() {
     [self openGLFlushBuffer];
 }
 
+// _lastMotionPos holds a RAW device-space point. -transformPoint: flips Y and
+// -logicalPoint: un-scales, so doing both here would transform twice, and the
+// cancellation only held while the transform was an exact involution.
 - (void) setLastKnownCursorPosition: (CGPoint) point {
-    _lastMotionPos = [self transformPoint: point];
+    _lastMotionPos = point;
 }
 
+- (NSPoint) lastKnownCursorPosition {
+    return [self logicalPoint: _lastMotionPos];
+}
+
+- (NSPoint) lastKnownDeviceCursorPosition {
+    return _lastMotionPos;
+}
+
+- (NSSize) lastReportedSize {
+    return _frame.size;
+}
 - (NSPoint) mouseLocationOutsideOfEventStream {
-    return [self transformPoint: _lastMotionPos];
+    return [self logicalPoint: _lastMotionPos];
+}
+
+// Device pixels (as X delivers them) -> logical points. Input is reported to
+// AppKit in points, and a 2x backing surface means X coordinates are twice the
+// logical ones.
+- (NSPoint) logicalPoint: (NSPoint) devicePoint {
+    NSPoint flipped = [self transformPoint: devicePoint];
+    CGFloat scale = [self backingScaleFactor];
+    return NSMakePoint(flipped.x / scale, flipped.y / scale);
 }
 
 - (O2Rect) frame {
@@ -675,25 +941,43 @@ static int ignoreBadWindow(Display *display, XErrorEvent *errorEvent) {
         unsigned int w, h, d, b, nchild;
         Window *children;
         O2Rect rect = NSZeroRect;
-        // recursively get geometry to get absolute position
-        BOOL success = YES;
-        while (window && success) {
+        // Walk up the parents to get the absolute position. QueryTree reports the root
+        // window as its own parent, so this loop is only bounded by noticing that.
+        // Ending it instead on QueryTree(root) raising BadWindow, which is what
+        // -ignoreBadWindow below swallows, makes termination depend on the server
+        // rather than on this code, and a reparenting window manager makes the chain
+        // deeper. Bound the depth as well so a server that answers QueryTree(root)
+        // successfully cannot spin here, in the ConfigureNotify path.
+        for (int depth = 0; window && depth < 64; depth++) {
             XGetGeometry(_display, window, &root, &x, &y, &w, &h, &b, &d);
-            success = XQueryTree(_display, window, &root, &parent, &children,
-                                 &nchild);
-            if (children)
-                XFree(children);
 
             // first iteration: save our own w, h
             if (window == _window)
                 rect = NSMakeRect(0, 0, w, h);
             rect.origin.x += x;
             rect.origin.y += y;
-            window = parent;
-        };
 
-        [self invalidateContextWithNewSize: rect.size];
-        _frame = rect;
+            if (!XQueryTree(_display, window, &root, &parent, &children, &nchild))
+                break;
+            if (children)
+                XFree(children);
+            if (parent == window)
+                break; // reached the root, which is its own parent
+            window = parent;
+        }
+
+        // XGetGeometry reports device pixels; _frame is in logical points, so
+        // un-scale once here rather than at every reader.
+        CGFloat scale = [self backingScaleFactor];
+        [self invalidateContextWithNewSize:
+                 NSMakeSize(rect.size.width / scale, rect.size.height / scale)];
+        // X geometry is top-left origin and -frame applies transformFrame:, so flip it
+        // into the bottom-left convention _frame is stored in. Storing it unflipped made
+        // -frame report screenHeight - height - y instead of y.
+        CGFloat screenHeight = DisplayHeight(_display, DefaultScreen(_display)) / scale;
+        _frame = NSMakeRect(rect.origin.x / scale,
+                            screenHeight - rect.origin.y / scale - rect.size.height / scale,
+                            rect.size.width / scale, rect.size.height / scale);
     } @finally {
         XSetErrorHandler(previousHandler);
     }
@@ -711,16 +995,56 @@ static int ignoreBadWindow(Display *display, XErrorEvent *errorEvent) {
     [_deviceDictionary addEntriesFromDictionary: entries];
 }
 
+// Logical points in, logical points out: -frame and every AppKit-level frame
+// are points, so the top-left flip has to use the LOGICAL screen height.
+// Mixing the device screen height with a logical origin puts the window
+// off-screen at 2x. Callers that need device pixels go through -deviceRect:.
 - (O2Rect) transformFrame: (O2Rect) frame {
+    CGFloat screenHeight =
+        DisplayHeight(_display, DefaultScreen(_display)) /
+        [self backingScaleFactor];
     return NSMakeRect(frame.origin.x,
-                      DisplayHeight(_display, DefaultScreen(_display)) -
-                              frame.origin.y - frame.size.height,
+                      screenHeight - frame.origin.y - frame.size.height,
                       fmax(frame.size.width, 1.0),
                       fmax(frame.size.height, 1.0));
 }
 
+// `pos` is in DEVICE pixels, so the flip is against the device height. _frame
+// is in logical points, so using it here would misplace every Y coordinate once
+// the backing scale is above 1.
 - (NSPoint) transformPoint: (NSPoint) pos; {
-    return NSMakePoint(pos.x, _frame.size.height - pos.y);
+    CGFloat deviceHeight = _frame.size.height * [self backingScaleFactor];
+    return NSMakePoint(pos.x, deviceHeight - pos.y);
+}
+
+- (CGFloat) backingScaleFactor {
+    return [(X11Display *) [NSDisplay currentDisplay] backingScale];
+}
+
+static CGFloat X11ScaledOrigin(CGFloat logical, CGFloat scale) {
+    return floor(logical * scale + 0.5);
+}
+
+// The min-1 clamp is only meaningful for extents: a zero-width/height X window is invalid.
+// Applying it to an origin would push a window sitting at device origin 0 to 1, so a window
+// at logical (0,0) is created one device pixel off and frameChanged would then adopt
+// x = 1/scale. Round origins plainly and clamp only sizes.
+static CGFloat X11ScaledExtent(CGFloat logical, CGFloat scale) {
+    return fmax(X11ScaledOrigin(logical, scale), 1.0);
+}
+
+- (NSSize) deviceSize: (NSSize) size {
+    CGFloat scale = [self backingScaleFactor];
+    return NSMakeSize(X11ScaledExtent(size.width, scale),
+                      X11ScaledExtent(size.height, scale));
+}
+
+- (O2Rect) deviceRect: (O2Rect) rect {
+    CGFloat scale = [self backingScaleFactor];
+    NSSize size = [self deviceSize: rect.size];
+    return NSMakeRect(X11ScaledOrigin(rect.origin.x, scale),
+                      X11ScaledOrigin(rect.origin.y, scale), size.width,
+                      size.height);
 }
 
 - (X11SubWindow *) createSubWindowWithFrame: (CGRect) frame {

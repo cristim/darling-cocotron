@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/NSBezierPath.h>
 #import <AppKit/NSBitmapImageRep.h>
 #import <AppKit/NSCachedImageRep.h>
 #import <AppKit/NSColor.h>
@@ -24,11 +25,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSEPSImageRep.h>
 #import <AppKit/NSGraphicsContextFunctions.h>
 #import <AppKit/NSImage.h>
+#import <AppKit/NSAppearance.h>
+#import "NSImageDrawingCache.h"
 #import <AppKit/NSImageRep.h>
 #import <AppKit/NSPDFImageRep.h>
 #import <AppKit/NSPasteboard.h>
 #import <AppKit/NSRaise.h>
 #import <Foundation/NSKeyedArchiver.h>
+
+@interface NSImageSymbolConfiguration (Private)
+- (CGFloat) _placeholderSide;
+@end
 
 NSImageName const NSImageNameActionTemplate = @"NSActionTemplate";
 NSImageName const NSImageNameAddTemplate = @"NSAddTemplate";
@@ -74,6 +81,8 @@ NSImageName const NSImageNameMobileMe = @"NSMobileMe";
 NSImageName const NSImageNameMultipleDocuments = @"NSMultipleDocuments";
 NSImageName const NSImageNameNetwork = @"NSNetwork";
 NSImageName const NSImageNamePathTemplate = @"NSPathTemplate";
+NSImageName const NSImageNamePauseTemplate = @"NSPauseTemplate";
+NSImageName const NSImageNamePlayTemplate = @"NSPlayTemplate";
 NSImageName const NSImageNamePreferencesGeneral = @"NSPreferencesGeneral";
 NSImageName const NSImageNameQuickLookTemplate = @"NSQuickLookTemplate";
 NSImageName const NSImageNameRefreshFreestandingTemplate =
@@ -117,6 +126,8 @@ NSImageName const NSImageNameTouchBarAddDetailTemplate =
         @"NSImageNameTouchBarAddDetailTemplate";
 NSImageName const NSImageNameTouchBarAddTemplate =
         @"NSImageNameTouchBarAddTemplate";
+NSImageName const NSImageNameTouchBarAddTabTemplate =
+        @"NSImageNameTouchBarAddTabTemplate";
 NSImageName const NSImageNameTouchBarAlarmTemplate =
         @"NSImageNameTouchBarAlarmTemplate";
 NSImageName const NSImageNameTouchBarAudioInputMuteTemplate =
@@ -286,6 +297,14 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     return [self imageUnfilteredFileTypes];
 }
 
++ (NSArray *) imageTypes {
+    return [NSImageRep imageTypes];
+}
+
++ (NSArray *) imageUnfilteredTypes {
+    return [self imageTypes];
+}
+
 + (NSArray *) imageUnfilteredFileTypes {
     NSMutableArray *result = [NSMutableArray array];
     NSArray *allClasses = [NSImageRep registeredImageRepClasses];
@@ -441,6 +460,19 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     return self;
 }
 
++ (instancetype) imageWithSize: (NSSize) size
+                       flipped: (BOOL) flipped
+                drawingHandler: (BOOL (^)(NSRect)) handler {
+    NSCustomImageRep *rep = [[[NSCustomImageRep alloc]
+            initWithSize: size flipped: flipped drawingHandler: handler]
+            autorelease];
+    if (rep == nil)
+        return nil;
+    NSImage *image = [[[self alloc] initWithSize: size] autorelease];
+    [image addRepresentation: rep];
+    return image;
+}
+
 - initWithSize: (NSSize) size {
     _name = nil;
     _size = size;
@@ -448,8 +480,27 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     return self;
 }
 
++ (NSImage *) imageWithSize: (NSSize) size drawHandler: (void (^)(NSRect dstRect))drawHandler {
+    return [self imageWithSize: size flipped: NO drawingHandler: ^BOOL(NSRect dstRect) {
+        if (drawHandler)
+            drawHandler(dstRect);
+        return YES;
+    }];
+}
+
 - init {
     return [self initWithSize: NSMakeSize(0, 0)];
+}
+
+// Not in the public headers; Grapher sends it to a new NSImage.
+- initWithImageRep: (NSImageRep *) rep {
+    if (rep == nil) {
+        [self release];
+        return nil;
+    }
+    self = [self initWithSize: [rep size]];
+    [self addRepresentation: rep];
+    return self;
 }
 
 - initWithData: (NSData *) data {
@@ -519,6 +570,43 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     return self;
 }
 
+- (CGImageRef) CGImageForProposedRect: (NSRect *) proposedDestRect
+                              context: (NSGraphicsContext *) context
+                                hints: (NSDictionary *) hints
+{
+    NSSize size = (proposedDestRect != NULL) ? proposedDestRect->size : [self size];
+    if (!(size.width > 0 && size.height > 0 && isfinite(size.width) && isfinite(size.height)))
+        return NULL;
+    size_t width = ceil(size.width), height = ceil(size.height);
+
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    // An explicit byte order: Onyx2D stores the default order as ABGR, unlike Apple's RGBA.
+    CGContextRef bitmap = CGBitmapContextCreate(NULL, width, height, 8, width * 4,
+            colorSpace, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colorSpace);
+    if (bitmap == NULL)
+        return NULL;
+    CGContextClearRect(bitmap, CGRectMake(0, 0, width, height));
+
+    // The thread dictionary may be the only owner of the current context.
+    NSGraphicsContext *previous = [[NSGraphicsContext currentContext] retain];
+    [NSGraphicsContext setCurrentContext:
+            [NSGraphicsContext graphicsContextWithGraphicsPort: bitmap flipped: NO]];
+    [self drawInRect: NSMakeRect(0, 0, width, height)
+            fromRect: NSZeroRect
+           operation: NSCompositeSourceOver
+            fraction: 1.0
+     respectFlipped: NO
+             hints: hints];
+    [NSGraphicsContext setCurrentContext: previous];
+    [previous release];
+    CGImageRef image = CGBitmapContextCreateImage(bitmap);
+    CGContextRelease(bitmap);
+
+    // The caller doesn't own the result.
+    return (CGImageRef) [(id) image autorelease];
+}
+
 - initWithPasteboard: (NSPasteboard *) pasteboard {
 
     NSString *available =
@@ -545,6 +633,10 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     [_name release];
     [_backgroundColor release];
     [_representations release];
+    [_accessibilityDescription release];
+    [_symbolConfiguration release];
+    [_scaledRepCache release];
+    [_drawingHandlerRepCache release];
     [super dealloc];
 }
 
@@ -554,6 +646,10 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     result->_name = [_name copy];
     result->_backgroundColor = [_backgroundColor copy];
     result->_representations = [_representations mutableCopy];
+    result->_accessibilityDescription = [_accessibilityDescription copy];
+    result->_symbolConfiguration = [_symbolConfiguration retain];
+    result->_scaledRepCache = nil;
+    result->_drawingHandlerRepCache = nil;
 
     return result;
 }
@@ -580,6 +676,19 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
     }
 
     return _size;
+}
+
+- (NSRect) alignmentRect {
+    if (_hasCustomAlignmentRect)
+        return _alignmentRect;
+
+    NSSize size = [self size];
+    return NSMakeRect(0, 0, size.width, size.height);
+}
+
+- (void) setAlignmentRect: (NSRect) rect {
+    _alignmentRect = rect;
+    _hasCustomAlignmentRect = YES;
 }
 
 - (NSColor *) backgroundColor {
@@ -651,12 +760,14 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 
 - (void) setBackgroundColor: (NSColor *) value {
+    [_drawingHandlerRepCache removeAllObjects];
     value = [value copy];
     [_backgroundColor release];
     _backgroundColor = value;
 }
 
 - (void) setFlipped: (BOOL) value {
+    [_drawingHandlerRepCache removeAllObjects];
     _isFlipped = value;
 }
 
@@ -681,6 +792,7 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 
 - (void) setCacheMode: (NSImageCacheMode) value {
+    [_drawingHandlerRepCache removeAllObjects];
     _cacheMode = value;
 }
 
@@ -710,8 +822,11 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 
 - (void) addRepresentation: (NSImageRep *) representation {
-    if (representation != nil)
+    if (representation != nil) {
         [_representations addObject: representation];
+        [_drawingHandlerRepCache removeAllObjects];
+        [_scaledRepCache removeAllObjects];
+    }
 }
 
 - (void) addRepresentations: (NSArray *) array {
@@ -722,7 +837,9 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 
 - (void) removeRepresentation: (NSImageRep *) representation {
+    [_drawingHandlerRepCache removeAllObjects];
     [_representations removeObjectIdenticalTo: representation];
+    [_scaledRepCache removeAllObjects];
 }
 
 - (NSCachedImageRep *) _cachedImageRepCreateIfNeeded {
@@ -877,31 +994,41 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 
         if (!_cacheIsValid) {
             [self lockFocusOnRepresentation: cached];
-            NSRect rect;
-            rect.origin.x = 0;
-            rect.origin.y = 0;
-            rect.size = [self size];
-
-            if ([self scalesWhenResized]) {
-                [self drawRepresentation: uncached inRect: rect];
-            } else
-                [uncached drawAtPoint: rect.origin];
-
-            [self unlockFocus];
-            _cacheIsValid = YES;
+            BOOL rendered = NO;
+            @try {
+                NSRect rect;
+                rect.origin = NSZeroPoint;
+                rect.size = [self size];
+                if ([self scalesWhenResized]) {
+                    rendered = [self drawRepresentation: uncached inRect: rect];
+                } else
+                    rendered = [uncached drawAtPoint: rect.origin];
+            } @finally {
+                [self unlockFocus];
+                // Do not leave a partially rendered cache available to other
+                // representation-selection paths, including after an exception.
+                if (!rendered)
+                    [self removeRepresentation: cached];
+            }
+            _cacheIsValid = rendered;
         }
 
-        return cached;
+        return _cacheIsValid ? cached : uncached;
     }
 
     return [_representations lastObject];
 }
 
 - (void) recache {
+    [_drawingHandlerRepCache removeAllObjects];
     // This doesn't actually remove the cache, it just marks it as invalid
     // This is important because you can change the size of a drawn image
     // and it doesn't destroy the cache. It is recached next time it is drawn.
     _cacheIsValid = NO;
+
+    // The pre-scaled representations are derived from the reps and from
+    // -size, so they do not survive this. -setSize: goes through here too.
+    [_scaledRepCache removeAllObjects];
 }
 
 - (void) cancelIncrementalLoad {
@@ -1007,7 +1134,7 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 
     if (context == nil) {
         [NSException raise: NSInvalidArgumentException
-                    format: @"NSImageRep %@ can not be lockFocus'd"];
+                    format: @"NSImageRep %@ can not be lockFocus'd", representation];
         return;
     }
 
@@ -1137,6 +1264,172 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
              fraction: fraction];
 }
 
+// Bounds on the pre-scaled representations kept per image. The count bounds
+// the linear lookup below and the number of live entries; the byte budget
+// bounds what they actually cost, since entries are destination-sized RGBA
+// bitmaps and a few large ones outweigh many small ones. Refusing any single
+// entry larger than the budget also keeps the pixel counts inside the int
+// arithmetic NSBitmapImageRep sizes its allocation with.
+enum {
+    scaledRepCacheCapacity = 4
+};
+static const NSUInteger scaledRepCacheByteBudget = 16 * 1024 * 1024;
+
+// A cache entry is {source representation, bitmap pre-scaled from it}, and
+// _scaledRepCache holds them least recently used first.
+static NSUInteger scaledRepBytes(NSBitmapImageRep *rep) {
+    return (NSUInteger) [rep pixelsWide] * (NSUInteger) [rep pixelsHigh] * 4;
+}
+
+static NSUInteger scaledRepCacheBytes(NSArray *cache) {
+    NSUInteger total = 0;
+
+    for (NSArray *entry in cache)
+        total += scaledRepBytes([entry objectAtIndex: 1]);
+
+    return total;
+}
+
+// Returns sourceRep rasterized at the device resolution destRect maps to, or
+// nil when that would not pay off or cannot be produced.
+//
+// Only for callers drawing the whole of an unflipped image:
+// -lockFocusOnRepresentation: builds its flip transform from -size, which is
+// not the size being rasterized here. The returned representation is never
+// added to -representations, so it can never become the source of a later
+// draw.
+- (NSBitmapImageRep *) _scaledRepresentationOf: (NSImageRep *) sourceRep
+                                      destRect: (NSRect) destRect
+{
+    // NSImageCacheNever is the caller asking for no rasterization to be kept
+    // on the image.
+    if (_cacheMode == NSImageCacheNever)
+        return nil;
+
+    // A print or PDF destination wants the source representation at its own
+    // resolution, not one resampled down to the page's device transform.
+    if (![[NSGraphicsContext currentContext] isDrawingToScreen])
+        return nil;
+
+    CGAffineTransform toDevice = CGContextGetUserSpaceToDeviceSpaceTransform(
+            NSCurrentGraphicsPort());
+
+    // The whole saving is that later draws blit one to one, which O2 only
+    // does for an axis-aligned unit-scale transform. If the destination is
+    // rotated or sheared, or does not land on a whole number of device
+    // pixels, the entry would be resampled on every draw anyway and the cache
+    // would be pure overhead.
+    if (toDevice.b != 0.0 || toDevice.c != 0.0)
+        return nil;
+
+    CGFloat wide = destRect.size.width * ABS(toDevice.a);
+    CGFloat high = destRect.size.height * ABS(toDevice.d);
+
+    // Inverted so that a NaN or infinite size or transform is rejected too,
+    // every comparison against those being false.
+    if (!(wide >= 1.0 && high >= 1.0 && wide == floor(wide) &&
+          high == floor(high) &&
+          wide * high * 4.0 <= (CGFloat) scaledRepCacheByteBudget))
+        return nil;
+
+    int pixelsWide = (int) wide;
+    int pixelsHigh = (int) high;
+
+    // Nothing to save when the source already rasterizes one to one.
+    if (pixelsWide == [sourceRep pixelsWide] &&
+        pixelsHigh == [sourceRep pixelsHigh])
+        return nil;
+
+    // The source is part of an entry's identity, not just the resolution:
+    // -_bestUncachedFallbackCachedRepresentationForDevice:size: picks it by
+    // the size in points, so two draws landing on the same device pixels from
+    // different point sizes can want different source artwork.
+    NSArray *hit = nil;
+
+    for (NSArray *entry in _scaledRepCache) {
+        NSBitmapImageRep *scaled = [entry objectAtIndex: 1];
+
+        if ([entry objectAtIndex: 0] == sourceRep &&
+            [scaled pixelsWide] == pixelsWide &&
+            [scaled pixelsHigh] == pixelsHigh) {
+            hit = entry;
+            break;
+        }
+    }
+
+    if (hit != nil) {
+        // Move to the most recently used end. The retain spans the removal,
+        // which would otherwise drop the last reference to the entry.
+        [[hit retain] autorelease];
+        [_scaledRepCache removeObjectIdenticalTo: hit];
+        [_scaledRepCache addObject: hit];
+        return [hit objectAtIndex: 1];
+    }
+
+    NSBitmapImageRep *scaled = [[[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes: NULL
+                          pixelsWide: pixelsWide
+                          pixelsHigh: pixelsHigh
+                       bitsPerSample: 8
+                     samplesPerPixel: 4
+                            hasAlpha: YES
+                            isPlanar: NO
+                      colorSpaceName: NSDeviceRGBColorSpace
+                         bytesPerRow: 0
+                        bitsPerPixel: 32] autorelease];
+
+    // Not merely defensive: -lockFocusOnRepresentation: takes nil to mean
+    // "recache the whole image", which is not what a failed allocation should
+    // trigger.
+    if (scaled == nil)
+        return nil;
+
+    // The background color is deliberately not baked in: the caller's
+    // -drawRepresentation:inRect: applies it to this entry exactly as it would
+    // to the source representation.
+    [self lockFocusOnRepresentation: scaled];
+    BOOL rendered = NO;
+    @try {
+        rendered = [sourceRep drawInRect:
+                NSMakeRect(0, 0, pixelsWide, pixelsHigh)];
+    } @finally {
+        [self unlockFocus];
+    }
+    if (!rendered)
+        return nil;
+
+    if (_scaledRepCache == nil)
+        _scaledRepCache = [[NSMutableArray alloc] init];
+
+    // Evict least recently used entries until the new one fits both bounds.
+    while ([_scaledRepCache count] > 0 &&
+           ([_scaledRepCache count] >= scaledRepCacheCapacity ||
+            scaledRepCacheBytes(_scaledRepCache) + scaledRepBytes(scaled) >
+                    scaledRepCacheByteBudget))
+        [_scaledRepCache removeObjectAtIndex: 0];
+
+    [_scaledRepCache
+            addObject: [NSArray arrayWithObjects: sourceRep, scaled, nil]];
+    return scaled;
+}
+
+- (NSImageDrawingCache *) _drawingHandlerCache {
+    if (_drawingHandlerRepCache == nil)
+        _drawingHandlerRepCache = [NSImageDrawingCache new];
+    return _drawingHandlerRepCache;
+}
+
+/* NSImage.h declares -[NSImage drawInRect:] but nothing implemented it: only the
+ * fromRect:operation:fraction: variants below existed, so calling it raised
+ * "unrecognized selector". Any app drawing an image the ordinary way hit that. An empty
+ * source rect is how the variant below spells "the whole image". */
+- (void) drawInRect: (NSRect) rect {
+    [self drawInRect: rect
+            fromRect: NSZeroRect
+           operation: NSCompositeSourceOver
+            fraction: 1.0];
+}
+
 - (void) drawInRect: (NSRect) rect
            fromRect: (NSRect) source
           operation: (NSCompositingOperation) operation
@@ -1145,103 +1438,218 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 
     // Keep a lid on any intermediate allocations while producing caches
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
-    NSImageRep *any = [[[self
-            _bestUncachedFallbackCachedRepresentationForDevice: nil
-                                                          size: rect.size]
-            retain] autorelease];
-    NSImageRep *cachedRep = nil;
-    CGContextRef context;
-    NSRect fullRect = {.origin = NSZeroPoint, .size = self.size};
-    BOOL drawFullImage =
-            (NSIsEmptyRect(source) || NSEqualRects(source, fullRect));
-    BOOL canCache = drawFullImage && !_isFlipped;
+    @try {
+        NSImageRep *any = [[[self
+                _bestUncachedFallbackCachedRepresentationForDevice: nil
+                                                              size: rect.size]
+                retain] autorelease];
+        NSImageRep *cachedRep = nil;
+        CGContextRef context;
+        NSRect fullRect = {.origin = NSZeroPoint, .size = self.size};
+        BOOL drawFullImage =
+                (NSIsEmptyRect(source) || NSEqualRects(source, fullRect));
+        BOOL canCache = drawFullImage && !_isFlipped;
 
-    if (canCache) {
-        // If we're drawing the full image unflipped then we can just draw from
-        // a cached rep or a bitmap rep (assuming we have one)
-        if ([any isKindOfClass: [NSCachedImageRep class]] ||
-            [any isKindOfClass: [NSBitmapImageRep class]]) {
-            cachedRep = any;
+        if (canCache) {
+            // If we're drawing the full image unflipped then we can just draw from
+            // a cached rep or a bitmap rep (assuming we have one)
+            if ([any isKindOfClass: [NSCachedImageRep class]] ||
+                [any isKindOfClass: [NSBitmapImageRep class]]) {
+                cachedRep = any;
+            }
         }
-    }
 
-    if (cachedRep == nil) {
-        // Looks like we need to create a cached rep for this image
-        NSImageRep *uncached = any;
-        NSSize uncachedSize = [uncached size];
-        BOOL useSourceRect = NSIsEmptyRect(source) ? NO : YES;
-        NSSize cachedSize = useSourceRect ? source.size : uncachedSize;
+        if (cachedRep == nil) {
+            // Looks like we need to create a cached rep for this image
+            NSImageRep *uncached = any;
+            NSSize uncachedSize = [uncached size];
+            BOOL useSourceRect = NSIsEmptyRect(source) ? NO : YES;
+            NSSize cachedSize = useSourceRect ? source.size : uncachedSize;
+            NSSize logicalCacheSize = cachedSize;
+            CGFloat cacheScaleX = 1, cacheScaleY = 1;
+            NSArray *drawingCacheKey = nil;
+            NSUInteger drawingCacheGeneration = 0;
+            BOOL usesDrawingHandler =
+                    [uncached isKindOfClass: [NSCustomImageRep class]] &&
+                    [(NSCustomImageRep *)uncached drawingHandler] != nil;
+            if (usesDrawingHandler) {
+                CGAffineTransform destination =
+                        CGContextGetUserSpaceToDeviceSpaceTransform(NSCurrentGraphicsPort());
+                CGFloat width = ceil(ABS(rect.size.width) *
+                        hypot(destination.a, destination.b));
+                CGFloat height = ceil(ABS(rect.size.height) *
+                        hypot(destination.c, destination.d));
+                // Invalid geometry must not fall through to an unrelated
+                // logical-size window allocation or invoke the handler.
+                if (!isfinite(logicalCacheSize.width) ||
+                    !isfinite(logicalCacheSize.height) ||
+                    logicalCacheSize.width <= 0 || logicalCacheSize.height <= 0 ||
+                    !isfinite(width) || !isfinite(height) || width < 1 || height < 1 ||
+                    width > INT32_MAX || height > INT32_MAX)
+                    return;
+                // NSBitmapImageRep's row stride and allocation product use int.
+                // Supply an explicit stride and reject unrepresentable products
+                // before entering its initializer (including transient rasters).
+                if (width > INT32_MAX / 4 || height > INT32_MAX / (width * 4))
+                    return;
+                {
+                    // Retention policy must not reduce rendering resolution.
+                    // Oversized rasters are transient, not logical-size fallbacks.
+                    cachedSize = NSMakeSize(width, height);
+                    cacheScaleX = width / logicalCacheSize.width;
+                    cacheScaleY = height / logicalCacheSize.height;
+                    if (width * height <= 16 * 1024 * 1024 / 4 &&
+                        _cacheMode != NSImageCacheNever &&
+                        [NSGraphicsContext currentContext] != nil) {
+                        drawingCacheKey = @[
+                            uncached, [NSGraphicsContext currentContext],
+                            [NSValue valueWithRect: source], [NSValue valueWithRect: rect],
+                            [NSValue valueWithSize: [self size]],
+                            [NSValue valueWithSize: uncachedSize],
+                            @(destination.a), @(destination.b), @(destination.c),
+                            @(destination.d), @(destination.tx), @(destination.ty),
+                            @(_isFlipped), _backgroundColor ?: (id)[NSNull null],
+                            [NSAppearance currentAppearance] ?: (id)[NSNull null]
+                        ];
+                        cachedRep = [[self _drawingHandlerCache]
+                                representationForKey: drawingCacheKey];
+                        drawingCacheGeneration = [[self _drawingHandlerCache] generation];
+                    }
+                }
+            }
 
-        // Create a cached image rep to hold our image
-        NSCachedImageRep *cached =
-                [[[NSCachedImageRep alloc] initWithSize: cachedSize
-                                                  depth: 0
-                                               separate: YES
-                                                  alpha: YES]
-                        autorelease]; // remember that pool we created earlier
+            if (cachedRep == nil) {
+                // Create a cached image rep to hold our image
+                NSImageRep *cached;
+                if (usesDrawingHandler) {
+                    // A window-backed cache inherits the screen's backing scale,
+                    // even when the destination is an unrelated bitmap. Allocate
+                    // exactly the destination device footprint instead.
+                    cached = [[[NSBitmapImageRep alloc]
+                            initWithBitmapDataPlanes: NULL
+                            pixelsWide: (int)cachedSize.width
+                            pixelsHigh: (int)cachedSize.height
+                            bitsPerSample: 8 samplesPerPixel: 4
+                            hasAlpha: YES isPlanar: NO
+                            colorSpaceName: NSDeviceRGBColorSpace
+                            bitmapFormat: 0
+                            bytesPerRow: (int)cachedSize.width * 4
+                            bitsPerPixel: 32] autorelease];
+                } else {
+                    cached =
+                        [[[NSCachedImageRep alloc] initWithSize: cachedSize
+                                                          depth: 0
+                                                       separate: YES
+                                                          alpha: YES]
+                                autorelease]; // remember that pool we created earlier
+                }
 
-        // a non-nil object passed here means we need to manually add the rep
-        [self lockFocusOnRepresentation: cached];
+                if (cached == nil)
+                    return;
+
+                // a non-nil object passed here means we need to manually add the rep
+                [self lockFocusOnRepresentation: cached];
+
+                BOOL rendered = NO;
+                @try {
+                    context = NSCurrentGraphicsPort();
+                    if (usesDrawingHandler && _isFlipped) {
+                        // lockFocus installed an image-sized flip before the cache's
+                        // density/crop transform. Undo it before setting up that transform;
+                        // the flipped-image adjustment below is in source coordinates.
+                        CGContextTranslateCTM(context, 0, [self size].height);
+                        CGContextScaleCTM(context, 1, -1);
+                    }
+                    CGContextScaleCTM(context, cacheScaleX, cacheScaleY);
+                    if (useSourceRect) {
+                        // move to the origin of the source rect - remember we've locked
+                        // focus so we've got a fresh CTM to work with
+                        CGContextTranslateCTM(context, -source.origin.x, -source.origin.y);
+                    }
+                    if (_isFlipped) {
+                        // Flip the CTM so the image is drawn the right way up in the cache
+                        CGContextTranslateCTM(context, 0, uncachedSize.height);
+                        CGContextScaleCTM(context, 1, -1);
+                    }
+                    // Draw into the new cache rep
+                    rendered = [self drawRepresentation: uncached
+                                      inRect: NSMakeRect(0, 0, uncachedSize.width,
+                                                         uncachedSize.height)];
+
+                } @finally {
+                    [self unlockFocus];
+                }
+                if (!rendered)
+                    return;
+
+                // And keep it if it makes sense
+                if (usesDrawingHandler) {
+                    // Account for actual backing density and row padding, not
+                    // the requested logical size or an assumed four-byte pixel.
+                    NSUInteger rowBytes = CGBitmapContextGetBytesPerRow(context);
+                    NSUInteger rows = CGBitmapContextGetHeight(context);
+                    // A handler may invalidate its image while drawing. Do not
+                    // publish a result computed before that invalidation.
+                    if (rowBytes != 0 && rows != 0 && rows <= NSUIntegerMax / rowBytes &&
+                        rendered && drawingCacheKey != nil &&
+                        drawingCacheGeneration == [[self _drawingHandlerCache] generation])
+                        [[self _drawingHandlerCache] setRepresentation: cached
+                                forKey: drawingCacheKey
+                                byteCost: rowBytes * rows];
+                } else if (canCache) {
+                    [self addRepresentation: cached];
+                }
+
+                cachedRep = cached;
+            }
+        }
+
+        // A full bitmap drawn scaled this frame is very likely to be drawn at the
+        // same scale on the next one (a scrolling icon grid), so re-interpolating
+        // it every frame is wasted work.
+        if (canCache && [cachedRep isKindOfClass: [NSBitmapImageRep class]]) {
+            NSBitmapImageRep *scaled = [self _scaledRepresentationOf: cachedRep
+                                                            destRect: rect];
+
+            if (scaled != nil)
+                cachedRep = scaled;
+        }
+
+        // OK now we've got a rep we can draw
 
         context = NSCurrentGraphicsPort();
-        if (useSourceRect) {
-            // move to the origin of the source rect - remember we've locked
-            // focus so we've got a fresh CTM to work with
-            CGContextTranslateCTM(context, -source.origin.x, -source.origin.y);
-        }
-        if (_isFlipped) {
-            // Flip the CTM so the image is drawn the right way up in the cache
-            CGContextTranslateCTM(context, 0, uncachedSize.height);
-            CGContextScaleCTM(context, 1, -1);
-        }
-        // Draw into the new cache rep
-        [self drawRepresentation: uncached
-                          inRect: NSMakeRect(0, 0, uncachedSize.width,
-                                             uncachedSize.height)];
 
-        [self unlockFocus];
+        CGContextSaveGState(context);
 
-        // And keep it if it makes sense
-        if (canCache) {
-            [self addRepresentation: cached];
+        if (CGContextSupportsGlobalAlpha(context) == NO) {
+            // That should really be done by setting the context alpha - and the
+            // compositing done in the context implementation
+            if (fraction != 1.0) {
+                // fraction is accomplished with a 1x1 alpha mask
+                // FIXME: could use a float format image to completely preserve
+                // fraction
+                uint8_t bytes[1] = {MIN(MAX(0, fraction * 255), 255)};
+                CGDataProviderRef provider =
+                        CGDataProviderCreateWithData(NULL, bytes, 1, NULL);
+                CGImageRef mask =
+                        CGImageMaskCreate(1, 1, 8, 8, 1, provider, NULL, NO);
+
+                CGContextClipToMask(context, rect, mask);
+                CGImageRelease(mask);
+                CGDataProviderRelease(provider);
+            }
+        } else {
+            CGContextSetAlpha(context, fraction);
         }
+        [[NSGraphicsContext currentContext] setCompositingOperation: operation];
 
-        cachedRep = cached;
+        [self drawRepresentation: cachedRep inRect: rect];
+
+        CGContextRestoreGState(context);
+
+    } @finally {
+        [pool release];
     }
-
-    // OK now we've got a rep we can draw
-
-    context = NSCurrentGraphicsPort();
-
-    CGContextSaveGState(context);
-
-    if (CGContextSupportsGlobalAlpha(context) == NO) {
-        // That should really be done by setting the context alpha - and the
-        // compositing done in the context implementation
-        if (fraction != 1.0) {
-            // fraction is accomplished with a 1x1 alpha mask
-            // FIXME: could use a float format image to completely preserve
-            // fraction
-            uint8_t bytes[1] = {MIN(MAX(0, fraction * 255), 255)};
-            CGDataProviderRef provider =
-                    CGDataProviderCreateWithData(NULL, bytes, 1, NULL);
-            CGImageRef mask =
-                    CGImageMaskCreate(1, 1, 8, 8, 1, provider, NULL, NO);
-
-            CGContextClipToMask(context, rect, mask);
-            CGImageRelease(mask);
-            CGDataProviderRelease(provider);
-        }
-    } else {
-        CGContextSetAlpha(context, fraction);
-    }
-    [[NSGraphicsContext currentContext] setCompositingOperation: operation];
-
-    [self drawRepresentation: cachedRep inRect: rect];
-
-    CGContextRestoreGState(context);
-
-    [pool release];
 }
 
 - (void) drawInRect: (NSRect) rect
@@ -1251,9 +1659,14 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
      respectFlipped: (BOOL) respectFlipped
                  hints: (NSDictionary<NSString *, id> *) hints
 {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-
-    [self drawInRect: rect
+    NSImage *image = self;
+    NSNumber *scale = [hints objectForKey: NSImageHintSymbolScale];
+    if (_symbolConfiguration != nil && [scale respondsToSelector: @selector(integerValue)]) {
+        NSImageSymbolConfiguration *configuration = [NSImageSymbolConfiguration
+                configurationWithScale: (NSImageSymbolScale) [scale integerValue]];
+        image = [self imageWithSymbolConfiguration: configuration];
+    }
+    [image drawInRect: rect
             fromRect: source
            operation: operation
             fraction: fraction];
@@ -1267,6 +1680,202 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
                     @"<%@[%p] name: %@ size: { %f, %f } representations: %@>",
                     [self class], self, _name, size.width, size.height,
                     _representations];
+}
+
+- (NSString *) accessibilityDescription {
+    return _accessibilityDescription;
+}
+
+- (void) setAccessibilityDescription: (NSString *) description {
+    description = [description copy];
+    [_accessibilityDescription release];
+    _accessibilityDescription = description;
+}
+
+// Darling does not ship SF Symbols artwork (it is Apple's proprietary asset
+// catalog), so every system symbol is drawn as the same generic template glyph:
+// a rounded square outline sized like a symbol at the configured point size.
+// Apple returns nil for names it doesn't know; here only nil or empty names do,
+// because there is no symbol list to check against and apps usually expect an
+// image for the names they ship with.
++ (NSImage *) _symbolPlaceholderWithDescription: (NSString *) description
+                                  configuration:
+                                          (NSImageSymbolConfiguration *)
+                                                  configuration
+{
+    static BOOL logged = NO;
+    if (!logged) {
+        logged = YES;
+        NSLog(@"NSImage: SF Symbols are not available, system symbol images "
+              @"are drawn as placeholders");
+    }
+
+    if (configuration == nil)
+        configuration = [NSImageSymbolConfiguration
+                configurationWithScale: NSImageSymbolScaleMedium];
+
+    CGFloat side = [configuration _placeholderSide];
+    NSSize size = NSMakeSize(side, side);
+    NSCustomImageRep *rep = [[NSCustomImageRep alloc]
+            initWithDrawSelector: @selector(_drawSymbolPlaceholder:)
+                        delegate: [NSImageSymbolConfiguration class]];
+    [rep setSize: size];
+
+    NSImage *image = [[[self alloc] initWithSize: size] autorelease];
+    [image addRepresentation: rep];
+    [rep release];
+    [image setTemplate: YES];
+    [image setAccessibilityDescription: description];
+    image->_symbolConfiguration = [configuration retain];
+    return image;
+}
+
++ (instancetype) imageWithSystemSymbolName: (NSString *) name
+                  accessibilityDescription: (NSString *) description
+{
+    if ([name length] == 0)
+        return nil;
+    return [self _symbolPlaceholderWithDescription: description
+                                     configuration: nil];
+}
+
++ (instancetype) imageWithSystemSymbolName: (NSString *) name
+                             variableValue: (double) value
+                  accessibilityDescription: (NSString *) description
+{
+    return [self imageWithSystemSymbolName: name
+                  accessibilityDescription: description];
+}
+
++ (instancetype) _imageWithSystemSymbolName: (NSString *) name {
+    return [self imageWithSystemSymbolName: name accessibilityDescription: nil];
+}
+
+- (NSImage *) imageWithSymbolConfiguration:
+        (NSImageSymbolConfiguration *) configuration
+{
+    if (_symbolConfiguration == nil)
+        return [[self copy] autorelease];
+
+    NSImageSymbolConfiguration *merged = [_symbolConfiguration
+            configurationByApplyingConfiguration: configuration];
+    return [[self class]
+            _symbolPlaceholderWithDescription: _accessibilityDescription
+                                configuration: merged];
+}
+
+- (NSImageSymbolConfiguration *) symbolConfiguration {
+    return _symbolConfiguration;
+}
+
+@end
+
+@implementation NSImageSymbolConfiguration
+
+- (void) dealloc {
+    [_paletteColors release];
+    [super dealloc];
+}
+
++ (instancetype) configurationWithPaletteColors: (NSArray<NSColor *> *) colors {
+    NSImageSymbolConfiguration *result = [[[self alloc] init] autorelease];
+    // Keep immutable configuration state even when the caller passes a mutable
+    // array. The generic template placeholder has no palette layers to color.
+    result->_paletteColors = [colors copy];
+    return result;
+}
+
++ (instancetype) configurationWithPointSize: (CGFloat) pointSize
+                                     weight: (NSFontWeight) weight
+                                      scale: (NSImageSymbolScale) scale
+{
+    NSImageSymbolConfiguration *result = [[[self alloc] init] autorelease];
+    result->_pointSize = pointSize;
+    result->_weight = weight;
+    result->_scale = scale;
+    return result;
+}
+
++ (instancetype) configurationWithPointSize: (CGFloat) pointSize
+                                     weight: (NSFontWeight) weight
+{
+    return [self configurationWithPointSize: pointSize
+                                     weight: weight
+                                      scale: 0];
+}
+
++ (instancetype) configurationWithScale: (NSImageSymbolScale) scale {
+    return [self configurationWithPointSize: 0 weight: 0 scale: scale];
+}
+
+- (NSImageSymbolConfiguration *) configurationByApplyingConfiguration:
+        (NSImageSymbolConfiguration *) configuration
+{
+    // -copy returns self (configurations are immutable), so build a new object
+    // instead of changing the receiver, which other images may share.
+    NSImageSymbolConfiguration *result =
+            [[self class] configurationWithPointSize: _pointSize
+                                              weight: _weight
+                                               scale: _scale];
+    if (configuration != nil) {
+        if (configuration->_pointSize > 0) {
+            result->_pointSize = configuration->_pointSize;
+            result->_weight = configuration->_weight;
+        }
+        if (configuration->_scale != 0)
+            result->_scale = configuration->_scale;
+    }
+    result->_paletteColors = [(configuration != nil &&
+                              configuration->_paletteColors != nil)
+            ? configuration->_paletteColors : _paletteColors copy];
+    return result;
+}
+
+- copyWithZone: (NSZone *) zone {
+    return [self retain];
+}
+
+- (BOOL) isEqual: (id) other {
+    if (other == self)
+        return YES;
+    if (![other isKindOfClass: [NSImageSymbolConfiguration class]])
+        return NO;
+    NSImageSymbolConfiguration *o = other;
+    return o->_pointSize == _pointSize && o->_weight == _weight &&
+           o->_scale == _scale &&
+           (o->_paletteColors == _paletteColors ||
+            [o->_paletteColors isEqual: _paletteColors]);
+}
+
+- (NSUInteger) hash {
+    return (NSUInteger) (_pointSize * 31) ^ (NSUInteger) _scale ^
+           [_paletteColors hash];
+}
+
+// Side of the square placeholder: the point size (default: the system font
+// size) plus a little padding, adjusted for the symbol scale.
+- (CGFloat) _placeholderSide {
+    CGFloat pointSize = _pointSize > 0 ? _pointSize : 13.0;
+    CGFloat factor = 1.0;
+    if (_scale == NSImageSymbolScaleSmall)
+        factor = 0.8;
+    else if (_scale == NSImageSymbolScaleLarge)
+        factor = 1.3;
+    return ceil(pointSize * factor + 3.0);
+}
+
++ (void) _drawSymbolPlaceholder: (NSCustomImageRep *) rep {
+    NSSize size = [rep size];
+    CGFloat line = MAX(1.0, floor(size.width / 12.0));
+    NSRect box = NSInsetRect(NSMakeRect(0, 0, size.width, size.height),
+                             line * 1.5, line * 1.5);
+    CGFloat radius = box.size.width / 5.0;
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect: box
+                                                         xRadius: radius
+                                                         yRadius: radius];
+    [path setLineWidth: line];
+    [[NSColor blackColor] setStroke];
+    [path stroke];
 }
 
 @end
@@ -1292,6 +1901,13 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 
     return [self pathForResource: [name stringByDeletingPathExtension]
                           ofType: [name pathExtension]];
+}
+
+- (NSImage *) imageForResource: (NSString *) name {
+    NSString *path = [self pathForImageResource: name];
+    if (path == nil)
+        return nil;
+    return [[[NSImage alloc] initWithContentsOfFile: path] autorelease];
 }
 
 @end

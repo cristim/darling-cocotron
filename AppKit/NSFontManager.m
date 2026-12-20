@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSAttributedString.h>
 #import <AppKit/NSFont.h>
 #import <AppKit/NSFontFamily.h>
 #import <AppKit/NSFontManager.h>
@@ -160,6 +161,8 @@ static Class _fontPanelFactory;
 
 - (NSArray *) availableMembersOfFontFamily: (NSString *) familyName {
     NSMutableArray *result = [NSMutableArray array];
+    if (familyName == nil)
+        return result;
     NSFontFamily *family = [NSFontFamily fontFamilyWithName: familyName];
     NSArray *typefaces = [family typefaces];
     int i, count = [typefaces count];
@@ -168,6 +171,11 @@ static Class _fontPanelFactory;
         NSFontTypeface *typeface = [typefaces objectAtIndex: i];
         NSString *name = [typeface name];
         NSString *traitName = [typeface traitName];
+
+        if (name == nil)
+            name = familyName;
+        if (traitName == nil)
+            traitName = @"Regular";
 
         // Callers expect an array of four objects
         [result addObject: [NSArray arrayWithObjects: name, traitName,
@@ -364,6 +372,12 @@ static Class _fontPanelFactory;
 
     [[self fontPanel: NO] setPanelFont: font isMultiple: flag];
     [self _configureMenu: [NSApp mainMenu] forFont: font];
+}
+
+- (void) setSelectedAttributes: (NSDictionary *) attributes isMultiple: (BOOL) flag {
+    NSFont *font = [attributes objectForKey: NSFontAttributeName];
+    if (font != nil)
+        [self setSelectedFont: font isMultiple: flag];
 }
 
 - (void) _udpdateSelectedFont {
