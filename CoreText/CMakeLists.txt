@@ -15,8 +15,12 @@ include_directories(
 )
 
 set(CoreText_sources
+	CTAdaptiveImageGlyph.m
+	CTEmojiImageStrike.m
 	CTFont.m
+	CTGlyphInfo.m
 	CTParagraphStyle.m
+	CTTextTab.m
 	CTStringATtributes.m
 	CTFontCollection.m
 	CTFontDescriptor.m
@@ -25,10 +29,14 @@ set(CoreText_sources
 	CTFrameSetter.m
 	CTLine.m
 	CTRun.m
+	CTRunDelegate.c
+	CTTypesetter.m
 	KTFont.m
-	KTFont_FT.m
 	constants.c
+	CTNotImplemented.c
 	stubs.c
+	CTUnimplemented.c
+	CTFontNameSPI.c
 )
 
 set_source_files_properties(${CoreText_sources} LANGUAGE C)
@@ -53,6 +61,7 @@ add_framework(CoreText
 		objc
 		system
 		CoreFoundation
+		icucore
 		Foundation
 		CoreGraphics
 		Onyx2D

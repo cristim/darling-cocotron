@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/NSCell.h>
 #import <AppKit/NSFont.h>
 #import <Foundation/Foundation.h>
 
@@ -60,19 +61,38 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
 
     NSUInteger _rectCacheCapacity, _rectCacheCount;
     NSRect *_rectCache;
+
+    NSImageScaling _defaultAttachmentScaling;
+    BOOL _usesDefaultHyphenation;
+    float _hyphenationFactor;
+    BOOL _showsControlCharacters;
+    BOOL _showsInvisibleCharacters;
+    BOOL _usesFontLeading;
+    BOOL _backgroundLayoutEnabled;
+    NSFont *_textFont;
 }
 
+@property float hyphenationFactor;
+
 - init;
+
+- (NSFont *) textFont;
+- (void) setTextFont: (NSFont *) font;
+
+- (BOOL) showsControlCharacters;
+- (void) setShowsControlCharacters: (BOOL) flag;
+- (BOOL) showsInvisibleCharacters;
+- (void) setShowsInvisibleCharacters: (BOOL) flag;
+- (BOOL) usesFontLeading;
+- (void) setUsesFontLeading: (BOOL) flag;
+- (BOOL) backgroundLayoutEnabled;
+- (void) setBackgroundLayoutEnabled: (BOOL) flag;
 
 - (NSTextStorage *) textStorage;
 - (NSGlyphGenerator *) glyphGenerator;
 - (NSTypesetter *) typesetter;
 - delegate;
 - (NSArray *) textContainers;
-
-- (NSTextView *) firstTextView;
-- (NSTextView *) textViewForBeginningOfSelection;
-- (BOOL) layoutManagerOwnsFirstResponderInWindow: (NSWindow *) window;
 
 - (void) setTextStorage: (NSTextStorage *) textStorage;
 - (void) replaceTextStorage: (NSTextStorage *) textStorage;
@@ -127,6 +147,11 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
 - (NSRect) lineFragmentUsedRectForGlyphAtIndex: (NSUInteger) glyphIndex
                                 effectiveRange:
                                         (NSRangePointer) effectiveGlyphRange;
+- (void) enumerateLineFragmentsForGlyphRange: (NSRange) glyphRange
+                                  usingBlock: (void (^)(NSRect lineRect, NSRect usedRect,
+                                                        NSTextContainer *textContainer,
+                                                        NSRange lineGlyphRange,
+                                                        BOOL *stop)) block;
 - (NSRect) usedRectForTextContainer: (NSTextContainer *) container;
 - (NSRect) extraLineFragmentRect;
 - (NSRect) extraLineFragmentUsedRect;
@@ -163,6 +188,8 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
 
 - (void) textContainerChangedGeometry: (NSTextContainer *) container;
 - (void) ensureLayoutForTextContainer: (NSTextContainer *) container;
+- (void) ensureLayoutForGlyphRange: (NSRange) glyphRange;
+- (void) ensureLayoutForCharacterRange: (NSRange) charRange;
 
 - (NSUInteger) glyphIndexForPoint: (NSPoint) point
                        inTextContainer: (NSTextContainer *) container
@@ -193,6 +220,7 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
                           rectCount: (NSUInteger *) rectCount;
 
 - (NSUInteger) characterIndexForGlyphAtIndex: (NSUInteger) glyphIndex;
+- (NSUInteger) glyphIndexForCharacterAtIndex: (NSUInteger) charIndex;
 - (NSRange) characterRangeForGlyphRange: (NSRange) glyphRange
                        actualGlyphRange: (NSRange *) actualGlyphRange;
 - (NSRect *) rectArrayForCharacterRange: (NSRange) characterRange
@@ -243,6 +271,7 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
                  containerOrigin: (NSPoint) containerOrigin;
 
 - (CGFloat) defaultLineHeightForFont: (NSFont *) font;
+- (CGFloat) defaultBaselineOffsetForFont: (NSFont *) font;
 
 - (NSDictionary *) temporaryAttributesAtCharacterIndex: (NSUInteger) charIndex
                                         effectiveRange:
@@ -269,6 +298,24 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
                          value: (id) value
              forCharacterRange: (NSRange) charRange;
 
+- (void) setAllowsNonContiguousLayout: (BOOL) value;
+
+// Stored only: attachments are drawn at their own size. NSImageScaleNone
+// by default.
+- (NSImageScaling) defaultAttachmentScaling;
+- (void) setDefaultAttachmentScaling: (NSImageScaling) scaling;
+// Stored only (NO by default): the typesetter doesn't hyphenate.
+- (BOOL) usesDefaultHyphenation;
+- (float) hyphenationFactor;
+- (void) setHyphenationFactor: (float) factor;
+- (void) setUsesDefaultHyphenation: (BOOL) flag;
+@end
+
+// Implemented by AppKit (NSLayoutManager+NSTextViewSupport.m), not by the class itself: they reach NSTextView, NSWindow and the ruler.
+@interface NSLayoutManager (NSTextViewSupport)
+- (NSTextView *) firstTextView;
+- (NSTextView *) textViewForBeginningOfSelection;
+- (BOOL) layoutManagerOwnsFirstResponderInWindow: (NSWindow *) window;
 - (NSArray *) rulerMarkersForTextView: (NSTextView *) view
                        paragraphStyle: (NSParagraphStyle *) style
                                 ruler: (NSRulerView *) ruler;
@@ -276,8 +323,6 @@ typedef NS_ENUM(NSInteger, NSTextLayoutOrientation) {
                             paragraphStyle: (NSParagraphStyle *) style
                                      ruler: (NSRulerView *) ruler
                                    enabled: (BOOL) isEnabled;
-
-- (void) setAllowsNonContiguousLayout: (BOOL) value;
 @end
 
 @protocol NSLayoutManagerDelegate <NSObject>

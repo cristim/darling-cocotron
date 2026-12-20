@@ -31,6 +31,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSToolbarItem.h>
 #import <AppKit/NSToolbarItemView.h>
 
+// NSToolbarItem.h (macOS 11) declares this identifier without a value. GUESS:
+// the siblings' spelling, the name without "Identifier". The standard item the
+// header describes (a separator that tracks the sidebar divider) is not built.
+NSToolbarItemIdentifier NSToolbarSidebarTrackingSeparatorItemIdentifier =
+        @"NSToolbarSidebarTrackingSeparatorItem";
 const NSToolbarItemIdentifier NSToolbarCustomizeToolbarItemIdentifier =
         @"NSToolbarCustomizeToolbarItem";
 const NSToolbarItemIdentifier NSToolbarFlexibleSpaceItemIdentifier =
@@ -45,6 +50,9 @@ const NSToolbarItemIdentifier NSToolbarShowFontsItemIdentifier =
         @"NSToolbarShowFontsItem";
 const NSToolbarItemIdentifier NSToolbarSpaceItemIdentifier =
         @"NSToolbarSpaceItem";
+// GUESS: the SDK header declares the identifier but not its value; this follows its siblings' spelling.
+// The standard item the header describes (it sends -toggleSidebar: to the first responder) is not built for it.
+NSToolbarItemIdentifier NSToolbarToggleSidebarItemIdentifier = @"NSToolbarToggleSidebarItem";
 
 extern NSSize _NSToolbarSizeRegular;
 extern NSSize _NSToolbarSizeSmall;
@@ -237,6 +245,9 @@ extern NSSize _NSToolbarIconSizeSmall;
 - (void) dealloc {
     [_itemIdentifier release];
     _toolbar = nil;
+    [_enclosingView setToolbarItem: nil];
+    [_enclosingView release];
+    [_toolTip release];
     [_image release];
     [_label release];
     [_paletteLabel release];
@@ -246,16 +257,20 @@ extern NSSize _NSToolbarIconSizeSmall;
 }
 
 - copyWithZone: (NSZone *) zone {
-    // FIXME: copying views, ugh
     NSToolbarItem *copy = NSCopyObject(self, 0, zone);
 
     copy->_itemIdentifier = [_itemIdentifier copy];
     copy->_toolbar = nil;
+    copy->_toolTip = [_toolTip copy];
     copy->_image = [_image copy];
     copy->_label = [_label copy];
     copy->_paletteLabel = [_paletteLabel copy];
     copy->_menuFormRepresentation = [_menuFormRepresentation copy];
     copy->_view = [_view copy];
+    copy->_enclosingView = [[NSToolbarItemView alloc]
+            initWithFrame: [_enclosingView frame]];
+    [copy->_enclosingView setToolbarItem: copy];
+    [copy->_enclosingView setSubview: copy->_view];
 
     return copy;
 }

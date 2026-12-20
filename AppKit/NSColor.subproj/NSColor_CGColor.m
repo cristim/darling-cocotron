@@ -29,6 +29,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSColor_CGColor
 
+- (NSColorType) type {
+    return [_colorSpaceName isEqualToString: NSPatternColorSpace]
+        ? NSColorTypePattern : NSColorTypeComponentBased;
+}
+
 - initWithColorRef: (CGColorRef) colorRef spaceName: (NSString *) spaceName {
     _catalogName = @"";
     _colorRef = CGColorRetain(colorRef);
@@ -389,6 +394,12 @@ static inline CGFloat calibratedWhiteFromRGB(CGFloat r, CGFloat g, CGFloat b) {
                                          green: green
                                           blue: blue
                                          alpha: alpha];
+
+        if ([otherSpaceName isEqualToString: NSCalibratedRGBColorSpace])
+            return [NSColor colorWithCalibratedRed: red
+                                             green: green
+                                              blue: blue
+                                             alpha: alpha];
     } else if ([_colorSpaceName isEqualToString: NSCustomColorSpace]) {
         CGFloat white = components[0], alpha = components[1];
 
@@ -397,6 +408,12 @@ static inline CGFloat calibratedWhiteFromRGB(CGFloat r, CGFloat g, CGFloat b) {
                                          green: white
                                           blue: white
                                          alpha: alpha];
+
+        if ([otherSpaceName isEqualToString: NSCalibratedRGBColorSpace])
+            return [NSColor colorWithCalibratedRed: white
+                                             green: white
+                                              blue: white
+                                             alpha: alpha];
 
         if ([otherSpaceName isEqualToString: NSPatternColorSpace]) {
             CGColorSpaceRef currentColorSpace = CGColorGetColorSpace(_colorRef);
@@ -424,6 +441,16 @@ static inline CGFloat calibratedWhiteFromRGB(CGFloat r, CGFloat g, CGFloat b) {
 
 - (NSString *) colorSpaceName {
     return _colorSpaceName;
+}
+
+- (NSColorSpace *) colorSpace {
+    if (_colorRef != NULL) {
+        CGColorSpaceRef cs = CGColorGetColorSpace(_colorRef);
+        if (cs != NULL) {
+            return [[[NSColorSpace alloc] initWithCGColorSpace: cs] autorelease];
+        }
+    }
+    return [NSColorSpace sRGBColorSpace];
 }
 
 - (void) getWhite: (CGFloat *) white alpha: (CGFloat *) alpha {

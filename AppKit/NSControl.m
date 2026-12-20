@@ -32,6 +32,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 //#import <AppKit/NSObject+BindingSupport.h>
 #import <AppKit/NSKeyValueBinding.h>
 #import <objc/runtime.h>
+#import "NSCoder+AppKit.h"
 
 NSString *const NSControlTextDidBeginEditingNotification =
         @"NSControlTextDidBeginEditingNotification";
@@ -60,6 +61,15 @@ static NSMutableDictionary *cellClassDictionary = nil;
     [cellClassDictionary setObject: aClass forKey: [[self class] description]];
 }
 
+- (NSControlSize) controlSize {
+    return [_cell controlSize];
+}
+
+- (void) setControlSize: (NSControlSize) size {
+    [_cell setControlSize: size];
+    [self setNeedsDisplay: YES];
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     [super encodeWithCoder: coder];
 
@@ -79,6 +89,7 @@ static NSMutableDictionary *cellClassDictionary = nil;
 
 - initWithCoder: (NSCoder *) coder {
     [super initWithCoder: coder];
+    NSLog(@"[NSControl initWithCoder: %@] start", [self class]);
 
     _aux = [[NSControlAuxiliary alloc] init];
 
@@ -112,22 +123,23 @@ static NSMutableDictionary *cellClassDictionary = nil;
             uint8_t flags1, flags2;
 
             [coder decodeValuesOfObjCTypes: "i", &tag];
-            flags1 = [coder decodeByte];
-            flags2 = [coder decodeByte];
+            flags1 = NSAppKitDecodeByte(coder);
+            flags2 = NSAppKitDecodeByte(coder);
 
             [_aux setTag: tag];
             [self setCell: [coder decodeObject]];
 
             // TODO: flags
         } else {
-            NSInteger tag;
-            uint8_t flags1, flags2;
+            int tag = 0;
+            uint8_t flags1 = 0, flags2 = 0;
 
             [coder decodeValuesOfObjCTypes: "icc@", &tag, &flags1, &flags2,
                                             &self->_cell];
+            [_cell retain];
 
             [_aux setTag: tag];
-
+            NSLog(@"[NSControl initWithCoder] version=%ld done, cell=%@", (long)version, _cell);
             // TODO: flags
         }
     }
@@ -291,6 +303,9 @@ static NSMutableDictionary *cellClassDictionary = nil;
     cell = [cell retain];
     [_cell release];
     _cell = cell;
+    // The cell belongs to this control from now on, also before the first drawing; nib connectors
+    // and anything else that goes from a cell to its control depend on it.
+    [_cell setControlView: self];
 }
 
 - (void) setTarget: target {
@@ -500,6 +515,10 @@ static NSMutableDictionary *cellClassDictionary = nil;
     return [NSApp sendAction: action to: target from: self];
 }
 
+- (NSInteger) sendActionOn: (NSInteger) mask {
+    return [_cell sendActionOn: mask];
+}
+
 - (NSText *) currentEditor {
     return _currentEditor;
 }
@@ -559,6 +578,10 @@ static NSMutableDictionary *cellClassDictionary = nil;
 
 - (void) calcSize {
     // do nothing
+}
+
+- (NSSize) intrinsicContentSize {
+    return [[self cell] cellSize];
 }
 
 - (void) sizeToFit {

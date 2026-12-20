@@ -1,3 +1,6 @@
+#ifndef CGCOLORSPACE_H
+#define CGCOLORSPACE_H
+
 /* Copyright (c) 2007 Christopher J. W. Lloyd
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -18,6 +21,9 @@ COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceGenericGray;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceGenericRGB;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceGenericCMYK;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceDisplayP3;
+COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedDisplayP3;
+COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceLinearDisplayP3;
+COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedLinearDisplayP3;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceGenericRGBLinear;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceAdobeRGB1998;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceSRGB;
@@ -27,6 +33,7 @@ COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceGenericLab;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceACESCGLinear;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceITUR_709;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceITUR_2020;
+COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceITUR_2100_PQ;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceROMMRGB;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceDCIP3;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedSRGB;
@@ -35,14 +42,15 @@ COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedLinearSRGB;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedGray;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceLinearGray;
 COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedLinearGray;
+COREGRAPHICS_EXPORT const CFStringRef kCGColorSpaceExtendedLinearITUR_2020;
 
-typedef enum {
-    kCGRenderingIntentDefault,
-    kCGRenderingIntentAbsoluteColorimetric,
-    kCGRenderingIntentRelativeColorimetric,
-    kCGRenderingIntentSaturation,
-    kCGRenderingIntentPerceptual,
-} CGColorRenderingIntent;
+typedef CF_ENUM(int32_t, CGColorRenderingIntent) {
+    kCGRenderingIntentDefault CF_SWIFT_NAME(defaultIntent),
+    kCGRenderingIntentAbsoluteColorimetric CF_SWIFT_NAME(absoluteColorimetric),
+    kCGRenderingIntentRelativeColorimetric CF_SWIFT_NAME(relativeColorimetric),
+    kCGRenderingIntentSaturation CF_SWIFT_NAME(saturation),
+    kCGRenderingIntentPerceptual CF_SWIFT_NAME(perceptual),
+};
 
 typedef enum {
     kCGColorSpaceModelUnknown = -1,
@@ -58,14 +66,29 @@ typedef enum {
 COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceRetain(CGColorSpaceRef colorSpace);
 COREGRAPHICS_EXPORT void CGColorSpaceRelease(CGColorSpaceRef colorSpace);
 
+// macOS 12.0: the profile is a ColorSyncProfileRef (a CFType; Cocotron has no ColorSync headers, so CFTypeRef).
+COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateWithColorSyncProfile(CFTypeRef profile, CFDictionaryRef options);
 COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateDeviceRGB();
 COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateDeviceGray();
 COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateDeviceCMYK();
 COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreatePattern(CGColorSpaceRef baseSpace);
+COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateLab(const CGFloat *whitePoint, const CGFloat *blackPoint, const CGFloat *range);
 
 COREGRAPHICS_EXPORT CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef self);
 COREGRAPHICS_EXPORT size_t CGColorSpaceGetNumberOfComponents(CGColorSpaceRef self);
 
-COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateWithName(CFStringRef name);
+COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateWithName(CFStringRef name)
+    CF_SWIFT_NAME(CGColorSpace.init(name:));
+COREGRAPHICS_EXPORT CFStringRef CGColorSpaceGetName(CGColorSpaceRef colorSpace);
+COREGRAPHICS_EXPORT CFStringRef CGColorSpaceCopyName(CGColorSpaceRef colorSpace);
+COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateExtended(CGColorSpaceRef space);
+COREGRAPHICS_EXPORT CGColorSpaceRef CGColorSpaceCreateExtendedLinearized(CGColorSpaceRef space);
+COREGRAPHICS_EXPORT bool CGColorSpaceUsesExtendedRange(CGColorSpaceRef space);
+
+// True if the space uses an ITU-R BT.2100 transfer function (PQ or HLG).
+COREGRAPHICS_EXPORT bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef space);
+COREGRAPHICS_EXPORT bool CGColorSpaceIsHLGBased(CGColorSpaceRef space);
 
 CF_IMPLICIT_BRIDGING_DISABLED
+
+#endif /* CGCOLORSPACE_H */

@@ -29,6 +29,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 + sharedDocumentController;
++ (BOOL) shouldCreateUI;
++ (BOOL) shouldCreateUI;
 
 - init;
 
@@ -40,6 +42,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (Class) documentClassForType: (NSString *) type;
 - (NSArray *) fileExtensionsFromType: (NSString *) type;
 - (NSString *) typeFromFileExtension: (NSString *) extension;
+- (BOOL) type: (NSString *) type conformsToType: (NSString *) conformsToType;
 
 - (void) setAutosavingDelay: (NSTimeInterval) value;
 
@@ -47,6 +50,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) addDocument: (NSDocument *) document;
 - (void) removeDocument: (NSDocument *) document;
 - documentForURL: (NSURL *) url;
+- (id) documentForFileName: (NSString *) fileName;
+- (id) documentForFileName: (NSString *) fileName;
 
 - currentDocument;
 - (NSString *) currentDirectory;
@@ -71,6 +76,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - openDocumentWithContentsOfURL: (NSURL *) url
                         display: (BOOL) display
                           error: (NSError **) error;
+// Opens synchronously, then calls the handler.
+- (void) openDocumentWithContentsOfURL: (NSURL *) url
+                               display: (BOOL) display
+                     completionHandler: (void (^)(NSDocument *document, BOOL documentWasAlreadyOpen, NSError *error)) completionHandler;
 
 - (BOOL) reopenDocumentForURL: (NSURL *) url
             withContentsOfURL: (NSURL *) contentsUL
@@ -100,8 +109,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSArray *) URLsFromRunningOpenPanel;
 
 - (NSArray *) recentDocumentURLs;
+- (NSArray *) _recentDocumentURLsForKey: (NSString *) key;
+- (NSArray *) _recentDocumentURLsForKey: (NSString *) key;
 - (unsigned) maximumRecentDocumentCount;
 - (void) noteNewRecentDocumentURL: (NSURL *) url;
+- (void) _noteNewRecentDocumentURL: (NSURL *) url forKey: (NSString *) key;
 - (void) noteNewRecentDocument: (NSDocument *) document;
 - (void) clearRecentDocuments: sender;
 
@@ -111,10 +123,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (BOOL) validateMenuItem: (NSMenuItem *) item;
 - (BOOL) validateUserInterfaceItem: (id<NSValidatedUserInterfaceItem>) item;
+- (BOOL) shouldCreateUI;
+- (BOOL) shouldCreateUI;
 
 // deprecated
 - (BOOL) closeAllDocuments;
 - (BOOL) reviewUnsavedDocumentsWithAlertTitle: (NSString *) title
                                   cancellable: (BOOL) cancellable;
 
+@end
+
+@interface NSDocumentController (NSDocumentDuplication)
+// Opens the contents as a new untitled document (added and shown), or returns
+// nil with an error. The contents are read into memory, so copying makes no
+// difference, and the display name isn't used.
+- (id) duplicateDocumentWithContentsOfURL: (NSURL *) url
+                                  copying: (BOOL) duplicateByCopying
+                              displayName: (NSString *) displayNameOrNil
+                                    error: (NSError **) error;
 @end

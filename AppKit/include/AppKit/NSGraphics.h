@@ -24,27 +24,42 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @class NSColor;
 
 typedef enum {
-    NSCompositeClear,
-    NSCompositeCopy,
-    NSCompositeSourceOver,
-    NSCompositeSourceIn,
-    NSCompositeSourceOut,
-    NSCompositeSourceAtop,
-    NSCompositeDestinationOver,
-    NSCompositeDestinationIn,
-    NSCompositeDestinationOut,
-    NSCompositeDestinationAtop,
-    NSCompositeXOR,
-    NSCompositePlusDarker,
-    NSCompositeHighlight,
-    NSCompositePlusLighter
+    NSCompositeClear = 0,
+    NSCompositeCopy = 1,
+    NSCompositeSourceOver = 2,
+    NSCompositeSourceIn = 3,
+    NSCompositeSourceOut = 4,
+    NSCompositeSourceAtop = 5,
+    NSCompositeDestinationOver = 6,
+    NSCompositeDestinationIn = 7,
+    NSCompositeDestinationOut = 8,
+    NSCompositeDestinationAtop = 9,
+    NSCompositeXOR = 10,
+    NSCompositePlusDarker = 11,
+    NSCompositeHighlight = 12,
+    NSCompositePlusLighter = 13,
+    NSCompositingOperationMultiply = 14,
+    NSCompositingOperationScreen = 15,
+    NSCompositingOperationOverlay = 16,
+    NSCompositingOperationDarken = 17,
+    NSCompositingOperationLighten = 18,
+    NSCompositingOperationColorDodge = 19,
+    NSCompositingOperationColorBurn = 20,
+    NSCompositingOperationSoftLight = 21,
+    NSCompositingOperationHardLight = 22,
+    NSCompositingOperationDifference = 23,
+    NSCompositingOperationExclusion = 24,
+    NSCompositingOperationHue = 25,
+    NSCompositingOperationSaturation = 26,
+    NSCompositingOperationColor = 27,
+    NSCompositingOperationLuminosity = 28
 } NSCompositingOperation;
 
-typedef enum {
+typedef NS_ENUM(NSInteger, NSWindowOrderingMode) {
     NSWindowBelow = -1,
     NSWindowOut = 0,
     NSWindowAbove = 1
-} NSWindowOrderingMode;
+} NS_SWIFT_NAME(NSWindow.OrderingMode);
 
 typedef enum {
     NSFocusRingOnly,
@@ -52,11 +67,11 @@ typedef enum {
     NSFocusRingAbove
 } NSFocusRingPlacement;
 
-typedef enum {
-    NSFocusRingTypeDefault,
-    NSFocusRingTypeNone,
-    NSFocusRingTypeExterior
-} NSFocusRingType;
+typedef NS_ENUM(NSUInteger, NSFocusRingType) {
+    NSFocusRingTypeDefault = 0,
+    NSFocusRingTypeNone = 1,
+    NSFocusRingTypeExterior = 2
+};
 
 typedef enum NSWindowDepth : int32_t {
     NSWindowDepthOnehundredtwentyeightBitRGB = 0x220,
@@ -98,6 +113,10 @@ APPKIT_EXPORT void NSRectClip(NSRect rect);
 
 APPKIT_EXPORT void NSRectFillListWithColors(const NSRect *rects,
                                             NSColor **colors, int count);
+APPKIT_EXPORT void NSRectFillListWithColorsUsingOperation(const NSRect *rects,
+                                                         NSColor * const *colors,
+                                                         NSInteger count,
+                                                         NSCompositingOperation op);
 APPKIT_EXPORT void NSRectFillListWithGrays(const NSRect *rects,
                                            const CGFloat *grays, int count);
 APPKIT_EXPORT void NSRectFillList(const NSRect *rects, int count);
@@ -126,10 +145,15 @@ APPKIT_EXPORT void NSDrawLightBezel(NSRect rect, NSRect clipRect);
 APPKIT_EXPORT void NSDrawGroove(NSRect rect, NSRect clipRect);
 
 APPKIT_EXPORT void NSDrawWindowBackground(NSRect rect);
+APPKIT_EXPORT void NSDrawScopeBar(NSRect rect, NSRect clipRect);
 
 APPKIT_EXPORT NSRect NSDrawTiledRects(NSRect bounds, NSRect clip,
                                       const NSRectEdge *sides,
                                       const CGFloat *grays, int count);
+APPKIT_EXPORT NSRect NSDrawColorTiledRects(NSRect bounds, NSRect clip,
+                                          const NSRectEdge *sides,
+                                          NSColor * const *colors,
+                                          NSInteger count);
 
 APPKIT_EXPORT void NSHighlightRect(NSRect rect);
 APPKIT_EXPORT void NSCopyBits(int gState, NSRect rect, NSPoint point);

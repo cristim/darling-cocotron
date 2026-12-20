@@ -20,7 +20,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSButtonCell.h>
 #import <AppKit/NSControl.h>
 
-@interface NSButton : NSControl
+@interface NSButton : NSControl {
+    BOOL _hasDestructiveAction;
+    NSColor *_contentTintColor;
+}
+
++ (instancetype) buttonWithImage: (NSImage *) image target: (id) target action: (SEL) action;
++ (instancetype) buttonWithTitle: (NSString *) title target: (id) target action: (SEL) action;
++ (instancetype) buttonWithTitle: (NSString *) title image: (NSImage *) image target: (id) target action: (SEL) action;
++ (instancetype) checkboxWithTitle: (NSString *) title target: (id) target action: (SEL) action;
++ (instancetype) radioButtonWithTitle: (NSString *) title target: (id) target action: (SEL) action;
 
 - (BOOL) isTransparent;
 - (NSString *) keyEquivalent;
@@ -45,6 +54,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) setKeyEquivalentModifierMask: (NSEventModifierFlags) value;
 - (void) setImage: (NSImage *) value;
 - (void) setImagePosition: (NSCellImagePosition) value;
+- (NSImageScaling) imageScaling;
+- (void) setImageScaling: (NSImageScaling) value;
 - (void) setTitle: (NSString *) value;
 - (void) setState: (NSControlStateValue) value;
 - (void) setNextState;
@@ -66,4 +77,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (BOOL) performKeyEquivalent: (NSEvent *) event;
 - (void) performClick: sender;
 
+@end
+
+@interface NSButton (NSDestructiveAction)
+// macOS 11: marks a button whose action is destructive (stored; not drawn differently).
+- (BOOL) hasDestructiveAction;
+- (void) setHasDestructiveAction: (BOOL) value;
+@end
+
+@interface NSButton (NSButtonContentTint)
+// Stored only: the image and title aren't tinted.
+@property(copy) NSColor *contentTintColor;
 @end

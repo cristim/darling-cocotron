@@ -38,6 +38,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSStringDrawing.h>
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import "NSCoder+AppKit.h"
 
 @implementation NSButtonCell
 
@@ -257,56 +258,56 @@ static const CGFloat kImageMargin = 2.;
 
             [coder decodeValuesOfObjCTypes: "I", &keyEquivModMask];
 
-            unsigned int inFlags = [una decodeByte];
+            unsigned int inFlags = NSAppKitDecodeByte(una);
             flags = inFlags << 31;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 30;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 29;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 28;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 27;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 26;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 25;
 
-            [una decodeByte];
-            inFlags = [una decodeByte];
+            NSAppKitDecodeByte(una);
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 23;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 22;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 21;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 20;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 19;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 18;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 17;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 15;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 3) << 13;
 
-            inFlags = [una decodeByte];
+            inFlags = NSAppKitDecodeByte(una);
             flags |= (inFlags & 1) << 12;
 
             id altContents = [coder decodeObject];
@@ -324,9 +325,9 @@ static const CGFloat kImageMargin = 2.;
             if (version > 20)
                 [coder decodeValuesOfObjCTypes: "I", &var50];
             if (version > 26)
-                [una decodeByte];
+                NSAppKitDecodeByte(una);
             if (version >= 26)
-                [una decodeByte];
+                NSAppKitDecodeByte(una);
         } else if (version <= 57) {
             short periodicDelay, periodicInterval;
             [coder decodeValuesOfObjCTypes: "ssIi@@@@@", &periodicDelay,
@@ -458,6 +459,7 @@ static const CGFloat kImageMargin = 2.;
 }
 
 - (void) dealloc {
+    [_buttonImageSource release];
     [_titleOrAttributedTitle release];
     [_normalImage release];
     [_alternateTitle release];
@@ -669,6 +671,24 @@ static const CGFloat kImageMargin = 2.;
     image = [image retain];
     [_alternateImage release];
     _alternateImage = image;
+}
+
+- (id) _buttonImageSource {
+    return _buttonImageSource;
+}
+
+- (void) _setButtonImageSource: (id) source {
+    if (_buttonImageSource != source) {
+        [_buttonImageSource release];
+        _buttonImageSource = [source retain];
+
+        if ([source respondsToSelector: @selector(normalImage)]) {
+            [self setImage: [source normalImage]];
+        }
+        if ([source respondsToSelector: @selector(alternateImage)]) {
+            [self setAlternateImage: [source alternateImage]];
+        }
+    }
 }
 
 - (void) setAttributedTitle: (NSAttributedString *) title {
@@ -901,6 +921,7 @@ static const CGFloat kImageMargin = 2.;
     if ([self isKindOfClass: [NSComboBoxCell class]]) {
         switch (_controlSize) {
         case NSRegularControlSize:
+        case NSControlSizeLarge:
             frame.size.width = 2;
             frame.size.height = 1;
             frame.origin.x = 1;
@@ -923,6 +944,7 @@ static const CGFloat kImageMargin = 2.;
     } else if ([self isKindOfClass: [NSPopUpButtonCell class]]) {
         switch (_controlSize) {
         case NSRegularControlSize:
+        case NSControlSizeLarge:
             frame.size.width = 2;
             frame.size.height = 1;
             frame.origin.x = 1;
@@ -944,13 +966,15 @@ static const CGFloat kImageMargin = 2.;
                (_highlightsBy & NSChangeGrayCellMask) &&
                (_showsStateBy == NSNoCellMask)) {
         switch (_controlSize) {
-        default:
-            frame.size.width = 10 - _controlSize * 2;
-            frame.size.height = 10 - _controlSize * 2;
-            frame.origin.x = 5 - _controlSize;
-            frame.origin.y =
-                    flipped ? _controlSize * 2 - 3 : 7 - _controlSize * 2;
+        default: {
+            // Signed, so the flipped offset doesn't wrap; the large sizes keep the regular inset.
+            CGFloat step = (_controlSize == NSSmallControlSize) ? 1 : 0;
+            frame.size.width = 10 - step * 2;
+            frame.size.height = 10 - step * 2;
+            frame.origin.x = 5 - step;
+            frame.origin.y = flipped ? step * 2 - 3 : 7 - step * 2;
             break;
+        }
 
         case NSMiniControlSize:
             break;
@@ -1433,7 +1457,11 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
 - (NSSize) cellSize {
     NSSize result = NSMakeSize(0, 0);
     NSAttributedString *title = [self attributedTitle];
-    NSImage *image = [self image];
+    // Disclosure buttons draw a built-in glyph even when image is nil.
+    // Measure that glyph, keeping the size independent of the current state.
+    NSImage *image = _bezelStyle == NSDisclosureBezelStyle
+            ? [NSImage imageNamed: @"NSButtonCell_disclosure_normal"]
+            : [self image];
     BOOL enabled = [self isEnabled] ? YES : ![self imageDimsWhenDisabled];
     BOOL mixed = ([self state] == NSMixedState) ? YES : NO;
     NSSize imageSize, titleSize;
@@ -1452,7 +1480,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
     } else {
         titleSize = [title size];
     }
-    switch ([self imagePosition]) {
+    switch (_bezelStyle == NSDisclosureBezelStyle ? NSImageOnly : [self imagePosition]) {
 
     case NSNoImage:
         result = titleSize;

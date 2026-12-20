@@ -20,7 +20,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/AppKitExport.h>
 #import <Foundation/NSObject.h>
 
-@class NSDictionary, NSAffineTransform, NSArray, NSSet;
+@class NSDictionary, NSAffineTransform, NSArray, NSSet, NSFontDescriptor;
 
 typedef NSString *NSFontDescriptorAttributeName;
 
@@ -43,6 +43,32 @@ APPKIT_EXPORT NSFontDescriptorFeatureKey NSFontFeatureTypeIdentifierKey;
 APPKIT_EXPORT NSFontDescriptorFeatureKey NSFontFeatureSelectorIdentifierKey;
 
 typedef unsigned NSFontSymbolicTraits;
+
+enum {
+    NSFontUnknownClass = 0 << 28,
+    NSFontOldStyleSerifsClass = 1 << 28,
+    NSFontTransitionalSerifsClass = 2 << 28,
+    NSFontModernSerifsClass = 3 << 28,
+    NSFontClarendonSerifsClass = 4 << 28,
+    NSFontSlabSerifsClass = 5 << 28,
+    NSFontFreeformSerifsClass = 7 << 28,
+    NSFontSansSerifClass = 8 << 28,
+    NSFontOrnamentalsClass = 9 << 28,
+    NSFontScriptsClass = 10 << 28,
+    NSFontSymbolicClass = 12 << 28,
+    NSFontFamilyClassMask = 0xF0000000
+};
+
+enum {
+    NSFontItalicTrait = (1 << 0),
+    NSFontBoldTrait = (1 << 1),
+    NSFontExpandedTrait = (1 << 5),
+    NSFontCondensedTrait = (1 << 6),
+    NSFontMonoSpaceTrait = (1 << 10),
+    NSFontVerticalTrait = (1 << 11),
+    NSFontUIOptimizedTrait = (1 << 12)
+};
+
 typedef NSString *NSFontDescriptorTraitKey;
 
 APPKIT_EXPORT NSFontDescriptorTraitKey NSFontSymbolicTrait;
@@ -61,6 +87,28 @@ APPKIT_EXPORT const NSFontWeight NSFontWeightSemibold;
 APPKIT_EXPORT const NSFontWeight NSFontWeightBold;
 APPKIT_EXPORT const NSFontWeight NSFontWeightMedium;
 APPKIT_EXPORT const NSFontWeight NSFontWeightRegular;
+
+typedef NSString *NSFontDescriptorSystemDesign NS_TYPED_ENUM
+        NS_SWIFT_NAME(NSFontDescriptor.SystemDesign);
+
+APPKIT_EXPORT NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignDefault;
+APPKIT_EXPORT NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignSerif;
+APPKIT_EXPORT NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignMonospaced;
+APPKIT_EXPORT NSFontDescriptorSystemDesign const NSFontDescriptorSystemDesignRounded;
+
+typedef NSString *NSFontTextStyle NS_TYPED_ENUM;
+
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleLargeTitle;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleTitle1;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleTitle2;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleTitle3;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleHeadline;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleSubheadline;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleBody;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleCallout;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleFootnote;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleCaption1;
+APPKIT_EXPORT NSFontTextStyle const NSFontTextStyleCaption2;
 
 @interface NSFontDescriptor : NSObject <NSCopying> {
     NSDictionary *_attributes;
@@ -89,6 +137,8 @@ APPKIT_EXPORT const NSFontWeight NSFontWeightRegular;
 - (NSFontDescriptor *) fontDescriptorWithSize: (CGFloat) pointSize;
 - (NSFontDescriptor *) fontDescriptorWithSymbolicTraits:
         (NSFontSymbolicTraits) traits;
+- (nullable NSFontDescriptor *) fontDescriptorWithDesign:
+        (NSFontDescriptorSystemDesign) design;
 
 - (NSArray *) matchingFontDescriptorsWithMandatoryKeys: (NSSet *) keys;
 - (NSFontDescriptor *) matchingFontDescriptorWithMandatoryKeys: (NSSet *) keys;

@@ -32,10 +32,7 @@ static NSMutableArray *_registeredClasses = nil;
     if (self == [NSImageRep class]) {
         _registeredClasses = [NSMutableArray new];
         [_registeredClasses addObject: [NSBitmapImageRep class]];
-        /*
-         * // PDF is not ready for primetime
-         * [_registeredClasses addObject:[NSPDFImageRep class]];
-         */
+        [_registeredClasses addObject: [NSPDFImageRep class]];
     }
 }
 
@@ -66,6 +63,42 @@ static NSMutableArray *_registeredClasses = nil;
 
 + (NSArray *) imageUnfilteredFileTypes {
     return [NSArray array];
+}
+
+// There is no type database to consult, so this covers the extensions the
+// built-in image reps read.
+static NSArray *typesForFileTypes(NSArray *fileTypes) {
+    NSDictionary *utis = @{
+        @"png" : @"public.png",
+        @"tiff" : @"public.tiff",
+        @"tif" : @"public.tiff",
+        @"jpg" : @"public.jpeg",
+        @"jpeg" : @"public.jpeg",
+        @"jpe" : @"public.jpeg",
+        @"gif" : @"com.compuserve.gif",
+        @"bmp" : @"com.microsoft.bmp",
+        @"icns" : @"com.apple.icns",
+        @"pdf" : @"com.adobe.pdf",
+    };
+    NSMutableArray *result = [NSMutableArray array];
+
+    for (NSString *fileType in fileTypes) {
+        NSString *uti = [utis objectForKey: [fileType lowercaseString]];
+        if (uti != nil && ![result containsObject: uti])
+            [result addObject: uti];
+    }
+    return result;
+}
+
++ (NSArray *) imageTypes {
+    // +imageFileTypes merges every registered class, which only suits NSImageRep itself.
+    if (self != [NSImageRep class])
+        return typesForFileTypes([self imageUnfilteredFileTypes]);
+    return typesForFileTypes([self imageFileTypes]);
+}
+
++ (NSArray *) imageUnfilteredTypes {
+    return typesForFileTypes([self imageUnfilteredFileTypes]);
 }
 
 + (NSArray *) imagePasteboardTypes {
@@ -329,9 +362,12 @@ static NSMutableArray *_registeredClasses = nil;
     BOOL result;
 
     CGContextSaveGState(context);
-    CGContextTranslateCTM(context, point.x, point.y);
-    result = [self draw];
-    CGContextRestoreGState(context);
+    @try {
+        CGContextTranslateCTM(context, point.x, point.y);
+        result = [self draw];
+    } @finally {
+        CGContextRestoreGState(context);
+    }
 
     return result;
 }
@@ -342,11 +378,14 @@ static NSMutableArray *_registeredClasses = nil;
     BOOL result;
 
     CGContextSaveGState(context);
-    CGContextTranslateCTM(context, rect.origin.x, rect.origin.y);
-    CGContextScaleCTM(context, rect.size.width / size.width,
-                      rect.size.height / size.height);
-    result = [self draw];
-    CGContextRestoreGState(context);
+    @try {
+        CGContextTranslateCTM(context, rect.origin.x, rect.origin.y);
+        CGContextScaleCTM(context, rect.size.width / size.width,
+                          rect.size.height / size.height);
+        result = [self draw];
+    } @finally {
+        CGContextRestoreGState(context);
+    }
 
     return result;
 }

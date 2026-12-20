@@ -20,11 +20,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSCursor.h>
+#import <AppKit/NSEvent.h>
 #import <AppKit/NSGraphics.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSRulerView.h>
 #import <AppKit/NSScrollView.h>
 #import <AppKit/NSScroller.h>
+#import <AppKit/NSTableCornerView.h>
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
 
@@ -43,6 +45,9 @@ NSString *const NSPreferredScrollerStyleDidChangeNotification =
         @"NSPreferredScrollerStyleDidChangeNotification";
 
 @implementation NSScrollView
+
+@synthesize horizontalScrollElasticity = _horizontalScrollElasticity;
+@synthesize verticalScrollElasticity = _verticalScrollElasticity;
 
 static Class _rulerViewClass = nil;
 
@@ -93,10 +98,11 @@ static Class _rulerViewClass = nil;
                        controlSize: (NSControlSize) controlSize
                      scrollerStyle: (NSScrollerStyle) scrollerStyle
 {
-    NSUnimplementedMethod();
+    // Only legacy scrollers take up space; the control size isn't used.
+    BOOL legacy = scrollerStyle == NSScrollerStyleLegacy;
     return [self frameSizeForContentSize: cSize
-                   hasHorizontalScroller: YES
-                     hasVerticalScroller: YES
+                   hasHorizontalScroller: legacy && horizontalScrollerClass != Nil
+                     hasVerticalScroller: legacy && verticalScrollerClass != Nil
                               borderType: type];
 }
 
@@ -141,7 +147,11 @@ static Class _rulerViewClass = nil;
                        controlSize: (NSControlSize) controlSize
                      scrollerStyle: (NSScrollerStyle) scrollerStyle
 {
-    NSUnimplementedMethod();
+    BOOL legacy = scrollerStyle == NSScrollerStyleLegacy;
+    return [self contentSizeForFrameSize: fSize
+                   hasHorizontalScroller: legacy && horizontalScrollerClass != Nil
+                     hasVerticalScroller: legacy && verticalScrollerClass != Nil
+                              borderType: type];
 }
 
 + (void) setRulerViewClass: (Class) class {
@@ -203,9 +213,117 @@ static Class _rulerViewClass = nil;
             _verticalLineScroll = NSSwapBigFloatToHost(amts[3]);
         }
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        // GUESS (rung 6): macOS NeXT-derived NSScrollView unkeyed typedstream encoding format (version >= 20)
+        NSInteger version = [coder versionForClassName: @"NSScrollView"];
+        if (version >= 20) {
+            id objs[5];
+            for (int i = 0; i < 5; i++) {
+                objs[i] = [coder decodeObject];
+            }
+            float hLine = 10, hPage = 10, vLine = 10, vPage = 10;
+            int flags = 0;
+            @try {
+                [coder decodeValuesOfObjCTypes: "ffffi", &hLine, &hPage, &vLine, &vPage, &flags];
+            } @catch (id ex) {
+                // Ignore decoding mismatch
+            }
+            for (int i = 0; i < 5; i++) {
+                if ([objs[i] isKindOfClass: [NSClipView class]]) {
+                    if (_clipView == nil) {
+                        _clipView = [objs[i] retain];
+                    } else if (_headerClipView == nil) {
+                        _headerClipView = [objs[i] retain];
+                    }
+                } else if ([objs[i] isKindOfClass: [NSScroller class]]) {
+                    NSScroller *scroller = objs[i];
+                    BOOL isHorizontal = ![scroller isVertical];
+                    if (_verticalScroller != nil && !isHorizontal) {
+                        isHorizontal = YES;
+                    } else if (_horizontalScroller != nil && isHorizontal) {
+                        isHorizontal = NO;
+                    }
+                    if (isHorizontal) {
+                        _horizontalScroller = [scroller retain];
+                        [_horizontalScroller setTarget: self];
+                        [_horizontalScroller setAction: @selector(_horizontalScroll:)];
+                        _hasHorizontalScroller = YES;
+                    } else {
+                        _verticalScroller = [scroller retain];
+                        [_verticalScroller setTarget: self];
+                        [_verticalScroller setAction: @selector(_verticalScroll:)];
+                        _hasVerticalScroller = YES;
+                    }
+                } else if ([objs[i] isKindOfClass: [NSTableCornerView class]]) {
+                    _cornerView = [objs[i] retain];
+                }
+                if ([objs[i] isKindOfClass: [NSView class]] && [objs[i] superview] == nil) {
+                    [self addSubview: objs[i]];
+                }
+            }
+            _horizontalLineScroll = hLine;
+            _horizontalPageScroll = hPage;
+            _verticalLineScroll = vLine;
+            _verticalPageScroll = vPage;
+            _borderType = (flags >> 26) & 0x03;
+        } else {
+            _clipView = [[coder decodeObject] retain];
+            [coder decodeValueOfObjCType: @encode(NSInteger) at: &_borderType];
+            BOOL scrollsDynamically = NO, rulersVisible = NO;
+            [coder decodeValueOfObjCType: @encode(BOOL) at: &scrollsDynamically];
+            [coder decodeValueOfObjCType: @encode(BOOL) at: &rulersVisible];
+            float hLine = 10, hPage = 10, vLine = 10, vPage = 10;
+            [coder decodeValueOfObjCType: @encode(float) at: &hLine];
+            [coder decodeValueOfObjCType: @encode(float) at: &hPage];
+            [coder decodeValueOfObjCType: @encode(float) at: &vLine];
+            [coder decodeValueOfObjCType: @encode(float) at: &vPage];
+            _horizontalLineScroll = hLine;
+            _horizontalPageScroll = hPage;
+            _verticalLineScroll = vLine;
+            _verticalPageScroll = vPage;
+
+            [coder decodeValueOfObjCType: @encode(BOOL) at: &_hasHorizontalScroller];
+            if (_hasHorizontalScroller) {
+                [coder decodeValueOfObjCType: @encode(id) at: &_horizontalScroller];
+                [_horizontalScroller retain];
+                [_horizontalScroller setTarget: self];
+                [_horizontalScroller setAction: @selector(_horizontalScroll:)];
+            }
+
+            [coder decodeValueOfObjCType: @encode(BOOL) at: &_hasVerticalScroller];
+            if (_hasVerticalScroller) {
+                [coder decodeValueOfObjCType: @encode(id) at: &_verticalScroller];
+                [_verticalScroller retain];
+                [_verticalScroller setTarget: self];
+                [_verticalScroller setAction: @selector(_verticalScroll:)];
+            }
+
+            BOOL hasHorizRuler = NO, hasVertRuler = NO;
+            id horizRuler = nil, vertRuler = nil;
+            [coder decodeValueOfObjCType: @encode(BOOL) at: &hasHorizRuler];
+            if (hasHorizRuler) {
+                [coder decodeValueOfObjCType: @encode(id) at: &horizRuler];
+            }
+
+            [coder decodeValueOfObjCType: @encode(BOOL) at: &hasVertRuler];
+            if (hasVertRuler) {
+                [coder decodeValueOfObjCType: @encode(id) at: &vertRuler];
+            }
+
+            if (version >= 2) {
+                BOOL hasHeaderView = NO, hasCornerView = NO;
+                [coder decodeValueOfObjCType: @encode(BOOL) at: &hasHeaderView];
+                if (hasHeaderView) {
+                    _headerClipView = [[coder decodeObject] retain];
+                }
+                [coder decodeValueOfObjCType: @encode(BOOL) at: &hasCornerView];
+                if (hasCornerView) {
+                    _cornerView = [[coder decodeObject] retain];
+                }
+            }
+        }
+        _backgroundColor = [[NSColor controlBackgroundColor] copy];
+        _drawsBackground = [_clipView drawsBackground];
+        [self tile];
     }
 
     return self;
@@ -239,6 +357,16 @@ static Class _rulerViewClass = nil;
     }
 
     return bounds;
+}
+
+// Private AppKit: how far the border insets the content on each side.
+- (NSEdgeInsets) _boundsInsetForBorder {
+    NSRect bounds = [self bounds];
+    NSRect inset = [self insetBounds];
+    return NSEdgeInsetsMake(NSMinY(inset) - NSMinY(bounds),
+                            NSMinX(inset) - NSMinX(bounds),
+                            NSMaxY(bounds) - NSMaxY(inset),
+                            NSMaxX(bounds) - NSMaxX(inset));
 }
 
 - (NSView *) _headerView {
@@ -432,6 +560,14 @@ static Class _rulerViewClass = nil;
     return self;
 }
 
+- (void) setAllowedPocketEdges: (NSInteger) allowedPocketEdges {
+    _allowedPocketEdges = allowedPocketEdges;
+}
+
+- (NSInteger) allowedPocketEdges {
+    return _allowedPocketEdges;
+}
+
 - (void) dealloc {
     [_clipView release];
     [_verticalScroller release];
@@ -485,11 +621,6 @@ static Class _rulerViewClass = nil;
 }
 
 - (void) createRulerViewsIfNeeded {
-    if ([_horizontalRuler superview] != nil)
-        [_horizontalRuler removeFromSuperview];
-    if ([_verticalRuler superview] != nil)
-        [_verticalRuler removeFromSuperview];
-
     if (_rulersVisible) {
         if (_hasHorizontalRuler) {
             if (_horizontalRuler == nil)
@@ -497,7 +628,10 @@ static Class _rulerViewClass = nil;
                         initWithScrollView: self
                                orientation: NSHorizontalRuler];
 
-            [self addSubview: _horizontalRuler];
+            if ([_horizontalRuler superview] == nil)
+                [self addSubview: _horizontalRuler];
+        } else if ([_horizontalRuler superview] != nil) {
+            [_horizontalRuler removeFromSuperview];
         }
         if (_hasVerticalRuler) {
             if (_verticalRuler == nil)
@@ -505,8 +639,16 @@ static Class _rulerViewClass = nil;
                         initWithScrollView: self
                                orientation: NSVerticalRuler];
 
-            [self addSubview: _verticalRuler];
+            if ([_verticalRuler superview] == nil)
+                [self addSubview: _verticalRuler];
+        } else if ([_verticalRuler superview] != nil) {
+            [_verticalRuler removeFromSuperview];
         }
+    } else {
+        if ([_horizontalRuler superview] != nil)
+            [_horizontalRuler removeFromSuperview];
+        if ([_verticalRuler superview] != nil)
+            [_verticalRuler removeFromSuperview];
     }
 }
 
@@ -667,11 +809,13 @@ static Class _rulerViewClass = nil;
     [self addSubview: _clipView];
     [_clipView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
     [_clipView setAutoresizesSubviews: YES];
+    [_clipView setDrawsBackground: _drawsBackground];
     [self tile];
 }
 
 - (void) setDrawsBackground: (BOOL) value {
     _drawsBackground = value;
+    [_clipView setDrawsBackground: value];
     if (!_drawsBackground)
         [_clipView setCopiesOnScroll: NO];
 }
@@ -699,6 +843,27 @@ static Class _rulerViewClass = nil;
         [self addSubview: _verticalScroller];
 
     [self tile];
+}
+
+- (NSScrollerStyle) scrollerStyle {
+    return _scrollerStyle;
+}
+
+- (void) setScrollerStyle: (NSScrollerStyle) newScrollerStyle {
+    _scrollerStyle = newScrollerStyle;
+    [_verticalScroller setScrollerStyle: newScrollerStyle];
+    [_horizontalScroller setScrollerStyle: newScrollerStyle];
+    [self tile];
+}
+
+- (NSScrollerKnobStyle) scrollerKnobStyle {
+    return _scrollerKnobStyle;
+}
+
+- (void) setScrollerKnobStyle: (NSScrollerKnobStyle) knobStyle {
+    _scrollerKnobStyle = knobStyle;
+    [_verticalScroller setKnobStyle: knobStyle];
+    [_horizontalScroller setKnobStyle: knobStyle];
 }
 
 - (void) setHorizontalScroller: (NSScroller *) scroller {
@@ -847,6 +1012,23 @@ static Class _rulerViewClass = nil;
         [self setMagnification: value];
 }
 
+// The content insets live on the clip view, where nibs archive them.
+- (BOOL) automaticallyAdjustsContentInsets {
+    return [_clipView automaticallyAdjustsContentInsets];
+}
+
+- (void) setAutomaticallyAdjustsContentInsets: (BOOL) value {
+    [_clipView setAutomaticallyAdjustsContentInsets: value];
+}
+
+- (NSEdgeInsets) contentInsets {
+    return [_clipView contentInsets];
+}
+
+- (void) setContentInsets: (NSEdgeInsets) insets {
+    [_clipView setContentInsets: insets];
+}
+
 - (void) setAllowsMagnification: (BOOL) value {
     _allowsMagnification = value;
 }
@@ -985,6 +1167,33 @@ static Class _rulerViewClass = nil;
         NSDrawGroove(_bounds, rect);
         break;
     }
+}
+
+- (void) scrollWheel: (NSEvent *) event {
+    NSView *documentView = [self documentView];
+    if (documentView == nil) {
+        [super scrollWheel: event];
+        return;
+    }
+
+    NSRect bounds = [documentView bounds];
+    NSRect visible = [documentView visibleRect];
+    CGFloat direction = [documentView isFlipped] ? -1 : 1;
+
+    visible.origin.x += [event deltaX] * [self horizontalLineScroll] * 3;
+    visible.origin.y +=
+            [event deltaY] * direction * [self verticalLineScroll] * 3;
+
+    if (visible.origin.y < bounds.origin.y)
+        visible.origin.y = bounds.origin.y;
+    if (visible.origin.x < bounds.origin.x)
+        visible.origin.x = bounds.origin.x;
+    if (NSMaxY(visible) > NSMaxY(bounds))
+        visible.origin.y = NSMaxY(bounds) - visible.size.height;
+    if (NSMaxX(visible) > NSMaxX(bounds))
+        visible.origin.x = NSMaxX(bounds) - visible.size.width;
+
+    [documentView scrollRectToVisible: visible];
 }
 
 - (void) _verticalScroll: (NSScroller *) scroller {

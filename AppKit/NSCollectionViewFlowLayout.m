@@ -23,8 +23,23 @@ NSString *const NSCollectionElementKindSectionHeader =
         @"UICollectionElementKindSectionHeader";
 NSString *const NSCollectionElementKindSectionFooter =
         @"UICollectionElementKindSectionFooter";
+// Private, named by Notes. No public source gives the values (GUESS: the names)
+// or whether the real symbols are data (GUESS: string keys, from their "Key"
+// suffix), and nothing in this tree reads them. Notes binds all three; only the
+// first was the wall, the other two are its siblings, which the next run would
+// stop on.
+NSString *const NSFlowLayoutCommonRowHorizontalAlignmentKey =
+        @"NSFlowLayoutCommonRowHorizontalAlignmentKey";
+NSString *const NSFlowLayoutLastRowHorizontalAlignmentKey =
+        @"NSFlowLayoutLastRowHorizontalAlignmentKey";
+NSString *const NSFlowLayoutRowVerticalAlignmentKey =
+        @"NSFlowLayoutRowVerticalAlignmentKey";
 
 @implementation NSCollectionViewFlowLayout
+@synthesize itemSize = _itemSize;
+@synthesize sectionInset = _sectionInset;
+@synthesize minimumLineSpacing = _minimumLineSpacing;
+@synthesize minimumInteritemSpacing = _minimumInteritemSpacing;
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
@@ -34,6 +49,51 @@ NSString *const NSCollectionElementKindSectionFooter =
 - (void)forwardInvocation:(NSInvocation *)anInvocation
 {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+}
+
+- (instancetype) init {
+    if ((self = [super init]) != nil) {
+        _itemSize = NSMakeSize(50, 50);
+        _minimumLineSpacing = 10;
+        _minimumInteritemSpacing = 10;
+    }
+    return self;
+}
+
+// Without this, any nib containing a flow layout fails to unarchive. The unarchiver sends
+// initWithCoder:, which found no implementation here and fell through to the stub forwarding above:
+// -methodSignatureForSelector: advertises "v@:" for every selector, so the call came back as
+//   NSForwardSignatureError: invoked with 3 args, but 2 expected. Selector initWithCoder:,
+// and that one element aborted the whole nib.
+//
+// The archived properties are not restored; the defaults from -init are, which is all this stub
+// class does anyway.
+- (instancetype) initWithCoder: (NSCoder *) coder {
+    (void) coder;
+    return [self init];
+}
+
+@end
+
+@implementation NSCollectionViewFlowLayoutInvalidationContext {
+    BOOL _invalidateFlowLayoutDelegateMetrics;
+    BOOL _invalidateFlowLayoutAttributes;
+}
+
+- (BOOL) invalidateFlowLayoutDelegateMetrics {
+    return _invalidateFlowLayoutDelegateMetrics;
+}
+
+- (void) setInvalidateFlowLayoutDelegateMetrics: (BOOL) invalidate {
+    _invalidateFlowLayoutDelegateMetrics = invalidate;
+}
+
+- (BOOL) invalidateFlowLayoutAttributes {
+    return _invalidateFlowLayoutAttributes;
+}
+
+- (void) setInvalidateFlowLayoutAttributes: (BOOL) invalidate {
+    _invalidateFlowLayoutAttributes = invalidate;
 }
 
 @end

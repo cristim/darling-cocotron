@@ -21,35 +21,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSColor.h>
 #import <AppKit/NSFont.h>
 #import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSPasteboard.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSRichTextReader.h>
 #import <AppKit/NSRichTextWriter.h>
 #import <AppKit/NSStringDrawer.h>
+#import <AppKit/UIFont.h>
 #import <AppKit/NSTextAttachment.h>
-
-NSAttributedStringKey NSFontAttributeName = @"NSFontAttributeName";
-NSAttributedStringKey NSParagraphStyleAttributeName = @"NSParagraphStyleAttributeName";
-NSAttributedStringKey NSForegroundColorAttributeName = @"NSForegroundColorAttributeName";
-NSAttributedStringKey NSBackgroundColorAttributeName = @"NSBackgroundColorAttributeName";
-NSAttributedStringKey NSUnderlineStyleAttributeName = @"NSUnderlineStyleAttributeName";
-NSAttributedStringKey NSUnderlineColorAttributeName = @"NSUnderlineColorAttributeName";
-NSAttributedStringKey NSAttachmentAttributeName = @"NSAttachmentAttributeName";
-NSAttributedStringKey NSKernAttributeName = @"NSKernAttributeName";
-NSAttributedStringKey NSLigatureAttributeName = @"NSLigatureAttributeName";
-NSAttributedStringKey NSStrikethroughStyleAttributeName = @"NSStrikethroughStyleAttributeName";
-NSAttributedStringKey NSStrikethroughColorAttributeName = @"NSStrikethroughColorAttributeName";
-NSAttributedStringKey NSObliquenessAttributeName = @"NSObliquenessAttributeName";
-NSAttributedStringKey NSStrokeWidthAttributeName = @"NSStrokeWidthAttributeName";
-NSAttributedStringKey NSStrokeColorAttributeName = @"NSStrokeColorAttributeName";
-NSAttributedStringKey NSBaselineOffsetAttributeName = @"NSBaselineOffsetAttributeName";
-NSAttributedStringKey NSSuperscriptAttributeName = @"NSSuperscriptAttributeName";
-NSAttributedStringKey NSLinkAttributeName = @"NSLinkAttributeName";
-NSAttributedStringKey NSShadowAttributeName = @"NSShadowAttributeName";
-NSAttributedStringKey NSExpansionAttributeName = @"NSExpansionAttributeName";
-NSAttributedStringKey NSCursorAttributeName = @"NSCursorAttributeName";
-NSAttributedStringKey NSMarkedClauseSegmentAttributeName = @"NSMarkedClauseSegment";
-NSAttributedStringKey NSToolTipAttributeName = @"NSToolTipAttributeName";
-NSAttributedStringKey NSSpellingStateAttributeName = @"NSSpellingStateAttributeName"; // temporary attribute
 
 NSAttributedStringDocumentAttributeKey NSDocumentTypeDocumentAttribute = @"DocumentType";
 NSAttributedStringDocumentAttributeKey NSConvertedDocumentAttribute = @"Converted";
@@ -123,6 +101,26 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 
 @implementation NSAttributedString (NSAttributedString_AppKit)
 
+- (NSRange) superscriptRange: (NSRange) range {
+    if (range.length == 0 || range.location >= [self length])
+        return NSMakeRange(NSNotFound, 0);
+    NSRange effectiveRange;
+    id val = [self attribute: NSSuperscriptAttributeName atIndex: range.location longestEffectiveRange: &effectiveRange inRange: range];
+    if (val != nil && [val intValue] > 0)
+        return effectiveRange;
+    return NSMakeRange(NSNotFound, 0);
+}
+
+- (NSRange) subscriptRange: (NSRange) range {
+    if (range.length == 0 || range.location >= [self length])
+        return NSMakeRange(NSNotFound, 0);
+    NSRange effectiveRange;
+    id val = [self attribute: NSSuperscriptAttributeName atIndex: range.location longestEffectiveRange: &effectiveRange inRange: range];
+    if (val != nil && [val intValue] < 0)
+        return effectiveRange;
+    return NSMakeRange(NSNotFound, 0);
+}
+
 #pragma mark -
 #pragma mark Creating an NSAttributedString
 
@@ -144,7 +142,6 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
         documentAttributes: (NSDictionary **) attributes
                      error: (NSError **) error
 {
-    NSUnimplementedMethod();
     NSString *docType = [options objectForKey:NSDocumentTypeDocumentAttribute];
    
     //Infer the document format if not provided
@@ -207,8 +204,27 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
         return nil;
     }
     else if([docType isEqual: NSPlainTextDocumentType]){
-        NSLog(@"NSAttributedString initFromData - dont know how to parse %@", docType);
-        return nil;
+        // The given encoding, else UTF-8 falling back to Latin-1.
+        NSNumber *encodingOption = [options objectForKey: NSCharacterEncodingDocumentOption];
+        NSStringEncoding encoding = encodingOption ? [encodingOption unsignedIntegerValue] : NSUTF8StringEncoding;
+        NSString *string = [[[NSString alloc] initWithData: data encoding: encoding] autorelease];
+        if (string == nil && encodingOption == nil) {
+            encoding = NSISOLatin1StringEncoding;
+            string = [[[NSString alloc] initWithData: data encoding: encoding] autorelease];
+        }
+        if (string == nil) {
+            if (error)
+                *error = [NSError errorWithDomain: NSCocoaErrorDomain
+                                             code: NSFileReadInapplicableStringEncodingError
+                                         userInfo: nil];
+            [self release];
+            return nil;
+        }
+        if (attributes)
+            *attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+                    NSPlainTextDocumentType, NSDocumentTypeDocumentAttribute,
+                    [NSNumber numberWithUnsignedInteger: encoding], NSCharacterEncodingDocumentAttribute, nil];
+        return [self initWithString: string];
     }
     else if([docType isEqual: NSRTFTextDocumentType]){
         return [self initWithRTF: data documentAttributes: attributes];
@@ -273,8 +289,9 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 }
 
 - initWithRTF: (NSData *) rtf documentAttributes: (NSDictionary **) attributes {
-    *attributes = [NSDictionary dictionaryWithObject: NSRTFTextDocumentType 
-                                              forKey: NSDocumentTypeDocumentAttribute];
+    if (attributes)
+        *attributes = [NSDictionary dictionaryWithObject: NSRTFTextDocumentType
+                                                  forKey: NSDocumentTypeDocumentAttribute];
     NSAttributedString *string =
             [NSRichTextReader attributedStringWithData: rtf];
     if (string == nil) {
@@ -316,7 +333,15 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 #pragma mark Retrieving Font Attribute Information
 
 - (BOOL) containsAttachments {
-    NSUnimplementedMethod();
+    NSUInteger length = [self length], location = 0;
+    while (location < length) {
+        NSRange effectiveRange;
+        if ([self attribute: NSAttachmentAttributeName
+                    atIndex: location
+             effectiveRange: &effectiveRange] != nil)
+            return YES;
+        location = NSMaxRange(effectiveRange);
+    }
     return NO;
 }
 
@@ -499,8 +524,9 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 - (NSFileWrapper *) RTFDFileWrapperFromRange: (NSRange) range
                           documentAttributes: (NSDictionary *) attributes
 {
-    NSUnimplementedMethod();
-    return nil;
+    NSMutableDictionary *rtfd = [NSMutableDictionary dictionaryWithDictionary: attributes];
+    [rtfd setObject: NSRTFDTextDocumentType forKey: NSDocumentTypeDocumentAttribute];
+    return [self fileWrapperFromRange: range documentAttributes: rtfd error: NULL];
 }
 
 - (NSData *) RTFDFromRange: (NSRange) range
@@ -515,12 +541,31 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
     return [NSRichTextWriter dataWithAttributedString: self range: range];
 }
 
+// RTF, RTFD (the RTF data, without attachments) and plain text, by the
+// NSDocumentTypeDocumentAttribute; plain text uses NSCharacterEncodingDocumentAttribute
+// or UTF-8. Other types fail with an error.
 - (NSData *) dataFromRange: (NSRange) range
         documentAttributes: (NSDictionary *) attributes
                      error: (NSError **) error
 {
-    NSUnimplementedMethod();
-    return 0;
+    NSString *type = [attributes objectForKey: NSDocumentTypeDocumentAttribute];
+    NSData *data = nil;
+    NSInteger code = NSFileWriteUnknownError;
+
+    if ([type isEqualToString: NSRTFTextDocumentType])
+        data = [self RTFFromRange: range documentAttributes: attributes];
+    else if ([type isEqualToString: NSRTFDTextDocumentType])
+        data = [self RTFDFromRange: range documentAttributes: attributes];
+    else if ([type isEqualToString: NSPlainTextDocumentType]) {
+        NSNumber *encoding = [attributes objectForKey: NSCharacterEncodingDocumentAttribute];
+        data = [[[self string] substringWithRange: range]
+                dataUsingEncoding: encoding ? [encoding unsignedIntegerValue] : NSUTF8StringEncoding];
+        code = NSFileWriteInapplicableStringEncodingError;
+    }
+
+    if (data == nil && error)
+        *error = [NSError errorWithDomain: NSCocoaErrorDomain code: code userInfo: nil];
+    return data;
 }
 
 - (NSData *) docFormatFromRange: (NSRange) range
@@ -530,12 +575,30 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
     return 0;
 }
 
+// RTFD is a directory holding the rich text as TXT.rtf plus the attachments'
+// files; other types are a regular file with dataFromRange:'s contents.
 - (NSFileWrapper *) fileWrapperFromRange: (NSRange) range
                       documentAttributes: (NSDictionary *) attributes
                                    error: (NSError **) error
 {
-    NSUnimplementedMethod();
-    return nil;
+    if ([[attributes objectForKey: NSDocumentTypeDocumentAttribute] isEqualToString: NSRTFDTextDocumentType]) {
+        NSFileWrapper *directory = [[[NSFileWrapper alloc] initDirectoryWithFileWrappers: @{}] autorelease];
+        NSData *rtf = [NSRichTextWriter dataWithAttributedString: self
+                                                           range: range
+                                             attachmentDirectory: directory];
+        if (rtf == nil) {
+            if (error)
+                *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnknownError userInfo: nil];
+            return nil;
+        }
+        NSFileWrapper *text = [[[NSFileWrapper alloc] initRegularFileWithContents: rtf] autorelease];
+        [text setPreferredFilename: @"TXT.rtf"];
+        [directory addFileWrapper: text];
+        return directory;
+    }
+
+    NSData *data = [self dataFromRange: range documentAttributes: attributes error: error];
+    return data ? [[[NSFileWrapper alloc] initRegularFileWithContents: data] autorelease] : nil;
 }
 
 #pragma mark -
@@ -554,6 +617,33 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 - (void) drawWithRect: (NSRect) rect options: (NSStringDrawingOptions) options {
     NSStringDrawer *drawer = [NSStringDrawer sharedStringDrawer];
     [drawer drawAttributedString: self inRect: rect];
+}
+
+// The modern entry point. Only the deprecated two-argument form existed here, so SwiftUI's
+// -[NSAttributedString drawWithRect:options:context:] did not recognise the selector and AppZapper
+// died in text drawing with an uncaught NSException.
+//
+// The context parameter is typed NSStringDrawingContext *, not CGContextRef, because that is what
+// callers on this platform actually pass and what the neighbouring
+// -boundingRectWithSize:options:context: already declares. SwiftUI hands over an
+// NSStringDrawingContext; treating that pointer as a CGContextRef and handing it to
+// +[NSGraphicsContext graphicsContextWithCGContext:flipped:] crashes inside
+// CGContextIsBitmapContext, because cocotron's graphics context expects its own O2Context object.
+// So the context is accepted for signature compatibility and drawing goes through the shared string
+// drawer, which is what the rest of this class does.
+- (void) drawWithRect: (NSRect) rect
+              options: (NSStringDrawingOptions) options
+              context: (NSStringDrawingContext *) context
+{
+    (void) options;
+    NSStringDrawer *drawer = [NSStringDrawer sharedStringDrawer];
+    [drawer drawAttributedString: self inRect: rect];
+    // The drawer does not scale or track, so the drawn text is the string at its natural size, clipped to the
+    // rect. GUESS: totalBounds has its origin at the rect's origin; the documentation does not say.
+    NSSize size = [self size];
+    [context _setTotalBounds: NSMakeRect(rect.origin.x, rect.origin.y,
+                                         MIN(size.width, rect.size.width),
+                                         MIN(size.height, rect.size.height))];
 }
 
 - (NSSize) size {
@@ -608,6 +698,11 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
     return nil;
 }
 
++ (NSArray *) readableTypesForPasteboard: (NSPasteboard *) pasteboard {
+    return [NSArray arrayWithObjects: NSPasteboardTypeRTFD, NSPasteboardTypeRTF,
+                                      NSPasteboardTypeString, nil];
+}
+
 @end
 
 #pragma mark -
@@ -615,6 +710,10 @@ NSUInteger NSUnderlineByWordMask = 0x8000;
 
 NSFont *NSFontAttributeInDictionary(NSDictionary *dictionary) {
     NSFont *font = [dictionary objectForKey: NSFontAttributeName];
+
+    // Text layout hands this font to CoreText as a CTFontRef, which a UIFont (a wrapper, not an NSFont) is not.
+    if ([font isKindOfClass: [UIFont class]])
+        font = [(UIFont *) font _wrappedFont];
 
     if (font == nil)
         font = [NSFont fontWithName: @"Arial" size: 12.0];
