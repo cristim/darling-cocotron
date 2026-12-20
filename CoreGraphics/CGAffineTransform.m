@@ -23,9 +23,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 const CGAffineTransform CGAffineTransformIdentity = {1, 0, 0, 1, 0, 0};
 
+// Keep the header's inline helpers for source clients, but also provide the
+// canonical symbols imported by prebuilt clients such as SwiftUI and CotEditor.
+#undef CGPointApplyAffineTransform
+#undef CGSizeApplyAffineTransform
+COREGRAPHICS_EXPORT CGPoint CGPointApplyAffineTransform(
+        CGPoint point, CGAffineTransform transform) {
+    return __CGPointApplyAffineTransform(point, transform);
+}
+
+COREGRAPHICS_EXPORT CGSize CGSizeApplyAffineTransform(
+        CGSize size, CGAffineTransform transform) {
+    return __CGSizeApplyAffineTransform(size, transform);
+}
+
 bool CGAffineTransformIsIdentity(CGAffineTransform xform) {
     return xform.a == 1 && xform.b == 0 && xform.c == 0 && xform.d == 1 &&
            xform.tx == 0 && xform.ty == 0;
+}
+
+bool CGAffineTransformEqualToTransform(CGAffineTransform t1, CGAffineTransform t2) {
+    return (t1.a == t2.a && t1.b == t2.b && t1.c == t2.c && t1.d == t2.d &&
+            t1.tx == t2.tx && t1.ty == t2.ty);
 }
 
 CGAffineTransform CGAffineTransformMakeRotation(CGFloat radians) {
@@ -100,6 +119,18 @@ CGAffineTransform CGAffineTransformTranslate(CGAffineTransform xform,
 }
 
 CGRect CGRectApplyAffineTransform(CGRect rect, CGAffineTransform t) {
-    printf("CGRectApplyAffineTransform STUB\n");
-    return rect;
+    if (CGRectIsNull(rect))
+        return CGRectNull;
+
+    CGPoint p1 = CGPointApplyAffineTransform(CGPointMake(CGRectGetMinX(rect), CGRectGetMinY(rect)), t);
+    CGPoint p2 = CGPointApplyAffineTransform(CGPointMake(CGRectGetMaxX(rect), CGRectGetMinY(rect)), t);
+    CGPoint p3 = CGPointApplyAffineTransform(CGPointMake(CGRectGetMinX(rect), CGRectGetMaxY(rect)), t);
+    CGPoint p4 = CGPointApplyAffineTransform(CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect)), t);
+
+    CGFloat minX = fmin(fmin(p1.x, p2.x), fmin(p3.x, p4.x));
+    CGFloat maxX = fmax(fmax(p1.x, p2.x), fmax(p3.x, p4.x));
+    CGFloat minY = fmin(fmin(p1.y, p2.y), fmin(p3.y, p4.y));
+    CGFloat maxY = fmax(fmax(p1.y, p2.y), fmax(p3.y, p4.y));
+
+    return CGRectMake(minX, minY, maxX - minX, maxY - minY);
 }

@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTabView.h>
 #import <AppKit/NSTabViewItem.h>
 #import <AppKit/NSView.h>
+#import <AppKit/NSViewController.h>
 #import <Foundation/NSKeyedArchiver.h>
 
 // not perfect; needs real ellipsis character, will fail to produce a small
@@ -50,6 +51,32 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
 
 @implementation NSTabViewItem
 
++ (instancetype) tabViewItemWithViewController: (NSViewController *) viewController {
+    NSTabViewItem *item = [[[self alloc] initWithIdentifier: nil] autorelease];
+    [item setViewController: viewController];
+    return item;
+}
+
+- (NSViewController *) viewController {
+    return _viewController;
+}
+
+- (void) setViewController: (NSViewController *) viewController {
+    if (_viewController == viewController)
+        return;
+    [viewController retain];
+    NSViewController *previous = _viewController;
+    _viewController = viewController;
+    // Clear the non-owning responder before releasing the retired view tree.
+    if (_initialFirstResponder == _view ||
+            (_view && [_initialFirstResponder isKindOfClass: [NSView class]] &&
+             [(NSView *)_initialFirstResponder isDescendantOf: _view]))
+        _initialFirstResponder = nil;
+    [_view removeFromSuperview];
+    [self setView: nil];
+    [previous release];
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     NSUnimplementedMethod();
 }
@@ -65,9 +92,20 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
         _tabView = [keyed decodeObjectForKey: @"NSTabView"];
         _color = [[keyed decodeObjectForKey: @"NSColor"] retain];
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        [coder decodeValueOfObjCType: @encode(id) at: &_identifier];
+        [_identifier retain];
+        [coder decodeValueOfObjCType: @encode(id) at: &_label];
+        [_label retain];
+        [coder decodeValueOfObjCType: @encode(id) at: &_view];
+        [_view retain];
+        [coder decodeValueOfObjCType: @encode(id) at: &_color];
+        [_color retain];
+        int state = 0;
+        [coder decodeValueOfObjCType: @encode(int) at: &state];
+        _state = state;
+        id first_responder = nil;
+        [coder decodeValueOfObjCType: @encode(id) at: &first_responder];
+        [coder decodeValueOfObjCType: @encode(id) at: &_tabView];
     }
 
     return self;
@@ -83,6 +121,7 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
 }
 
 - (void) dealloc {
+    [_viewController release];
     [_identifier release];
     [_label release];
     [_view release];
@@ -94,11 +133,34 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
     return _identifier;
 }
 
+- (void) setIdentifier: (id) identifier {
+    identifier = [identifier retain];
+    [_identifier release];
+    _identifier = identifier;
+}
+
 - (NSString *) label {
     return _label;
 }
 
 - view {
+    while (_view == nil && _viewController != nil && !_loadingControllerView) {
+        NSViewController *controller = [_viewController retain];
+        BOOL controllerChanged = NO;
+        _loadingControllerView = YES;
+        @try {
+            NSView *view = [controller view];
+            controllerChanged = controller != _viewController;
+            // Loading can replace the controller or install an explicit view.
+            if (controller == _viewController && _view == nil && view != nil)
+                [self setView: view];
+        } @finally {
+            _loadingControllerView = NO;
+            [controller release];
+        }
+        if (!controllerChanged)
+            break;
+    }
     return _view;
 }
 

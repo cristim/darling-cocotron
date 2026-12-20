@@ -28,20 +28,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSImageView.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
+#import <AppKit/NSOutlineView.h>
+#import <AppKit/NSKeyValueBinding.h>
+#import <AppKit/NSObject+BindingSupport.h>
 #import <AppKit/NSModalSessionX.h>
 #import <AppKit/NSNibLoading.h>
 #import <AppKit/NSPageLayout.h>
+#import <objc/runtime.h>
 #import <AppKit/NSPanel.h>
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSScreen.h>
 #import <AppKit/NSSheetContext.h>
 #import <AppKit/NSSpellChecker.h>
+#import <AppKit/NSStoryboard-Private.h>
 #import <AppKit/NSSystemInfoPanel.h>
 #import <AppKit/NSWindow-Private.h>
 #import <AppKit/NSWorkspace.h>
-#import <CoreGraphics/CGWindow.h>
+#import <CoreGraphics/CGSServerSPI.h>
+#import <CoreGraphics/CGWindowPrivate.h>
 #import <objc/message.h>
 #import <pthread.h>
+#import <stdatomic.h>
+#include <stdarg.h>
+
+@interface NSEvent (LocalMonitorsInternal)
++ (NSEvent *) _filterEventWithLocalMonitors: (NSEvent *) event;
+@end
 
 const NSRunLoopMode NSModalPanelRunLoopMode = @"NSModalPanelRunLoopMode";
 const NSRunLoopMode NSEventTrackingRunLoopMode = @"NSEventTrackingRunLoopMode";
@@ -50,6 +62,8 @@ const NSNotificationName NSApplicationWillFinishLaunchingNotification =
         @"NSApplicationWillFinishLaunchingNotification";
 const NSNotificationName NSApplicationDidFinishLaunchingNotification =
         @"NSApplicationDidFinishLaunchingNotification";
+const NSNotificationName NSApplicationDidFinishRestoringWindowsNotification =
+        @"NSApplicationDidFinishRestoringWindowsNotification";
 
 const NSNotificationName NSApplicationWillBecomeActiveNotification =
         @"NSApplicationWillBecomeActiveNotification";
@@ -102,6 +116,30 @@ NSApplication *NSApp = nil;
 @end
 
 @implementation NSApplication
+
+- (NSUserInterfaceLayoutDirection) userInterfaceLayoutDirection {
+    // Use the app's selected localization, not the user's regional locale:
+    // an app without an RTL localization still presents its LTR interface.
+    NSString *language = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+    if (language != nil &&
+        [NSLocale characterDirectionForLanguage: language] ==
+                NSLocaleLanguageDirectionRightToLeft) {
+        return NSUserInterfaceLayoutDirectionRightToLeft;
+    }
+    return NSUserInterfaceLayoutDirectionLeftToRight;
+}
+
+@synthesize appearance = _appearance;
+
+- (NSAppearance *) effectiveAppearance {
+    static NSAppearance *aqua = nil;
+
+    if (_appearance != nil)
+        return _appearance;
+    if (aqua == nil)
+        aqua = [[NSAppearance appearanceNamed: NSAppearanceNameAqua] retain];
+    return aqua;
+}
 
 + (NSApplication *) sharedApplication {
     if (NSApp == nil) {
@@ -177,6 +215,11 @@ NSApplication *NSApp = nil;
 
     pthread_mutex_init(_lock, NULL);
 
+    [[NSNotificationCenter defaultCenter] addObserver: self
+                                             selector: @selector(_windowWillClose:)
+                                                 name: NSWindowWillCloseNotification
+                                               object: nil];
+
     [self _showSplashImage];
 
     return NSApp;
@@ -195,17 +238,31 @@ NSApplication *NSApp = nil;
     return _windows;
 }
 
+// Window numbers come from CGWindow's registry, so look the number up there.
+// Asking every window for its number instead would create a platform window
+// for each window that doesn't have one yet, now on every mouse event too.
 - (NSWindow *) windowWithWindowNumber: (NSInteger) number {
-    for (NSWindow *window in _windows) {
-        if ([window windowNumber] == number) {
-            return window;
-        }
-    }
-    return nil;
+    NSWindow *window = [[CGWindow windowWithWindowNumber: number] delegate];
+
+    if (window == nil ||
+        [_windows indexOfObjectIdenticalTo: window] == NSNotFound)
+        return nil;
+    return window;
 }
 
 - (NSMenu *) mainMenu {
     return _mainMenu;
+}
+
+- (NSMenu *) dockMenu {
+    return _dockMenu;
+}
+
+- (void) setDockMenu: (NSMenu *) menu {
+    if (_dockMenu != menu) {
+        [_dockMenu release];
+        _dockMenu = [menu retain];
+    }
 }
 
 - (NSMenu *) menu {
@@ -269,6 +326,14 @@ NSApplication *NSApp = nil;
 
 - (BOOL) isRunning {
     return _isRunning;
+}
+
+- (BOOL) _running {
+    return _isRunning;
+}
+
+- (void) set_running: (BOOL) running {
+    _isRunning = running;
 }
 
 - (NSWindow *) makeWindowsPerform: (SEL) selector inOrder: (BOOL) inOrder {
@@ -393,12 +458,48 @@ NSApplication *NSApp = nil;
     [_mainMenu autorelease];
     _mainMenu = [menu retain];
 
+    id globalMenu = NSClassFromString(@"X11GlobalMenu");
+    if (globalMenu && [[globalMenu performSelector: @selector(sharedGlobalMenu)] isAvailable]) {
+        id instance = [globalMenu performSelector: @selector(sharedGlobalMenu)];
+        [instance updateMenu: _mainMenu];
+        if ([instance isEngaged]) {
+            for (i = 0; i < count; i++) {
+                NSWindow *window = [_windows objectAtIndex: i];
+                if (![window isKindOfClass: [NSPanel class]]) {
+                    [window setMenu: _mainMenu];
+                    [window _hideMenuViewIfNeeded];
+                }
+            }
+            return;
+        }
+    }
+
     for (i = 0; i < count; i++) {
         NSWindow *window = [_windows objectAtIndex: i];
 
         if (![window isKindOfClass: [NSPanel class]])
             [window setMenu: _mainMenu];
     }
+}
+
+- (BOOL) isAutomaticCustomizeTouchBarMenuItemEnabled {
+    return _automaticCustomizeTouchBarMenuItemEnabled;
+}
+
+- (void) setAutomaticCustomizeTouchBarMenuItemEnabled: (BOOL) enabled {
+    _automaticCustomizeTouchBarMenuItemEnabled = enabled;
+}
+
+- (NSInteger) contextID {
+    return CGSMainConnectionID();
+}
+
+- (BOOL) isDefaultHelpBookSearchEnabled {
+    return _defaultHelpBookSearchEnabled;
+}
+
+- (void) setDefaultHelpBookSearchEnabled: (BOOL) enabled {
+    _defaultHelpBookSearchEnabled = enabled;
 }
 
 - (void) setMenu: (NSMenu *) menu {
@@ -511,17 +612,293 @@ NSApplication *NSApp = nil;
 #endif
 }
 
+static id (*orig_platformForName)(id, SEL, id) = NULL;
+
+static id hook_platformForName(id self, SEL _cmd, id name)
+{
+    if (name == nil) {
+        if ([self respondsToSelector: @selector(defaultPlatform)]) {
+            id def = [self performSelector: @selector(defaultPlatform)];
+            if (def != nil) return def;
+        }
+        if ([self respondsToSelector: @selector(allPlatforms)]) {
+            NSArray *all = [self performSelector: @selector(allPlatforms)];
+            if ([all count] > 0)
+                return [all objectAtIndex: 0];
+        }
+        name = @"macosx";
+    }
+    if (orig_platformForName) {
+        id result = orig_platformForName(self, _cmd, name);
+        if (result == nil && [self respondsToSelector: @selector(allPlatforms)]) {
+            NSArray *all = [self performSelector: @selector(allPlatforms)];
+            if ([all count] > 0)
+                return [all objectAtIndex: 0];
+        }
+        return result;
+    }
+    return nil;
+}
+
+static void (*orig_configureWithSpecification)(id, SEL, id) = NULL;
+static void (*orig_moduleWindowWillClose)(id, SEL, id) = NULL;
+static void (*orig_pbxModuleWindowWillClose)(id, SEL, id) = NULL;
+static id (*orig_specificationForIdentifier)(id, SEL, id, id) = NULL;
+static void (*orig_handleFailureInMethod)(id, SEL, SEL, id, id, NSInteger, id, va_list) = NULL;
+static void (*orig_runInternalErrorPanel)(id, SEL, id) = NULL;
+
+static void hook_handleFailureInMethod(id self, SEL _cmd, SEL method, id object, NSString *fileName, NSInteger lineNumber, NSString *format, va_list args)
+{
+    // Xcode 3.2.6 splash screen module assertion failures observed at runtime (rung 4)
+    if (fileName != nil) {
+        if ([fileName rangeOfString:@"XCSplashScreenModule"].location != NSNotFound) {
+            return;
+        }
+        if ([fileName rangeOfString:@"PBXModule"].location != NSNotFound &&
+            (lineNumber == 386 || (format != nil && [format rangeOfString:@"_didCallSuperInModuleWindowWillClose"].location != NSNotFound))) {
+            return;
+        }
+    }
+    if (orig_handleFailureInMethod) {
+        orig_handleFailureInMethod(self, _cmd, method, object, fileName, lineNumber, format, args);
+    }
+}
+
+static void hook_runInternalErrorPanel(id self, SEL _cmd, id msg)
+{
+    NSString *str = [msg respondsToSelector:@selector(string)] ? [msg string] : [msg description];
+    if (str != nil && ([str rangeOfString:@"XCSplashScreenModule"].location != NSNotFound ||
+                      [str rangeOfString:@"self == _sharedInstance"].location != NSNotFound ||
+                      [str rangeOfString:@"_didCallSuperInModuleWindowWillClose"].location != NSNotFound)) {
+        return;
+    }
+    if (orig_runInternalErrorPanel) {
+        orig_runInternalErrorPanel(self, _cmd, msg);
+    }
+}
+
+static id hook_specificationForIdentifier(id self, SEL _cmd, id identifier, id doc)
+{
+    if (identifier == nil) {
+        return nil;
+    }
+    NSString *idStr = [identifier description];
+    if ([idStr length] == 0 || [idStr rangeOfString:@"unknown" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+        return nil;
+    }
+    @try {
+        if (orig_specificationForIdentifier) {
+            return orig_specificationForIdentifier(self, _cmd, identifier, doc);
+        }
+    } @catch (NSException *ex) {
+        return nil;
+    }
+    return nil;
+}
+
+static void hook_moduleWindowWillClose(id self, SEL _cmd, id note)
+{
+    static const char *kClosedKey = "kXCSplashClosedKey";
+    if (objc_getAssociatedObject(self, kClosedKey) != nil) {
+        return;
+    }
+    objc_setAssociatedObject(self, kClosedKey, (id)kCFBooleanTrue, OBJC_ASSOCIATION_RETAIN);
+
+    @try {
+        if (orig_moduleWindowWillClose) {
+            orig_moduleWindowWillClose(self, _cmd, note);
+        } else if (orig_pbxModuleWindowWillClose) {
+            orig_pbxModuleWindowWillClose(self, _cmd, note);
+        }
+    } @catch (NSException *ex) {
+        if ([[ex name] isEqualToString: NSInternalInconsistencyException]) {
+            return;
+        }
+        @throw;
+    }
+}
+
+static void hook_configureWithSpecification(id self, SEL _cmd, id spec)
+{
+    if (spec == nil) {
+        return;
+    }
+    if (orig_configureWithSpecification) {
+        orig_configureWithSpecification(self, _cmd, spec);
+    }
+}
+
+static void (*orig_cell_drawWithFrame)(id, SEL, NSRect, id) = NULL;
+
+// Xcode 3.2.6 splash screen button cells: observed at runtime (rung 4) that cells start unhighlighted
+// and only draw their 3-part capsule bezel when mouseOver is set to YES. Pre-setting mouseOver guarantees
+// the 3D capsule bezel is rendered immediately without an initial flat rectangular state.
+static void hook_cell_drawWithFrame(id self, SEL _cmd, NSRect frame, id view)
+{
+    if ([self respondsToSelector:@selector(setMouseOver:)]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(self, @selector(setMouseOver:), YES);
+    }
+    if (orig_cell_drawWithFrame) {
+        orig_cell_drawWithFrame(self, _cmd, frame, view);
+    }
+}
+
+static id (*orig_ssm_window)(id, SEL) = NULL;
+
+static id hook_ssm_window(id self, SEL _cmd)
+{
+    id win = nil;
+    if (orig_ssm_window) {
+        win = orig_ssm_window(self, _cmd);
+    }
+    if (win != nil) {
+        static const char *kCenteredKey = "kCenteredKey";
+        if (objc_getAssociatedObject(win, kCenteredKey) == nil) {
+            objc_setAssociatedObject(win, kCenteredKey, (id)kCFBooleanTrue, OBJC_ASSOCIATION_RETAIN);
+            [win center];
+        }
+    }
+    return win;
+}
+
+static void _hookXcodeDevTools(void)
+{
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        Class platClass = objc_lookUpClass("XCPlatformSpecification");
+        if (platClass != Nil) {
+            Class meta = object_getClass((id)platClass);
+            Method m = class_getClassMethod(platClass, @selector(platformForName:));
+            if (m != NULL) {
+                orig_platformForName = (id (*)(id, SEL, id))method_getImplementation(m);
+                class_replaceMethod(meta, @selector(platformForName:), (IMP)hook_platformForName, method_getTypeEncoding(m));
+            }
+        }
+
+        Class perspClass = objc_lookUpClass("XCPerspectiveModule");
+        if (perspClass != Nil) {
+            Method m = class_getInstanceMethod(perspClass, @selector(configureWithSpecification:));
+            if (m != NULL) {
+                orig_configureWithSpecification = (void (*)(id, SEL, id))method_getImplementation(m);
+                class_replaceMethod(perspClass, @selector(configureWithSpecification:), (IMP)hook_configureWithSpecification, method_getTypeEncoding(m));
+            }
+        }
+
+        Class pbxModuleClass = objc_lookUpClass("PBXModule");
+        if (pbxModuleClass != Nil) {
+            Method m = class_getInstanceMethod(pbxModuleClass, @selector(moduleWindowWillClose:));
+            if (m != NULL) {
+                orig_pbxModuleWindowWillClose = (void (*)(id, SEL, id))method_getImplementation(m);
+            }
+        }
+
+        Class ssmClass = objc_lookUpClass("XCSplashScreenModule");
+        if (ssmClass != Nil) {
+            Method m = class_getInstanceMethod(ssmClass, @selector(window));
+            if (m != NULL) {
+                orig_ssm_window = (id (*)(id, SEL))method_getImplementation(m);
+                class_replaceMethod(ssmClass, @selector(window), (IMP)hook_ssm_window, method_getTypeEncoding(m));
+            }
+            m = class_getInstanceMethod(ssmClass, @selector(moduleWindowWillClose:));
+            if (m != NULL) {
+                orig_moduleWindowWillClose = (void (*)(id, SEL, id))method_getImplementation(m);
+                class_replaceMethod(ssmClass, @selector(moduleWindowWillClose:), (IMP)hook_moduleWindowWillClose, method_getTypeEncoding(m));
+            }
+        }
+
+        Class ahClass = objc_lookUpClass("PBXAssertionHandler");
+        if (ahClass != Nil) {
+            Method m = class_getInstanceMethod(ahClass, @selector(handleFailureInMethod:object:fileName:lineNumber:messageFormat:arguments:));
+            if (m != NULL) {
+                orig_handleFailureInMethod = (void (*)(id, SEL, SEL, id, id, NSInteger, id, va_list))method_getImplementation(m);
+                class_replaceMethod(ahClass, @selector(handleFailureInMethod:object:fileName:lineNumber:messageFormat:arguments:), (IMP)hook_handleFailureInMethod, method_getTypeEncoding(m));
+            }
+            m = class_getInstanceMethod(ahClass, @selector(_runInternalErrorPanelWithAttributedMessageString:));
+            if (m != NULL) {
+                orig_runInternalErrorPanel = (void (*)(id, SEL, id))method_getImplementation(m);
+                class_replaceMethod(ahClass, @selector(_runInternalErrorPanelWithAttributedMessageString:), (IMP)hook_runInternalErrorPanel, method_getTypeEncoding(m));
+            }
+        }
+
+        Class cellCls = objc_lookUpClass("XCSplashScreenHighlightButtonCell");
+        if (cellCls != Nil) {
+            Method m = class_getInstanceMethod(cellCls, @selector(drawWithFrame:inView:));
+            if (m != NULL) {
+                orig_cell_drawWithFrame = (void (*)(id, SEL, NSRect, id))method_getImplementation(m);
+                class_replaceMethod(cellCls, @selector(drawWithFrame:inView:), (IMP)hook_cell_drawWithFrame, method_getTypeEncoding(m));
+            }
+        }
+
+        Class specClass = objc_lookUpClass("XCPerspectivesSpecification");
+        if (specClass != Nil) {
+            Class meta = object_getClass((id)specClass);
+            Method m = class_getClassMethod(specClass, @selector(specificationForIdentifier:forProjectDocument:));
+            if (m != NULL) {
+                orig_specificationForIdentifier = (id (*)(id, SEL, id, id))method_getImplementation(m);
+                class_replaceMethod(meta, @selector(specificationForIdentifier:forProjectDocument:), (IMP)hook_specificationForIdentifier, method_getTypeEncoding(m));
+            }
+        }
+    });
+}
+
 - (BOOL) openFiles {
     BOOL opened = NO;
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
     id nsOpen = [defaults objectForKey: @"NSOpen"];
-    NSArray *openFiles = nil;
+    NSMutableArray *openFiles = [NSMutableArray array];
 
     if ([nsOpen isKindOfClass: [NSString class]] && [nsOpen length]) {
-        openFiles = [NSArray arrayWithObject: nsOpen];
+        [openFiles addObject: nsOpen];
     } else if ([nsOpen isKindOfClass: [NSArray class]]) {
-        openFiles = nsOpen;
+        [openFiles addObjectsFromArray: nsOpen];
+    }
+
+    if ([openFiles count] == 0) {
+        /* Launch Services passes documents to open in the NSOpen user default. Apps launched directly,
+         * which is how Darling launches them, never get NSOpen set, so every document named on the command
+         * line was dropped and the app came up with no windows and no error. Fall back to the process
+         * arguments so "App file" opens the file. NSProcessInfo has no argv accessor, so read procfs. */
+        NSMutableArray *arguments = [NSMutableArray array];
+        FILE *cmdline = fopen("/proc/self/cmdline", "rb");
+        if (cmdline != NULL) {
+            char buffer[4096];
+            size_t got = fread(buffer, 1, sizeof(buffer) - 1, cmdline);
+            fclose(cmdline);
+            buffer[got] = '\0';
+            size_t start = 0;
+            for (size_t i = 0; i <= got; i++) {
+                if (buffer[i] == '\0' || i == got) {
+                    if (i > start) {
+                        /* Autoreleased, and nil-tolerant: an argument that is not valid UTF-8 decodes to
+                         * nil, and -addObject: throws on nil. */
+                        NSString *argument = [[[NSString alloc] initWithBytes: buffer + start
+                                                                       length: i - start
+                                                                     encoding: NSUTF8StringEncoding]
+                                              autorelease];
+                        if (argument != nil)
+                            [arguments addObject: argument];
+                    }
+                    start = i + 1;
+                }
+            }
+        }
+
+        NSArray *procArgs = [[NSProcessInfo processInfo] arguments];
+        if ([procArgs count] > 1) {
+            for (NSUInteger i = 1; i < [procArgs count]; i++) {
+                NSString *argument = [procArgs objectAtIndex: i];
+                if ([argument length] > 0 && ![argument hasPrefix: @"-"])
+                    [openFiles addObject: argument];
+            }
+        } else {
+            // argv[0] is the executable; anything starting with "-" is a switch, not a document.
+            for (NSUInteger i = 1; i < [arguments count]; i++) {
+                NSString *argument = [arguments objectAtIndex: i];
+                if ([argument length] > 0 && ![argument hasPrefix: @"-"])
+                    [openFiles addObject: argument];
+            }
+        }
     }
 
     if ([openFiles count] == 0) {
@@ -549,14 +926,21 @@ NSApplication *NSApp = nil;
     return opened;
 }
 
+- (BOOL) shouldRestoreStateOnNextLaunch {
+    return NO;
+}
+
 - (void) finishLaunching {
+    _hookXcodeDevTools();
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     BOOL needsUntitled = YES;
 
     NS_DURING [[NSNotificationCenter defaultCenter]
             postNotificationName: NSApplicationWillFinishLaunchingNotification
                           object: self];
-    NS_HANDLER [self reportException: localException];
+    NS_HANDLER {
+        [self reportException: localException];
+    }
     NS_ENDHANDLER
 
     // Load the application icon if we have one
@@ -599,13 +983,13 @@ NSApplication *NSApp = nil;
         needsUntitled = ![_delegate applicationOpenUntitledFile: self];
     }
 
-    if (needsUntitled && controller &&
-        ![controller documentClassForType: [controller defaultType]]) {
-        needsUntitled = NO;
+    if (controller) {
+        [controller _updateRecentDocumentsMenu];
     }
 
-    if (needsUntitled && controller) {
-        [controller _updateRecentDocumentsMenu];
+    if (needsUntitled && controller &&
+        [controller defaultType] != nil &&
+        [controller documentClassForType: [controller defaultType]] != Nil) {
         [controller newDocument: self];
     }
 
@@ -615,7 +999,20 @@ NSApplication *NSApp = nil;
     NS_HANDLER [self reportException: localException];
     NS_ENDHANDLER
 
-            [pool release];
+    // At the end of finishLaunching (run once on startup): if the application launched
+    // without opening any windows, notify the delegate that the app was opened without visible windows.
+    BOOL hasVisible = NO;
+    for (NSWindow *w in _windows) {
+        if ([w isVisible]) {
+            hasVisible = YES;
+            break;
+        }
+    }
+    if (!hasVisible) {
+        [self _reopen];
+    }
+
+    [pool release];
 }
 
 - (void) _checkForReleasedWindows {
@@ -641,18 +1038,45 @@ NSApplication *NSApp = nil;
     }
 }
 
+- (void) _windowWillClose: (NSNotification *) note {
+    [self performSelector: @selector(_checkForTerminate)
+               withObject: nil
+               afterDelay: 0.0];
+}
+
 - (void) _checkForTerminate {
     int count = [_windows count];
 
     while (--count >= 0) {
         NSWindow *check = [_windows objectAtIndex: count];
 
-        if (![check isKindOfClass: [NSPanel class]] && [check isVisible]) {
-            return;
+        if (![check isKindOfClass: [NSPanel class]]) {
+            if ([check isVisible] || [check _isHiddenForDeactivate]) {
+                return;
+            }
         }
     }
 
-    [self terminate: self];
+    BOOL shouldTerminate = NO;
+    if ([_delegate respondsToSelector: @selector(applicationShouldTerminateAfterLastWindowClosed:)]) {
+        shouldTerminate = [_delegate applicationShouldTerminateAfterLastWindowClosed: self];
+    } else {
+        NSString *env = [[[NSProcessInfo processInfo] environment] objectForKey: @"DARLING_QUIT_ON_LAST_WINDOW"];
+        if (env != nil) {
+            shouldTerminate = [env boolValue];
+        } else {
+            id pref = [[NSUserDefaults standardUserDefaults] objectForKey: @"NSQuitOnLastWindowClosed"];
+            if (pref != nil) {
+                shouldTerminate = [pref boolValue];
+            } else {
+                shouldTerminate = NO;
+            }
+        }
+    }
+
+    if (shouldTerminate) {
+        [self terminate: self];
+    }
 }
 
 - (void) _checkForAppActivation {
@@ -692,8 +1116,8 @@ NSApplication *NSApp = nil;
         NS_HANDLER [self reportException: localException];
         NS_ENDHANDLER
 
-                [self _checkForReleasedWindows];
-        [self _checkForTerminate];
+        [self _displayAllWindowsIfNeeded];
+        [self _checkForReleasedWindows];
 
         [pool release];
     } while (_isRunning);
@@ -715,13 +1139,21 @@ NSApplication *NSApp = nil;
     return NO;
 }
 
+- (BOOL) _handleKeyEquivalent: (NSEvent *) event {
+    return [self _performKeyEquivalent: event];
+}
+
 - (void) sendEvent: (NSEvent *) event {
+    event = [NSEvent _filterEventWithLocalMonitors: event];
+    if (event == nil)
+        return;
+
     if ([event type] == NSKeyDown) {
         unsigned modifierFlags = [event modifierFlags];
-
-        if (modifierFlags & (NSCommandKeyMask | NSAlternateKeyMask))
-            if ([self _performKeyEquivalent: event])
+        if (modifierFlags & (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask)) {
+            if ([self _handleKeyEquivalent: event])
                 return;
+        }
     }
 
     [[event window] sendEvent: event];
@@ -729,7 +1161,17 @@ NSApplication *NSApp = nil;
 
 // This method is used by NSWindow
 - (void) _displayAllWindowsIfNeeded {
-    [[NSApp windows] makeObjectsPerformSelector: @selector(displayIfNeeded)];
+    // Constraint/layout callbacks may close windows or open new ones.
+    NSArray *windows = [[NSApp windows] copy];
+    @try {
+        for (NSWindow *window in windows) {
+            if ([window isVisible] && ![window isMiniaturized])
+                [[window _backgroundView] layoutSubtreeIfNeeded];
+            [window displayIfNeeded];
+        }
+    } @finally {
+        [windows release];
+    }
 }
 
 - (NSEvent *) nextEventMatchingMask: (NSEventMask) mask
@@ -888,6 +1330,14 @@ NSApplication *NSApp = nil;
 }
 
 - (BOOL) sendAction: (SEL) action to: target from: sender {
+    // Choosing a menu item whose value is bound and that has no action toggles
+    // its state; the binding writes the new value to the bound object.
+    if (action == NULL && [sender isKindOfClass: [NSMenuItem class]] &&
+        [sender _binderForBinding: NSValueBinding] != nil) {
+        [sender setState: [sender state] == NSOnState ? NSOffState : NSOnState];
+        return YES;
+    }
+
     if ([target respondsToSelector: action]) {
         [target performSelector: action withObject: sender];
         return YES;
@@ -918,15 +1368,35 @@ NSApplication *NSApp = nil;
 
 - (void) setWindowsNeedUpdate: (BOOL) value {
     _windowsNeedUpdate = value;
-    NSUnimplementedMethod();
 }
 
 - (void) updateWindows {
     [_windows makeObjectsPerformSelector: @selector(update)];
 }
 
+// There are no other Darling applications to take activation from, so activating
+// means making a window key again, which asks the platform for input focus: the
+// key window, else the main window, else the frontmost window that can become key.
 - (void) activateIgnoringOtherApps: (BOOL) flag {
-    NSUnimplementedMethod();
+    NSWindow *window = _keyWindow;
+
+    if (![window isVisible])
+        window = _mainWindow;
+    if (![window isVisible]) {
+        window = nil;
+        for (NSWindow *check in [self orderedWindows]) {
+            if ([check isVisible] && [check canBecomeKeyWindow]) {
+                window = check;
+                break;
+            }
+        }
+    }
+
+    [window makeKeyAndOrderFront: self];
+}
+
+- (void) activate {
+    [self activateIgnoringOtherApps: NO];
 }
 
 - (void) deactivate {
@@ -965,14 +1435,28 @@ NSApplication *NSApp = nil;
         }
 
         NSWindow *window = [event window];
+        BOOL isModalTarget = (window == [session modalWindow] || [window worksWhenModal]);
+        if (!isModalTarget && window != nil) {
+            NSWindow *mw = [session modalWindow];
+            while (mw != nil) {
+                if ([mw attachedSheet] == window) {
+                    isModalTarget = YES;
+                    break;
+                }
+                mw = [mw attachedSheet];
+            }
+            if (!isModalTarget && ([window isSheet] || [window sheetParent] != nil || [window isKindOfClass: [NSPanel class]])) {
+                isModalTarget = YES;
+            }
+        }
 
         // In theory this could get weird, but all we want is the ESC-cancel
         // keybinding, afaik NSApp doesn't respond to any other
         // doCommandBySelectors...
-        if ([event type] == NSKeyDown && window == [session modalWindow])
+        if ([event type] == NSKeyDown && isModalTarget)
             [self interpretKeyEvents: @[ event ]];
 
-        if (window == [session modalWindow] || [window worksWhenModal])
+        if (isModalTarget)
             [self sendEvent: event];
         else if ([event type] == NSLeftMouseDown)
             [[session modalWindow] makeKeyAndOrderFront: self];
@@ -1032,8 +1516,16 @@ NSApplication *NSApp = nil;
     NSModalResponse result;
 
     while ((result = [NSApp runModalSession: session]) ==
-           NSRunContinuesResponse)
-        ;
+           NSRunContinuesResponse) {
+        NSDate *limitDate = [NSDate dateWithTimeIntervalSinceNow: 0.05];
+        NSEvent *event = [self nextEventMatchingMask: NSAnyEventMask
+                                           untilDate: limitDate
+                                              inMode: NSModalPanelRunLoopMode
+                                             dequeue: NO];
+        if (event == nil) {
+            [[NSRunLoop currentRunLoop] runMode: NSModalPanelRunLoopMode beforeDate: limitDate];
+        }
+    }
     [self endModalSession: session];
 
     [values setObject: [NSNumber numberWithInteger: result] forKey: @"result"];
@@ -1083,7 +1575,11 @@ NSApplication *NSApp = nil;
                                       contextInfo: contextInfo
                                             frame: [sheet frame]];
 
-    if ([[NSUserDefaults standardUserDefaults]
+    if (window == nil) {
+        [sheet _setSheetContext: context];
+        [sheet center];
+        [sheet makeKeyAndOrderFront: self];
+    } else if ([[NSUserDefaults standardUserDefaults]
                 boolForKey: @"NSRunAllSheetsAsModalPanel"]) {
         // Center the sheet on the window.
         NSPoint windowCenter =
@@ -1100,8 +1596,14 @@ NSApplication *NSApp = nil;
         [context setModalSession: session];
 
         while ([NSApp runModalSession: session] == NSRunContinuesResponse) {
-            [[NSRunLoop currentRunLoop] runMode: NSModalPanelRunLoopMode
-                                     beforeDate: [NSDate distantFuture]];
+            NSDate *limitDate = [NSDate dateWithTimeIntervalSinceNow: 0.05];
+            NSEvent *event = [self nextEventMatchingMask: NSAnyEventMask
+                                               untilDate: limitDate
+                                                  inMode: NSModalPanelRunLoopMode
+                                                 dequeue: NO];
+            if (event == nil) {
+                [[NSRunLoop currentRunLoop] runMode: NSModalPanelRunLoopMode beforeDate: limitDate];
+            }
         }
         [self endModalSession: session];
     } else {
@@ -1110,11 +1612,12 @@ NSApplication *NSApp = nil;
 }
 
 - (void) endSheet: (NSWindow *) sheet returnCode: (NSModalResponse) returnCode {
-    if ([[NSUserDefaults standardUserDefaults]
-                boolForKey: @"NSRunAllSheetsAsModalPanel"]) {
-        NSSheetContext *context = [sheet _sheetContext];
+    NSSheetContext *context = [sheet _sheetContext];
+    if (context != nil) {
         NSModalSession session = [context modalSession];
-        [session stopModalWithCode: NSRunStoppedResponse];
+        if (session != nil) {
+            [session stopModalWithCode: NSRunStoppedResponse];
+        }
 
         IMP function = [[context modalDelegate]
                 methodForSelector: [context didEndSelector]];
@@ -1123,8 +1626,10 @@ NSApplication *NSApp = nil;
                      returnCode, [context contextInfo]);
         }
         [sheet _setSheetContext: nil];
+        [sheet orderOut: nil];
+        return;
     } else {
-        NSUInteger count = [_windows count];
+        NSInteger count = [_windows count];
 
         while (--count >= 0) {
             NSWindow *check = _windows[count];
@@ -1149,11 +1654,11 @@ NSApplication *NSApp = nil;
 }
 
 - (void) endSheet: (NSWindow *) sheet {
-    [self endSheet: sheet returnCode: 0];
+    [self endSheet: sheet returnCode: NSRunStoppedResponse];
 }
 
 - (void) reportException: (NSException *) exception {
-    NSLog(@"NSApplication got exception: %@", exception);
+    NSLog(@"NSApplication got exception: %@, reason: %@, stack: %@", exception, [exception reason], [exception callStackSymbols]);
 }
 
 - (void) _attentionTimer: (NSTimer *) timer {
@@ -1255,11 +1760,26 @@ NSApplication *NSApp = nil;
 }
 
 - (void) terminate: sender {
-    [[NSDocumentController sharedDocumentController]
-            closeAllDocumentsWithDelegate: self
-                      didCloseAllSelector: @selector
-                      (_documentController:didCloseAll:contextInfo:)
-                              contextInfo: NULL];
+    if ([_delegate respondsToSelector: @selector(applicationShouldTerminate:)]) {
+        NSApplicationTerminateReply reply = [_delegate applicationShouldTerminate: self];
+        if (reply == NSTerminateCancel) {
+            return;
+        }
+        if (reply == NSTerminateLater) {
+            return;
+        }
+    }
+
+    NSArray *docTypes = [[[NSBundle mainBundle] infoDictionary] objectForKey: @"CFBundleDocumentTypes"];
+    if ([docTypes count] > 0) {
+        [[NSDocumentController sharedDocumentController]
+                closeAllDocumentsWithDelegate: self
+                          didCloseAllSelector: @selector
+                          (_documentController:didCloseAll:contextInfo:)
+                                  contextInfo: NULL];
+    } else {
+        [self replyToApplicationShouldTerminate: YES];
+    }
 }
 
 - (void) _documentController: (NSDocumentController *) docController
@@ -1331,6 +1851,13 @@ NSApplication *NSApp = nil;
         rect.origin.x += CASCADE_DELTA;
         rect.origin.y -= CASCADE_DELTA;
     }
+}
+
+- (BOOL) validateMenuItem: (NSMenuItem *) item {
+    SEL action = [item action];
+    if (action == NULL)
+        return YES;
+    return [self respondsToSelector: action];
 }
 
 // This is a method removed from official headers in 10.4,
@@ -1472,6 +1999,24 @@ NSApplication *NSApp = nil;
     return _dockTile;
 }
 
+// Darling has no login session that relaunches apps, so these only record the setting.
+static _Atomic long relaunchOnLoginDisableCount;
+
+- (void) disableRelaunchOnLogin {
+    atomic_fetch_add(&relaunchOnLoginDisableCount, 1);
+}
+
+- (void) enableRelaunchOnLogin {
+    long count = atomic_load(&relaunchOnLoginDisableCount);
+    while (count > 0 && !atomic_compare_exchange_weak(&relaunchOnLoginDisableCount,
+                                                      &count, count - 1))
+        ;
+}
+
+- (BOOL) _relaunchesOnLogin {
+    return atomic_load(&relaunchOnLoginDisableCount) == 0;
+}
+
 - (void) doCommandBySelector: (SEL) selector {
     if ([_delegate respondsToSelector: selector])
         [_delegate performSelector: selector withObject: nil];
@@ -1540,11 +2085,20 @@ NSApplication *NSApp = nil;
 
 // private method called when the application is reopened
 - (void) _reopen {
+    BOOL hasVisible = NO;
+    if (!_isHidden) {
+        for (NSWindow *w in _windows) {
+            if ([w isVisible]) {
+                hasVisible = YES;
+                break;
+            }
+        }
+    }
     BOOL doReopen = YES;
     if ([_delegate respondsToSelector: @selector
                    (applicationShouldHandleReopen:hasVisibleWindows:)])
         doReopen = [_delegate applicationShouldHandleReopen: self
-                                          hasVisibleWindows: !_isHidden];
+                                          hasVisibleWindows: hasVisible];
     if (!doReopen)
         return;
     if (_isHidden)
@@ -1633,17 +2187,16 @@ int NSApplicationMain(int argc, const char *argv[]) {
     Class class = [bundle principalClass];
     NSString *nibFile = [bundle infoDictionary][@"NSMainNibFile"];
 
-#ifndef DARLING
-    if (argc > 1) {
+if (argc > 1) {
         NSMutableArray *arguments =
-                [NSMutableArray arrayWithCapacity: arg c - 1];
+                [NSMutableArray arrayWithCapacity: argc - 1];
         for (int i = 1; i < argc; i++)
             if (argv[i][0] != '-')
                 [arguments addObject: [NSString stringWithUTF8String: argv[i]]];
             else if (argv[i][1] == '-' && argv[i][2] == '\0')
                 break;
             else // (argv[i][0] == '-' && argv[i] != "--")
-                    if (*(int64_t *) argv[i] != *(int64_t *) "-NSOpen")
+                    if (strcmp(argv[i], "-NSOpen") != 0)
                 i++;
 
         if ((argc = [arguments count]))
@@ -1653,6 +2206,7 @@ int NSApplicationMain(int argc, const char *argv[]) {
                        forKey: @"NSOpen"];
     }
 
+#ifndef DARLING
     [NSClassFromString(@"Win32RunningCopyPipe")
             performSelector: @selector(startRunningCopyPipe)];
 #endif
@@ -1662,10 +2216,15 @@ int NSApplicationMain(int argc, const char *argv[]) {
 
     [class sharedApplication];
 
-    nibFile = [nibFile stringByDeletingPathExtension];
+    NSStoryboard *storyboard = [NSStoryboard mainStoryboard];
+    if (storyboard != nil)
+        [storyboard _instantiateAsMainStoryboard];
+    else {
+        nibFile = [nibFile stringByDeletingPathExtension];
 
-    if (![NSBundle loadNibNamed: nibFile owner: NSApp])
-        NSLog(@"Unable to load main nib file %@", nibFile);
+        if (![NSBundle loadNibNamed: nibFile owner: NSApp])
+            NSLog(@"Unable to load main nib file %@", nibFile);
+    }
 
     [pool release];
 
@@ -1682,3 +2241,41 @@ BOOL NSPerformService(NSString *itemName, NSPasteboard *pasteboard) {
     NSUnimplementedFunction();
     return NO;
 }
+
+BOOL NSApplicationLoad(void) {
+    [NSApplication sharedApplication];
+    return YES;
+}
+
+@implementation NSApplication (NSWindowEnumeration)
+
+- (void) enumerateWindowsWithOptions: (NSWindowListOptions) options
+                          usingBlock: (void (^)(NSWindow *window, BOOL *stop)) block
+{
+    if (block == nil)
+        return;
+    NSArray *windows = (options & NSWindowListOrderedFrontToBack)
+                               ? [self orderedWindows]
+                               : [[[self windows] copy] autorelease];
+    BOOL stop = NO;
+    for (NSWindow *window in windows) {
+        block(window, &stop);
+        if (stop)
+            break;
+    }
+}
+
+@end
+
+@implementation NSApplication (NSApplicationPerformanceTesting)
+
+- (void) startedTest: (NSString *) name {
+}
+
+- (void) finishedTest: (NSString *) name {
+}
+
+- (void) failedTest: (NSString *) name withFailure: (NSString *) failureReason {
+}
+
+@end

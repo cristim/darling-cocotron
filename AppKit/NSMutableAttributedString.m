@@ -21,6 +21,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSFontManager.h>
 #import <AppKit/NSMutableAttributedString.h>
+#import <AppKit/NSMutableParagraphStyle.h>
+#import <AppKit/NSTextAttachment.h>
 
 @implementation NSMutableAttributedString (NSMutableAttributedString_AppKit)
 
@@ -95,6 +97,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) fixFontAttributeInRange: (NSRange) range {
+    static BOOL sIsFixingFont = NO;
+    if (sIsFixingFont) return;
+    sIsFixingFont = YES;
+    @try {
     NSString *string = [self string];
     unsigned location = range.location;
     unsigned limit = NSMaxRange(range);
@@ -149,6 +155,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         }
         location = NSMaxRange(effectiveRange);
     }
+    } @finally {
+        sIsFixingFont = NO;
+    }
 }
 
 - (void) fixParagraphStyleAttributeInRange: (NSRange) range {
@@ -170,6 +179,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) fixAttributesInRange: (NSRange) range {
     [self fixFontAttributeInRange: range];
     [self fixParagraphStyleAttributeInRange: range];
+}
+
+- (void) invalidateAttributesInRange: (NSRange) range {
+    [self fixAttributesInRange: range];
 }
 
 - (void) applyFontTraits: (NSFontTraitMask) traits range: (NSRange) range {
@@ -203,6 +216,39 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self endEditing];
 }
 
+- (void) setBaseWritingDirection: (NSWritingDirection) direction
+                           range: (NSRange) range
+{
+    NSUInteger end = NSMaxRange(range);
+    if (end > [self length])
+        [NSException raise: NSRangeException
+                    format: @"%@: range %@ beyond length %lu",
+                            NSStringFromSelector(_cmd),
+                            NSStringFromRange(range),
+                            (unsigned long) [self length]];
+
+    [self beginEditing];
+    NSUInteger location = range.location;
+    while (location < end) {
+        NSRange effectiveRange;
+        NSParagraphStyle *style = [self attribute: NSParagraphStyleAttributeName
+                                          atIndex: location
+                                   effectiveRange: &effectiveRange];
+        effectiveRange = NSIntersectionRange(
+                effectiveRange, NSMakeRange(location, end - location));
+        NSMutableParagraphStyle *changed =
+                [(style ? style : [NSParagraphStyle defaultParagraphStyle])
+                        mutableCopy];
+        [changed setBaseWritingDirection: direction];
+        [self addAttribute: NSParagraphStyleAttributeName
+                     value: changed
+                     range: effectiveRange];
+        [changed release];
+        location = NSMaxRange(effectiveRange);
+    }
+    [self endEditing];
+}
+
 - (BOOL) readFromURL: (NSURL *) url
              options: (NSDictionary<NSAttributedStringDocumentReadingOptionKey, id> *) opts
   documentAttributes: (NSDictionary<NSAttributedStringDocumentAttributeKey, id> *_Nullable *) dict
@@ -219,6 +265,33 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [self setAttributedString: str];
     [str release];
     return YES;
+}
+
+- (BOOL) readFromURL: (NSURL *) url
+             options: (NSDictionary *) opts
+  documentAttributes: (NSDictionary **) dict
+{
+    return [self readFromURL: url options: opts documentAttributes: dict error: NULL];
+}
+
+- (BOOL) readFromData: (NSData *) data
+              options: (NSDictionary *) opts
+   documentAttributes: (NSDictionary **) dict
+{
+    return [self readFromData: data options: opts documentAttributes: dict error: NULL];
+}
+
+- (void)appendAttachment: (NSTextAttachment *) attachment {
+    if (attachment == nil)
+        return;
+    unichar unicode = NSAttachmentCharacter;
+    NSString *string = [NSString stringWithCharacters: &unicode length: 1];
+    NSDictionary *attributes =
+            [NSDictionary dictionaryWithObject: attachment
+                                        forKey: NSAttachmentAttributeName];
+    [self appendAttributedString:
+            [[[NSAttributedString alloc] initWithString: string
+                                             attributes: attributes] autorelease]];
 }
 
 @end
