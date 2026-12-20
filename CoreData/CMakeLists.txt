@@ -106,6 +106,8 @@ add_separated_framework(CoreData
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftCoreData.dylib")
 	set(DARLING_LIB_64BIT_ONLY TRUE)
+	# CMAKE_C_FLAGS above force-include Foundation, which needs Objective-C; the empty file builds as such.
+	set_source_files_properties(swift_overlay_placeholder.c PROPERTIES COMPILE_OPTIONS "-x;objective-c")
 	add_darling_library(swiftCoreData_placeholder SHARED swift_overlay_placeholder.c)
 	set(DARLING_LIB_64BIT_ONLY FALSE)
 	unset(DYLIB_INSTALL_NAME)
