@@ -116,6 +116,18 @@ static NSMutableArray<NSString *> *_nibPaths(void) {
     if (path == nil)
         path = [[NSBundle mainBundle] pathForResource: name ofType: @"nib"];
 
+    {
+        NSBundle *mb = [NSBundle mainBundle];
+        NSLog(@"SF-DEBUG loadNibFile name=%@ path=%@ bundle=%@", name, path, [self bundlePath]);
+        NSLog(@"SF-DEBUG main bundlePath=%@ resourcePath=%@ id=%@ region=%@", [mb bundlePath], [mb resourcePath],
+              [mb bundleIdentifier], [[mb infoDictionary] objectForKey: @"CFBundleDevelopmentRegion"]);
+        NSLog(@"SF-DEBUG main localizations=%@ preferred=%@ MainMenu.nib=%@ MainMenu(nil type)=%@", [mb localizations],
+              [mb preferredLocalizations], [mb pathForResource: @"MainMenu" ofType: @"nib"],
+              [mb pathForResource: @"MainMenu" ofType: nil]);
+        NSLog(@"SF-DEBUG resource dir=%@", [[NSFileManager defaultManager] contentsOfDirectoryAtPath: [mb resourcePath] error: NULL]);
+        NSLog(@"SF-DEBUG English.lproj=%@", [[NSFileManager defaultManager] contentsOfDirectoryAtPath:
+              [[mb resourcePath] stringByAppendingPathComponent: @"English.lproj"] error: NULL]);
+    }
     return [self _loadNibAtPath: path externalNameTable: nameTable withZone: zone];
 }
 
@@ -134,7 +146,9 @@ static NSMutableArray<NSString *> *_nibPaths(void) {
     NSNib *nib = [[[NSNib allocWithZone: zone] initWithContentsOfFile: path]
             autorelease];
 
+    NSLog(@"SF-DEBUG nib=%@", nib);
     BOOL result = [nib instantiateNibWithExternalNameTable: nameTable];
+    NSLog(@"SF-DEBUG instantiate result=%d", result);
     [pool release];
 
     [NSBundle popNibPath];

@@ -300,9 +300,15 @@ static BOOL NSNibDataIsKeyed(NSData *data) {
             [unkeyed decodeClassName: @"NSIBHelpConnector"
                          asClassName: @"NSNibHelpConnector"];
 
-            objectData = [unkeyed decodeObject];
+            @try {
+                objectData = [unkeyed decodeObject];
+            } @catch (NSException *exception) {
+                NSLog(@"SF-DEBUG unkeyed decode raised %@: %@", [exception name], [exception reason]);
+                @throw;
+            }
         }
 
+        NSLog(@"SF-DEBUG decoded objectData class=%@ keyed=%d nibArchive=%d", [objectData class], (int) _flags._isKeyed, (int) isNibArchive);
         if (![objectData isKindOfClass: [NSIBObjectData class]])
             return NO;
 
