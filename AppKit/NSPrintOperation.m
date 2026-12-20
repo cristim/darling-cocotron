@@ -23,9 +23,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSPrintInfo.h>
 #import <AppKit/NSPrintOperation.h>
 #import <AppKit/NSPrintPanel.h>
+#import <AppKit/NSSavePanel.h>
 #import <AppKit/NSView.h>
 
 #import "NSPrintProgressPanelController.h"
+#import <objc/message.h>
 
 enum {
     NSPrintOperationPDFInRect,
@@ -79,8 +81,10 @@ static NSPrintOperation *_currentOperation = nil;
     [_view release];
     [_printInfo release];
     [_printPanel release];
+    [_path release];
     [_context release];
     [_mutableData release];
+    [_jobTitle release];
     [super dealloc];
 }
 
@@ -116,6 +120,20 @@ static NSPrintOperation *_currentOperation = nil;
                             insideRect: rect
                                 toData: data
                                   type: NSPrintOperationPDFInRect] autorelease];
+}
+
+// The PDF goes into data as for toData:, and -runOperation writes it to path.
++ (NSPrintOperation *) PDFOperationWithView: (NSView *) view
+                                 insideRect: (NSRect) rect
+                                     toPath: (NSString *) path
+                                  printInfo: (NSPrintInfo *) printInfo
+{
+    NSPrintOperation *operation = [self PDFOperationWithView: view
+                                                  insideRect: rect
+                                                      toData: [NSMutableData data]
+                                                   printInfo: printInfo];
+    operation->_path = [path copy];
+    return operation;
 }
 
 + (NSPrintOperation *) EPSOperationWithView: (NSView *) view
@@ -315,8 +333,16 @@ static NSPrintOperation *_currentOperation = nil;
 
         if ((context = (CGContextRef)
                      [[_printInfo dictionary] objectForKey: @"_KGContext"]) ==
-            nil)
-            return nil;
+            nil) {
+            NSRect bounds = [_printInfo imageablePageBounds];
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            context = CGBitmapContextCreate(NULL, fmax(bounds.size.width, 1.0), fmax(bounds.size.height, 1.0), 8, 0, cs, kCGImageAlphaPremultipliedLast);
+            CGColorSpaceRelease(cs);
+            if (context == nil) {
+                return nil;
+            }
+            [(id) context autorelease];
+        }
     } else if (_type == NSPrintOperationPDFInRect) {
         NSDictionary *auxiliaryInfo = [NSDictionary
                 dictionaryWithObject: [[_view window] title]
@@ -331,12 +357,27 @@ static NSPrintOperation *_currentOperation = nil;
 
         CGDataConsumerRelease(consumer);
     } else if (_type == NSPrintOperationFile) {
+        NSString *title = [[_view window] title] ?: @"Document";
         NSDictionary *auxiliaryInfo = [NSDictionary
-                dictionaryWithObject: [[_view window] title]
+                dictionaryWithObject: title
                               forKey: (NSString *) kCGPDFContextTitle];
 
         NSString *filePath =
                 [_printInfo.dictionary objectForKey: NSPrintSavePath];
+        if (filePath == nil) {
+            NSURL *jobURL = [_printInfo.dictionary objectForKey: @"NSPrintJobSavingURL"];
+            filePath = [jobURL path];
+        }
+        if (filePath == nil) {
+            NSSavePanel *savePanel = [NSSavePanel savePanel];
+            [savePanel setRequiredFileType: @"pdf"];
+            [savePanel setNameFieldStringValue: [title stringByAppendingPathExtension: @"pdf"]];
+            if ([savePanel runModal] == NSOKButton) {
+                filePath = [savePanel filename];
+            } else {
+                return nil;
+            }
+        }
         CGDataConsumerRef consumer = CGDataConsumerCreateWithURL(
                 (CFURLRef) [NSURL fileURLWithPath: filePath]);
 
@@ -430,14 +471,62 @@ static NSPrintOperation *_currentOperation = nil;
     }
 
     [_view endDocument];
-    CGPDFContextClose(cgContext);
+    if (cgContext != NULL && _type == NSPrintOperationPDFInRect) {
+        CGPDFContextClose(cgContext);
+    }
     [NSGraphicsContext restoreGraphicsState];
 
     [self destroyContext];
 
     _currentOperation = nil;
 
+    if (_path != nil)
+        return [_mutableData writeToFile: _path atomically: YES];
     return YES;
+}
+
+@end
+
+@implementation NSPrintOperation (NSJobTitle)
+
+- (NSString *) jobTitle {
+    return _jobTitle;
+}
+
+- (void) setJobTitle: (NSString *) title {
+    title = [title copy];
+    [_jobTitle release];
+    _jobTitle = title;
+}
+
+@end
+
+@implementation NSPrintOperation (NSPrintOperationModal)
+
+- (void) setShowPanels: (BOOL) flag {
+    [self setShowsPrintPanel: flag];
+    [self setShowsProgressPanel: flag];
+}
+
+- (BOOL) showPanels {
+    return [self showsPrintPanel];
+}
+
+- (void) runOperationModalForWindow: (NSWindow *) docWindow
+                           delegate: (id) delegate
+                     didRunSelector: (SEL) didRunSelector
+                        contextInfo: (void *) contextInfo
+{
+    BOOL success = NO;
+    @try {
+        success = [self runOperation];
+    } @catch (NSException *ex) {
+        NSLog(@"[NSPrintOperation runOperation] raised: %@", ex);
+        success = NO;
+    }
+    if (delegate != nil && didRunSelector != NULL)
+        ((void (*)(id, SEL, NSPrintOperation *, BOOL, void *)) objc_msgSend)(
+                delegate, didRunSelector, self, success, contextInfo);
 }
 
 @end

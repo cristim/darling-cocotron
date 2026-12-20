@@ -201,7 +201,13 @@ static NSString *const NSPopUpButtonBindingObservationContext =
     if ([self pullsDown]) {
         // The title gets stored in the zero index item in the menu - it made
         // sense to Apple at some point...
-        [[_cell itemAtIndex: 0] setTitle: title];
+        // A title may be assigned before the caller has populated the menu.
+        // Create its title item before indexing the otherwise empty menu.
+        if ([_cell numberOfItems] == 0) {
+            [_cell addItemWithTitle: (title != nil) ? title : @""];
+        } else {
+            [[_cell itemAtIndex: 0] setTitle: title];
+        }
         [self synchronizeTitleAndSelectedItem];
     } else {
         [super setTitle: title];
@@ -296,6 +302,26 @@ static NSString *const NSPopUpButtonBindingObservationContext =
 @implementation NSPopUpButton (BindingSupport)
 
 - (void) _setItemValues: (NSArray *) values forKey: (NSString *) key {
+    // A binding whose value is a single string, or the placeholder the binder
+    // substitutes for "no selection", must not be handed to the cell as a
+    // collection: -[NSPopUpButtonCell addItemsWithTitles:] sends -count to it and
+    // raises. Treat a lone scalar as a one-item list.
+    if (values != nil && ![values isKindOfClass: [NSArray class]] &&
+        ![values isKindOfClass: [NSSet class]]) {
+        values = [NSArray arrayWithObject: values];
+    }
+
+    // The cell stores titles, so every member must be a string. A binding whose
+    // collection holds non-strings reaches -[NSMenu itemWithTitle:], which sends
+    // -isEqualToString: to each member and raises on anything else.
+    if (values != nil) {
+        NSMutableArray *titles = [NSMutableArray arrayWithCapacity: values.count];
+        for (id value in values) {
+            [titles addObject: [value isKindOfClass: [NSString class]] ? value :
+                              ([value respondsToSelector: @selector(description)] ? [value description] : @"")];
+        }
+        values = titles;
+    }
 
     [_cell removeAllItems];
     [_cell addItemsWithTitles: values];

@@ -28,16 +28,74 @@
 @interface NSTouchBarItemContainerView : NSTouchBarView
 @end
 
+// Private: the Touch Bar hardware. Apps check its availability.
+@interface NSFunctionRow : NSObject
+@end
+
+@implementation NSFunctionRow
+
++ (BOOL) isDynamicFunctionRowAvailable
+{
+    return NO;
+}
+
+@end
+
+static inline NSMethodSignature *stubTouchBarSignature(SEL aSelector) {
+    const char *selName = sel_getName(aSelector);
+    int colons = 0;
+    for (const char *p = selName; *p; p++) {
+        if (*p == ':') colons++;
+    }
+    char types[64] = "@@:";
+    if (strncmp(selName, "set", 3) == 0 && colons > 0) {
+        types[0] = 'v';
+    }
+    for (int i = 0; i < colons && i < 55; i++) {
+        strcat(types, "@");
+    }
+    return [NSMethodSignature signatureWithObjCTypes: types];
+}
+
 @implementation NSTouchBar
+@synthesize delegate = _delegate;
+@synthesize defaultItemIdentifiers = _defaultItemIdentifiers;
+@synthesize itemIdentifiers = _itemIdentifiers;
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return stubTouchBarSignature(aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
 {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+}
+
+- (void) dealloc {
+    [_defaultItemIdentifiers release];
+    [_items release];
+    [super dealloc];
+}
+
+// Without Touch Bar hardware nothing customizes the bar, so it shows the defaults.
+- (NSArray *) itemIdentifiers {
+    return _defaultItemIdentifiers ? _defaultItemIdentifiers : [NSArray array];
+}
+
+- (NSTouchBarItem *) itemForIdentifier: (NSTouchBarItemIdentifier) identifier {
+    NSTouchBarItem *item = [_items objectForKey: identifier];
+    if (item == nil &&
+        [_delegate respondsToSelector: @selector(touchBar:makeItemForIdentifier:)])
+    {
+        item = [_delegate touchBar: self makeItemForIdentifier: identifier];
+        if (item != nil) {
+            if (_items == nil)
+                _items = [[NSMutableDictionary alloc] init];
+            [_items setObject: item forKey: identifier];
+        }
+    }
+    return item;
 }
 
 @end
@@ -46,7 +104,7 @@
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return stubTouchBarSignature(aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
@@ -60,7 +118,7 @@
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return stubTouchBarSignature(aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation

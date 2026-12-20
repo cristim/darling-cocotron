@@ -33,6 +33,53 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return [NSButtonCell class];
 }
 
++ (instancetype) _buttonWithType: (NSButtonType) type
+                           title: (NSString *) title
+                           image: (NSImage *) image
+                   imagePosition: (NSCellImagePosition) position
+                          target: (id) target
+                          action: (SEL) action
+{
+    NSButton *button = [[[self alloc] initWithFrame: NSZeroRect] autorelease];
+    [button setButtonType: type];
+    if (type == NSMomentaryPushInButton)
+        [button setBezelStyle: NSRoundedBezelStyle];
+    [button setTitle: title ? title : @""];
+    if (image != nil) {
+        [button setImage: image];
+        [button setImagePosition: position];
+    }
+    [button setTarget: target];
+    [button setAction: action];
+    [button sizeToFit];
+    return button;
+}
+
++ (instancetype) buttonWithImage: (NSImage *) image target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSMomentaryPushInButton title: nil image: image
+                   imagePosition: NSImageOnly target: target action: action];
+}
+
++ (instancetype) buttonWithTitle: (NSString *) title target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSMomentaryPushInButton title: title image: nil
+                   imagePosition: NSNoImage target: target action: action];
+}
+
++ (instancetype) buttonWithTitle: (NSString *) title image: (NSImage *) image target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSMomentaryPushInButton title: title image: image
+                   imagePosition: NSImageLeft target: target action: action];
+}
+
++ (instancetype) checkboxWithTitle: (NSString *) title target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSSwitchButton title: title image: nil
+                   imagePosition: NSNoImage target: target action: action];
+}
+
++ (instancetype) radioButtonWithTitle: (NSString *) title target: (id) target action: (SEL) action {
+    return [self _buttonWithType: NSRadioButton title: title image: nil
+                   imagePosition: NSNoImage target: target action: action];
+}
+
 - initWithCoder: (NSCoder *) coder {
     [super initWithCoder: coder];
 
@@ -46,6 +93,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     }
 
     return self;
+}
+
+- (void) dealloc {
+    [_contentTintColor release];
+    [super dealloc];
 }
 
 - (BOOL) resignFirstResponder {
@@ -81,6 +133,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSCellImagePosition) imagePosition {
     return [_cell imagePosition];
+}
+
+- (NSImageScaling) imageScaling {
+    return [_cell imageScaling];
+}
+
+- (void) setImageScaling: (NSImageScaling) value {
+    [_cell setImageScaling: value];
 }
 
 - (NSString *) title {
@@ -225,17 +285,27 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (BOOL) performKeyEquivalent: (NSEvent *) event {
-    NSString *characters = [event charactersIgnoringModifiers];
-    unsigned modifiers = [event modifierFlags];
-
     if (![self isEnabled])
         return NO;
 
-    if ((modifiers & (NSCommandKeyMask | NSAlternateKeyMask)) ==
-        ([self keyEquivalentModifierMask] &
-         (NSCommandKeyMask | NSAlternateKeyMask))) {
-        NSString *key = [self keyEquivalent];
+    NSString *key = [self keyEquivalent];
+    if ([key length] == 0)
+        return NO;
 
+    // For buttons with no modifier mask (e.g. calculator buttons like '+', '*', '1'),
+    // match directly against the produced character (e.g. Shift+'=' produces '+').
+    if ([self keyEquivalentModifierMask] == 0 && [key isEqualToString: [event characters]]) {
+        [self performClick: nil];
+        return YES;
+    }
+
+    NSString *characters = [event charactersIgnoringModifiers];
+    unsigned modifiers = [event modifierFlags];
+
+    const unsigned keyModifiers = NSCommandKeyMask | NSAlternateKeyMask |
+                                  NSShiftKeyMask | NSControlKeyMask;
+    if ((modifiers & keyModifiers) ==
+        ([self keyEquivalentModifierMask] & keyModifiers)) {
         if ([key isEqualToString: characters]) {
             [self performClick: nil];
             return YES;
@@ -291,6 +361,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if (newFont != nil) {
         [self setFont: newFont];
     }
+}
+
+@end
+
+@implementation NSButton (NSDestructiveAction)
+
+- (BOOL) hasDestructiveAction {
+    return _hasDestructiveAction;
+}
+
+- (void) setHasDestructiveAction: (BOOL) value {
+    _hasDestructiveAction = value;
+}
+
+@end
+
+@implementation NSButton (NSButtonContentTint)
+
+- (NSColor *) contentTintColor {
+    return _contentTintColor;
+}
+
+- (void) setContentTintColor: (NSColor *) color {
+    color = [color copy];
+    [_contentTintColor release];
+    _contentTintColor = color;
 }
 
 @end

@@ -28,14 +28,103 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSWindow.h>
 #import <Foundation/NSKeyedArchiver.h>
 
+// Private: coordinates a scroll view's two scrollers. Apps create one, set its
+// delegate and ask for the scroller layout direction.
+@interface NSScrollerImpPair : NSObject {
+    id _delegate;
+    NSScrollerStyle _scrollerStyle;
+    id _verticalScrollerImp;
+    id _horizontalScrollerImp;
+}
+@property (assign) id delegate;
+@property NSScrollerStyle scrollerStyle;
+@property (retain) id verticalScrollerImp;
+@property (retain) id horizontalScrollerImp;
+@end
+
+@implementation NSScrollerImpPair
+
+@synthesize delegate = _delegate;
+@synthesize scrollerStyle = _scrollerStyle;
+@synthesize verticalScrollerImp = _verticalScrollerImp;
+@synthesize horizontalScrollerImp = _horizontalScrollerImp;
+
+- (void) dealloc {
+    [_verticalScrollerImp release];
+    [_horizontalScrollerImp release];
+    [super dealloc];
+}
+
+- (instancetype) init {
+    self = [super init];
+    if (self != nil)
+        _scrollerStyle = [NSScroller preferredScrollerStyle];
+    return self;
+}
+
++ (NSUserInterfaceLayoutDirection) scrollerLayoutDirection {
+    return NSUserInterfaceLayoutDirectionLeftToRight;
+}
+
+- (void) flashScrollers {
+    // Legacy scrollers remain visible; refresh both painters when an app
+    // requests the transient overlay flash used by Apple's implementation.
+    [_verticalScrollerImp setNeedsDisplay: YES];
+    [_horizontalScrollerImp setNeedsDisplay: YES];
+}
+
+- (void) contentAreaDidResize {
+    [_verticalScrollerImp setNeedsDisplay: YES];
+    [_horizontalScrollerImp setNeedsDisplay: YES];
+}
+
+- (void) movedToNewWindow {
+    // Scroller appearance may change with its window. Both painters should be
+    // redrawn after a scroll view is attached to another window.
+    [self contentAreaDidResize];
+}
+
+- (void) mouseExitedContentArea {
+    // Legacy scrollers do not use hover visibility, but the painters need a
+    // redraw after a tracking transition.
+    [self contentAreaDidResize];
+}
+
+- (void) contentAreaWillDraw {
+    // Legacy scrollers paint with their owning view's display pass.
+}
+
+- (void) contentAreaScrolled {
+    // Terminal reports each scroll through this, with no argument, so the
+    // imp pair redraws its painters.
+    [self contentAreaDidResize];
+}
+
+@end
+
 @implementation NSScroller
 
 + (CGFloat) scrollerWidth {
     return [[NSDisplay currentDisplay] scrollerWidth];
 }
 
+// Cocotron draws legacy scrollers, which take up space next to the content.
 + (NSScrollerStyle) preferredScrollerStyle {
-    NSUnimplementedMethod();
+    return NSScrollerStyleLegacy;
+}
+
+// Not in the public NSScroller documentation. GUESS: the meaning (the user's setting for a click in the scroller track,
+// "jump to the next page" or "jump to the spot that's clicked"), the NSInteger return type and the value 0 are all
+// unconfirmed; 0 is the default setting, since Darling has no bridge to host appearance preferences.
++ (NSInteger) clickBehavior {
+    return 0;
+}
+
+// Cocotron draws one scroller size for every control size and style.
++ (CGFloat) scrollerWidthForControlSize: (NSControlSize) controlSize
+                          scrollerStyle: (NSScrollerStyle) scrollerStyle
+{
+    return [self scrollerWidth];
 }
 /* OS X has a global default "AppleScrollBarVariant" with the values: Single,
  DoubleMin, DoubleMax, and DoubleBoth This controls the default position of the
@@ -66,9 +155,32 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
         _knobProportion = 0;
         [self checkSpaceForParts];
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+        // GUESS (rung 6): NeXT/OpenStep typedstream layout for NSScroller
+        sFlags.isHoriz = (_bounds.size.width < _bounds.size.height) ? NO : YES;
+        _floatValue = 0;
+        _knobProportion = 0;
+
+        id target = nil;
+        float floatVal = 0, knobProp = 0;
+        SEL action = NULL;
+        char arrows = 0, size = 0;
+
+        @try {
+            [coder decodeValueOfObjCType: "@" at: &target];
+            [coder decodeValuesOfObjCTypes: "ff:", &floatVal, &knobProp, &action];
+            [coder decodeValueOfObjCType: "c" at: &arrows];
+            [coder decodeValueOfObjCType: "c" at: &size];
+            _floatValue = floatVal;
+            _knobProportion = knobProp;
+            _arrowsPosition = (NSScrollArrowPosition)arrows;
+            _controlSize = (NSControlSize)size;
+            [self setTarget: target];
+            [target release];
+            [self setAction: action];
+        } @catch (id ex) {
+            // Ignore decoding mismatch
+        }
+        [self checkSpaceForParts];
     }
     return self;
 }
@@ -136,8 +248,22 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
     return _knobProportion;
 }
 
+- (void) setKnobProportion: (CGFloat) proportion {
+    _knobProportion = MIN(1.0, MAX(0.0, proportion));
+    [self setNeedsDisplay: YES];
+}
+
 - (NSScrollArrowPosition) arrowsPosition {
     return _arrowsPosition;
+}
+
+- (NSControlTint) controlTint {
+    return _controlTint;
+}
+
+- (void) setControlTint: (NSControlTint) tint {
+    _controlTint = tint;
+    [self setNeedsDisplay: YES];
 }
 
 - (NSControlSize) controlSize {
@@ -146,6 +272,16 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
 
 - (NSScrollerStyle) scrollerStyle {
     return _scrollerStyle;
+}
+
+- (NSScrollerKnobStyle) knobStyle {
+    return _knobStyle;
+}
+
+- (id) scrollerImp {
+    // Cocotron draws the scroller directly; there is no separate painter
+    // object as in AppKit's private NSScrollerImp implementation.
+    return self;
 }
 
 
@@ -195,6 +331,11 @@ static NSAppleScrollBarVariant appleScrollBarVariant(NSScroller *self) {
 
 - (void) setScrollerStyle: (NSScrollerStyle) style {
     _scrollerStyle = style;
+}
+
+- (void) setKnobStyle: (NSScrollerKnobStyle) style {
+    _knobStyle = style;
+    [self setNeedsDisplay: YES];
 }
 
 - (NSRect) frameOfDecrementPage {

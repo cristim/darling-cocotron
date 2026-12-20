@@ -30,9 +30,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @class NSView, NSEvent, NSColor, NSColorSpace, NSCursor, NSImage, NSScreen,
         NSText, NSTextView, CGWindow, NSPasteboard, NSSheetContext,
+        NSTitlebarAccessoryViewController,
         NSUndoManager, NSButton, NSButtonCell, NSDrawer, NSDockTile, NSToolbar,
         NSWindowAnimationContext, NSTrackingArea, NSThemeFrame,
-        NSWindowController, NSMenuItem, CARenderer;
+        NSWindowController, NSMenuItem, CARenderer, NSViewController;
 @protocol NSWindowDelegate;
 
 // Old NSWindowStyleMask constants
@@ -88,6 +89,26 @@ typedef NS_ENUM(NSUInteger, NSWindowBackingLocation) {
     NSWindowBackingLocationMainMemory = 0x02
 };
 
+typedef NS_ENUM(NSInteger, NSWindowToolbarStyle) {
+    NSWindowToolbarStyleAutomatic,
+    NSWindowToolbarStyleExpanded,
+    NSWindowToolbarStylePreference,
+    NSWindowToolbarStyleUnified,
+    NSWindowToolbarStyleUnifiedCompact,
+};
+
+typedef NS_ENUM(NSInteger, NSTitlebarSeparatorStyle) {
+    NSTitlebarSeparatorStyleAutomatic = 0,
+    NSTitlebarSeparatorStyleNone = 1,
+    NSTitlebarSeparatorStyleLine = 2,
+    NSTitlebarSeparatorStyleShadow = 3
+};
+
+typedef NS_ENUM(NSInteger, NSWindowTitleVisibility) {
+    NSWindowTitleVisible = 0,
+    NSWindowTitleHidden = 1
+};
+
 enum {
     NSNormalWindowLevel = kCGNormalWindowLevel,
     NSFloatingWindowLevel = kCGFloatingWindowLevel,
@@ -118,36 +139,78 @@ typedef NS_ENUM(NSUInteger, NSWindowSharingType) {
     NSWindowSharingReadWrite = 0x02
 };
 
+typedef NS_OPTIONS(NSUInteger, NSWindowOcclusionState) {
+    NSWindowOcclusionStateVisible = 1 << 1
+};
+
+typedef NS_ENUM(NSInteger, NSWindowAnimationBehavior) {
+    NSWindowAnimationBehaviorDefault = 0,
+    NSWindowAnimationBehaviorNone = 2,
+    NSWindowAnimationBehaviorDocumentWindow = 3,
+    NSWindowAnimationBehaviorUtilityWindow = 4,
+    NSWindowAnimationBehaviorAlertPanel = 5
+};
+
 typedef int NSSelectionDirection;
 
-APPKIT_EXPORT const NSNotificationName NSWindowDidBecomeKeyNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidResignKeyNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidBecomeMainNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidResignMainNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillMiniaturizeNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidMiniaturizeNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidDeminiaturizeNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillMoveNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidMoveNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidResizeNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidUpdateNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillCloseNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillStartLiveResizeNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidEndLiveResizeNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillBeginSheetNotification;
+APPKIT_EXPORT const NSNotificationName NSWindowDidBecomeKeyNotification
+        NS_SWIFT_NAME(NSWindow.didBecomeKeyNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidResignKeyNotification
+        NS_SWIFT_NAME(NSWindow.didResignKeyNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidBecomeMainNotification
+        NS_SWIFT_NAME(NSWindow.didBecomeMainNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidResignMainNotification
+        NS_SWIFT_NAME(NSWindow.didResignMainNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillMiniaturizeNotification
+        NS_SWIFT_NAME(NSWindow.willMiniaturizeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidMiniaturizeNotification
+        NS_SWIFT_NAME(NSWindow.didMiniaturizeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidDeminiaturizeNotification
+        NS_SWIFT_NAME(NSWindow.didDeminiaturizeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillMoveNotification
+        NS_SWIFT_NAME(NSWindow.willMoveNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidMoveNotification
+        NS_SWIFT_NAME(NSWindow.didMoveNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidResizeNotification
+        NS_SWIFT_NAME(NSWindow.didResizeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidUpdateNotification
+        NS_SWIFT_NAME(NSWindow.didUpdateNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillCloseNotification
+        NS_SWIFT_NAME(NSWindow.willCloseNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillStartLiveResizeNotification
+        NS_SWIFT_NAME(NSWindow.willStartLiveResizeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidEndLiveResizeNotification
+        NS_SWIFT_NAME(NSWindow.didEndLiveResizeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillBeginSheetNotification
+        NS_SWIFT_NAME(NSWindow.willBeginSheetNotification);
 
-APPKIT_EXPORT const NSNotificationName NSWindowDidChangeOcclusionStateNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidChangeScreenNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidEndSheetNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidEnterFullScreenNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidExitFullScreenNotification;
+APPKIT_EXPORT const NSNotificationName NSWindowDidChangeOcclusionStateNotification
+        NS_SWIFT_NAME(NSWindow.didChangeOcclusionStateNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidChangeScreenNotification
+        NS_SWIFT_NAME(NSWindow.didChangeScreenNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidChangeScreenProfileNotification
+        NS_SWIFT_NAME(NSWindow.didChangeScreenProfileNotification);
+APPKIT_EXPORT const NSString *NSBackingPropertyOldScaleFactorKey;
+APPKIT_EXPORT const NSNotificationName NSWindowDidEndSheetNotification
+        NS_SWIFT_NAME(NSWindow.didEndSheetNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidEnterFullScreenNotification
+        NS_SWIFT_NAME(NSWindow.didEnterFullScreenNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidExitFullScreenNotification
+        NS_SWIFT_NAME(NSWindow.didExitFullScreenNotification);
 APPKIT_EXPORT const NSNotificationName NSWindowDidOrderOffScreenNotification;
 APPKIT_EXPORT const NSNotificationName NSWindowDidOrderOnScreenNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillEnterFullScreenNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowWillExitFullScreenNotification;
-APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
+APPKIT_EXPORT const NSNotificationName NSWindowWillEnterFullScreenNotification
+        NS_SWIFT_NAME(NSWindow.willEnterFullScreenNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillExitFullScreenNotification
+        NS_SWIFT_NAME(NSWindow.willExitFullScreenNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification
+        NS_SWIFT_NAME(NSWindow.didExposeNotification);
+APPKIT_EXPORT const NSNotificationName NSWindowWillEnterVersionBrowserNotification;
+APPKIT_EXPORT const NSNotificationName NSWindowDidEnterVersionBrowserNotification;
+APPKIT_EXPORT const NSNotificationName NSWindowWillExitVersionBrowserNotification;
+APPKIT_EXPORT const NSNotificationName NSWindowDidExitVersionBrowserNotification;
 
-@interface NSWindow : NSResponder <NSUserInterfaceItemIdentification, NSAccessibility> {
+@interface NSWindow : NSResponder <NSUserInterfaceItemIdentification, NSAccessibility, NSAppearanceCustomization> {
     NSRect _frame;
     NSWindowStyleMask _styleMask;
     NSBackingStoreType _backingType;
@@ -162,6 +225,7 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
     NSMutableArray<NSWindow *> *_childWindows;
 
     NSString *_representedFilename;
+    NSURL *_representedURL;
     NSString *_title;
     NSString *_miniwindowTitle;
     NSImage *_miniwindowImage;
@@ -170,6 +234,7 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
     NSMenu *_menu;
     NSView *_menuView;
     NSView *_contentView;
+    NSViewController *_contentViewController;
     NSColor *_backgroundColor;
 
     id<NSWindowDelegate> _delegate;
@@ -178,6 +243,9 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
     NSTextView *_sharedFieldEditor;
     NSTextView *_currentFieldEditor;
     NSArray *_draggedTypes;
+@public
+    NSArray *_dragTypes;
+@protected
 
     NSMutableArray *_trackingAreas;
 
@@ -201,6 +269,7 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
     BOOL _isOneShot;
     BOOL _useOptimizedDrawing;
     BOOL _releaseWhenClosed;
+    BOOL _isClosed;
     BOOL _hidesOnDeactivate;
     BOOL _hiddenForDeactivate;
     BOOL _isActive;
@@ -217,6 +286,7 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
     BOOL _showsToolbarButton;
     BOOL _ignoresMouseEvents;
     BOOL _isMovableByWindowBackground;
+    NSWindowAnimationBehavior _animationBehavior;
     BOOL _allowsToolTipsWhenApplicationIsInactive;
     BOOL _defaultButtonCellKeyEquivalentDisabled;
     BOOL _autorecalculatesKeyViewLoop;
@@ -238,18 +308,31 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 
     NSWindowController *_windowController;
     NSMutableArray *_drawers;
+    BOOL _bottomCornerRounded;
     NSToolbar *_toolbar;
     NSWindowAnimationContext *_animationContext;
 
     NSRect _savedFrame;
     NSPoint _mouseDownLocationInWindow;
 
+    NSAppearance *_appearance;
     NSUserInterfaceItemIdentifier _identifier;
 
     BOOL _isAccessible;
+    Class _restorationClass;
+    BOOL _restorable;
+
+    NSMutableArray *_titlebarAccessoryViewControllers;
+    NSWindowToolbarStyle _toolbarStyle;
+    NSTitlebarSeparatorStyle _titlebarSeparatorStyle;
+    BOOL _titlebarAppearsTransparent;
+    NSWindowTitleVisibility _titleVisibility;
 }
 
 @property(class) BOOL allowsAutomaticWindowTabbing;
+// Stored only: Cocotron doesn't restore windows.
+@property(assign) Class restorationClass;
+@property(getter=isRestorable) BOOL restorable;
 
 + (NSWindowDepth) defaultDepthLimit;
 
@@ -287,8 +370,13 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (BOOL) allowsConcurrentViewDrawing;
 - (void) setAllowsConcurrentViewDrawing: (BOOL) allows;
 
-- (NSView *) contentView;
-- (id<NSWindowDelegate>) delegate;
+@property (retain) NSView *contentView;
+// Setting it makes the controller's view the content view.
+@property (retain) NSViewController *contentViewController;
+// A titled, closable, miniaturizable, resizable window sized to the
+// controller's preferredContentSize, or else its view, and titled after it.
++ (instancetype) windowWithContentViewController: (NSViewController *) contentViewController;
+@property (weak) id<NSWindowDelegate> delegate;
 
 - (NSString *) title;
 - (NSString *) representedFilename;
@@ -305,11 +393,13 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 
 - (NSSize) minSize;
 - (NSSize) maxSize;
-- (NSSize) contentMinSize;
-- (NSSize) contentMaxSize;
+@property NSSize contentMinSize;
+@property NSSize contentMaxSize;
+@property NSSize minFullScreenContentSize;
+@property NSSize maxFullScreenContentSize;
 
 - (BOOL) isOneShot;
-- (BOOL) isOpaque;
+@property (getter=isOpaque) BOOL opaque;
 - (BOOL) hasDynamicDepthLimit;
 - (BOOL) isReleasedWhenClosed;
 - (BOOL) preventsApplicationTerminationWhenModal;
@@ -317,6 +407,8 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (BOOL) hidesOnDeactivate;
 - (BOOL) worksWhenModal;
 - (BOOL) isSheet;
+@property(readonly, copy) NSArray<NSWindow *> *sheets;
+- (NSArray *) sheets;
 - (BOOL) acceptsMouseMovedEvents;
 - (BOOL) isExcludedFromWindowsMenu;
 - (BOOL) isAutodisplay;
@@ -350,7 +442,6 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (NSToolbar *) toolbar;
 - (NSView *) initialFirstResponder;
 
-- (void) setDelegate: (id<NSWindowDelegate>) delegate;
 - (void) setFrame: (NSRect) frame display: (BOOL) display;
 - (void) setFrame: (NSRect) frame display: (BOOL) display animate: (BOOL) flag;
 - (void) setContentSize: (NSSize) contentSize;
@@ -359,8 +450,6 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (void) setStyleMask: (NSWindowStyleMask) styleMask;
 - (void) setMinSize: (NSSize) size;
 - (void) setMaxSize: (NSSize) size;
-- (void) setContentMinSize: (NSSize) value;
-- (void) setContentMaxSize: (NSSize) value;
 - (void) setContentBorderThickness: (CGFloat) thickness
                            forEdge: (NSRectEdge) edge;
 - (void) setMovable: (BOOL) movable;
@@ -377,7 +466,6 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
                                            forEdge: (NSRectEdge) edge;
 - (void) setTitle: (NSString *) title;
 - (void) setTitleWithRepresentedFilename: (NSString *) filename;
-- (void) setContentView: (NSView *) view;
 
 - (void) setInitialFirstResponder: (NSView *) view;
 - (void) setMiniwindowImage: (NSImage *) image;
@@ -397,7 +485,6 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (void) setCanBecomeVisibleWithoutLogin: (BOOL) flag;
 - (void) setCollectionBehavior: (NSWindowCollectionBehavior) behavior;
 - (void) setLevel: (NSInteger) value;
-- (void) setOpaque: (BOOL) value;
 - (void) setParentWindow: (NSWindow *) value;
 - (void) setPreservesContentDuringLiveResize: (BOOL) value;
 - (void) setRepresentedFilename: (NSString *) value;
@@ -425,6 +512,8 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (NSButton *) standardWindowButton: (NSWindowButton) value;
 - (NSButtonCell *) defaultButtonCell;
 - (NSWindow *) attachedSheet;
+- (NSWindow *) sheetParent;
+- (NSArray<NSWindow *> *) tabbedWindows;
 
 - (id) windowController;
 - (NSArray *) drawers;
@@ -442,10 +531,15 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (BOOL) isOnActiveSpace;
 - (NSWindowSharingType) sharingType;
 - (void) setSharingType: (NSWindowSharingType) type;
+- (NSWindowAnimationBehavior) animationBehavior;
+- (void) setAnimationBehavior: (NSWindowAnimationBehavior) behavior;
 
 - (BOOL) isDocumentEdited;
 - (BOOL) isZoomed;
+@property(readonly) NSWindowOcclusionState occlusionState;
+
 - (BOOL) isVisible;
+- (void) setIsVisible: (BOOL) flag;
 - (BOOL) isKeyWindow;
 - (BOOL) isMainWindow;
 - (BOOL) isMiniaturized;
@@ -456,8 +550,38 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (BOOL) canBecomeVisibleWithoutLogin;
 - (NSWindowCollectionBehavior) collectionBehavior;
 
+/* Window tabbing. Declared because games set it while configuring a window, and an
+ * unrecognised selector on NSWindow takes the process down at launch. Window tabbing is
+ * not implemented, so the value is stored and ignored. */
+typedef NS_ENUM(NSUInteger, NSWindowTabbingMode) {
+	NSWindowTabbingModeAutomatic = 0,
+	NSWindowTabbingModePreferred,
+	NSWindowTabbingModeDisallowed,
+};
+
+- (NSWindowTabbingMode) tabbingMode;
+- (void) setTabbingMode: (NSWindowTabbingMode)tabbingMode;
+
 - (NSPoint) convertBaseToScreen: (NSPoint) point;
 - (NSPoint) convertScreenToBase: (NSPoint) point;
+- (NSPoint) convertPointToScreen: (NSPoint) point;
+- (NSPoint) convertPointFromScreen: (NSPoint) point;
+- (NSRect) convertRectToScreen: (NSRect) rect;
+- (NSRect) convertRectFromScreen: (NSRect) rect;
+- (NSRect) convertRectToBacking: (NSRect) rect;
+- (NSRect) convertRectFromBacking: (NSRect) rect;
+- (NSPoint) convertPointToBacking: (NSPoint) point;
+- (NSPoint) convertPointFromBacking: (NSPoint) point;
+- (NSSize) convertSizeToBacking: (NSSize) size;
+- (NSSize) convertSizeFromBacking: (NSSize) size;
+@property (readonly) CGFloat backingScaleFactor;
+
+- (void) beginSheet: (NSWindow *) sheet
+        completionHandler: (void (^)(NSInteger returnCode)) handler;
+- (void) endSheet: (NSWindow *) sheet;
+- (void) endSheet: (NSWindow *) sheet returnCode: (NSInteger) returnCode;
+
+@property(readonly, strong) NSAppearance *effectiveAppearance;
 
 - (NSRect) frameRectForContentRect: (NSRect) rect;
 - (NSRect) contentRectForFrameRect: (NSRect) rect;
@@ -504,6 +628,8 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 - (void) flushWindowIfNeeded;
 - (void) displayIfNeeded;
 - (void) display;
+- (void) updateConstraintsIfNeeded;
+- (void) layoutIfNeeded;
 
 - (void) invalidateShadow;
 
@@ -622,11 +748,36 @@ APPKIT_EXPORT const NSNotificationName NSWindowDidExposeNotification;
 
 @end
 
+@interface NSWindow (NSWindowTitlebarAccessories)
+// Stored only: accessories aren't shown and the toolbar style doesn't change
+// drawing.
+@property(readonly, copy) NSArray *titlebarAccessoryViewControllers;
+- (void) addTitlebarAccessoryViewController:
+        (NSTitlebarAccessoryViewController *) controller;
+@property NSWindowToolbarStyle toolbarStyle;
+@property NSTitlebarSeparatorStyle titlebarSeparatorStyle;
+@property BOOL titlebarAppearsTransparent;
+@property NSWindowTitleVisibility titleVisibility;
+@property(getter=isMovableByWindowBackground) BOOL movableByWindowBackground;
+@end
+
 @interface NSWindow (Darling)
 - (CGWindow *) platformWindow;
+@end
+
+// Private AppKit compatibility used by older window subclasses.
+@interface NSWindow (NSPrivateCornerStyle)
+- (BOOL) bottomCornerRounded;
+- (void) setBottomCornerRounded: (BOOL) rounded;
 @end
 
 // private
 APPKIT_EXPORT const NSNotificationName NSWindowWillAnimateNotification;
 APPKIT_EXPORT const NSNotificationName NSWindowAnimatingNotification;
 APPKIT_EXPORT const NSNotificationName NSWindowDidAnimateNotification;
+
+APPKIT_EXPORT void NSCountWindows(NSInteger *count);
+APPKIT_EXPORT void NSWindowList(NSInteger size, NSInteger list[]);
+APPKIT_EXPORT void NSCountWindowsForContext(NSInteger context, NSInteger *count);
+APPKIT_EXPORT void NSWindowListForContext(NSInteger context, NSInteger size, NSInteger list[]);
+

@@ -18,7 +18,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSBezierPath.h>
+#import <AppKit/NSCell.h>
 #import <AppKit/NSColor.h>
+#import <AppKit/NSColorSpace.h>
 #import <AppKit/NSColor_CGColor.h>
 #import <AppKit/NSColor_catalog.h>
 #import <AppKit/NSImage.h>
@@ -36,12 +38,74 @@ static int NSColor_ignoresAlpha = -1;
 
 NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsDidChangeNotification";
 
+// NSColor_assetCatalog.m
+@interface NSColor (NSAssetCatalog)
++ (NSColor *) _colorNamedInAssetCatalog: (NSString *) name bundle: (NSBundle *) bundle;
+@end
+
+// NSColor_dynamic.m
+@interface NSColor_dynamic : NSColor
+- initWithName: (NSColorName) name provider: (NSColor * (^)(NSAppearance *)) provider;
+@end
+
 @interface NSColor (private)
 - (NSColorListName) catalogName;
 - (NSColorName) colorName;
 @end
 
 @implementation NSColor
+
+- (NSColorType) type {
+    return NSColorTypeComponentBased;
+}
+
++ (NSColor *) colorWithCGColor: (CGColorRef) color {
+    if (color == NULL)
+        return nil;
+
+    CGColorSpaceRef colorSpace = CGColorGetColorSpace(color);
+    NSColorSpaceName spaceName;
+    switch (CGColorSpaceGetModel(colorSpace)) {
+        case kCGColorSpaceModelMonochrome:
+            spaceName = NSDeviceWhiteColorSpace;
+            break;
+        case kCGColorSpaceModelRGB:
+            spaceName = NSCalibratedRGBColorSpace;
+            break;
+        case kCGColorSpaceModelCMYK:
+            spaceName = NSDeviceCMYKColorSpace;
+            break;
+        case kCGColorSpaceModelPattern:
+            spaceName = NSPatternColorSpace;
+            break;
+        default:
+            spaceName = NSCustomColorSpace;
+            break;
+    }
+    return [NSColor_CGColor colorWithColorRef: color spaceName: spaceName];
+}
+
++ (NSColor *) colorWithColorSpace: (NSColorSpace *) space
+                       components: (const CGFloat *) components
+                            count: (NSInteger) count
+{
+    CGColorSpaceRef cgSpace = [space CGColorSpace];
+    if (cgSpace == NULL || components == NULL) {
+        [NSException raise: NSInvalidArgumentException
+                    format: @"A component-based color space and components are required"];
+    }
+    CGColorSpaceModel model = CGColorSpaceGetModel(cgSpace);
+    if (model == kCGColorSpaceModelPattern || model == kCGColorSpaceModelIndexed ||
+        count != (NSInteger)CGColorSpaceGetNumberOfComponents(cgSpace) + 1) {
+        [NSException raise: NSInvalidArgumentException
+                    format: @"Color component count does not match its color space"];
+    }
+
+    CGColorRef cgColor = CGColorCreate(cgSpace, components);
+    NSColor *result = [self colorWithCGColor: cgColor];
+    CGColorRelease(cgColor);
+    return result;
+}
 
 - (void) encodeWithCoder: (NSCoder *) coder {
 
@@ -111,9 +175,16 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
         }
 
     } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"%@ can not encodeWithCoder:%@", [self class],
-                            [coder class]];
+        uint8_t space = 1;
+        CGFloat r = 0, g = 0, b = 0, a = 1;
+        @try {
+            [self getRed: &r green: &g blue: &b alpha: &a];
+        } @catch (id ex) {
+            NSLog(@"NSColor encodeWithCoder: getRed:green:blue:alpha: failed for %@: %@", self, ex);
+        }
+        float fvalues[4] = {(float)r, (float)g, (float)b, (float)a};
+        [coder encodeValuesOfObjCTypes: "cffff", &space, &fvalues[0], &fvalues[1],
+                                        &fvalues[2], &fvalues[3]];
     }
 }
 
@@ -130,9 +201,9 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
         keyed = (NSKeyedUnarchiver *) coder;
         colorSpace = [keyed decodeIntForKey: @"NSColorSpace"];
     } else {
-        uint8_t space;
-        [coder decodeValuesOfObjCTypes: "c", &space];
-        colorSpace = space;
+        char c = 0;
+        [coder decodeValuesOfObjCTypes: "c", &c];
+        colorSpace = c;
     }
 
     switch (colorSpace) {
@@ -315,6 +386,20 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
     return [NSColor colorWithCatalogName: @"System" colorName: @"gridColor"];
 }
 
+// macOS 10.14+; approximation: opaque gray instead of semitransparent
++ (NSColor *) separatorColor {
+    return [NSColor colorWithCalibratedWhite: 0.85 alpha: 1.0];
+}
+
++ (NSColor *) textInsertionPointColor {
+    return [NSColor blackColor];
+}
+
+/* The accent colour is the system blue until a platform accent setting is read. */
++ (NSColor *) controlAccentColor {
+    return [NSColor systemBlueColor];
+}
+
 + (NSColor *) controlColor {
     return [NSColor colorWithCatalogName: @"System" colorName: @"controlColor"];
 }
@@ -431,6 +516,10 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
                                colorName: @"windowFrameColor"];
 }
 
++ (NSColor *) windowFrameTextColor {
+    return [NSColor textColor];
+}
+
 + (NSColor *) selectedMenuItemColor {
     return [NSColor colorWithCatalogName: @"System"
                                colorName: @"selectedMenuItemColor"];
@@ -458,6 +547,139 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
 
 + (NSColor *) labelColor {
     return [NSColor colorWithCatalogName: @"System" colorName: @"labelColor"];
+}
+
+// NSDisplay.m
+NSColor *NSColorGetCatalogColor(NSColorListName catalogName,
+                                NSColorName colorName);
+
+// A System catalog color that display backends may not know: the value a
+// backend registered in the catalog, else the given default.
+static NSColor *systemCatalogColor(NSColorName name, NSColor *fallback) {
+    NSColor *color = NSColorGetCatalogColor(@"System", name);
+    return [NSColor_catalog colorWithCatalogName: @"System"
+                                       colorName: name
+                                           color: color ? color : fallback];
+}
+
+// Label text at decreasing emphasis: black with less alpha than labelColor.
++ (NSColor *) secondaryLabelColor {
+    return systemCatalogColor(@"secondaryLabelColor",
+                              [NSColor colorWithCalibratedWhite: 0.0 alpha: 0.5]);
+}
+
++ (NSColor *) tertiaryLabelColor {
+    return systemCatalogColor(@"tertiaryLabelColor",
+                              [NSColor colorWithCalibratedWhite: 0.0 alpha: 0.26]);
+}
+
++ (NSColor *) quaternaryLabelColor {
+    return systemCatalogColor(@"quaternaryLabelColor",
+                              [NSColor colorWithCalibratedWhite: 0.0 alpha: 0.1]);
+}
+
++ (NSColor *) systemRedColor {
+    return systemCatalogColor(@"systemRedColor",
+                              [NSColor colorWithCalibratedRed: 1.0
+                                                        green: 0.23
+                                                         blue: 0.19
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemGreenColor {
+    return systemCatalogColor(@"systemGreenColor",
+                              [NSColor colorWithCalibratedRed: 0.20
+                                                        green: 0.78
+                                                         blue: 0.35
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemBlueColor {
+    return systemCatalogColor(@"systemBlueColor",
+                              [NSColor colorWithCalibratedRed: 0.0
+                                                        green: 0.48
+                                                         blue: 1.0
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemOrangeColor {
+    return systemCatalogColor(@"systemOrangeColor",
+                              [NSColor colorWithCalibratedRed: 1.0
+                                                        green: 0.58
+                                                         blue: 0.0
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemYellowColor {
+    return systemCatalogColor(@"systemYellowColor",
+                              [NSColor colorWithCalibratedRed: 1.0
+                                                        green: 0.80
+                                                         blue: 0.0
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemBrownColor {
+    return systemCatalogColor(@"systemBrownColor",
+                              [NSColor colorWithCalibratedRed: 0.64
+                                                        green: 0.52
+                                                         blue: 0.37
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemPinkColor {
+    return systemCatalogColor(@"systemPinkColor",
+                              [NSColor colorWithCalibratedRed: 1.0
+                                                        green: 0.18
+                                                         blue: 0.57
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemPurpleColor {
+    return systemCatalogColor(@"systemPurpleColor",
+                              [NSColor colorWithCalibratedRed: 0.69
+                                                        green: 0.32
+                                                         blue: 0.87
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemGrayColor {
+    return systemCatalogColor(@"systemGrayColor",
+                              [NSColor colorWithCalibratedRed: 0.56
+                                                        green: 0.56
+                                                         blue: 0.58
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemTealColor {
+    return systemCatalogColor(@"systemTealColor",
+                              [NSColor colorWithCalibratedRed: 0.35
+                                                        green: 0.78
+                                                         blue: 0.98
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemIndigoColor {
+    return systemCatalogColor(@"systemIndigoColor",
+                              [NSColor colorWithCalibratedRed: 0.35
+                                                        green: 0.34
+                                                         blue: 0.84
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemMintColor {
+    return systemCatalogColor(@"systemMintColor",
+                              [NSColor colorWithCalibratedRed: 0.0
+                                                        green: 0.78
+                                                         blue: 0.75
+                                                        alpha: 1.0]);
+}
+
++ (NSColor *) systemCyanColor {
+    return systemCatalogColor(@"systemCyanColor",
+                              [NSColor colorWithCalibratedRed: 0.33
+                                                        green: 0.75
+                                                         blue: 0.95
+                                                        alpha: 1.0]);
 }
 
 + (NSColor *) unemphasizedSelectedTextColor {
@@ -627,6 +849,17 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
                                spaceName: NSNamedColorSpace];
 }
 
++ (NSColor *) colorWithDisplayP3Red: (CGFloat) red
+                              green: (CGFloat) green
+                               blue: (CGFloat) blue
+                              alpha: (CGFloat) alpha
+{
+    CGFloat components[] = {red, green, blue, alpha};
+    return [NSColor colorWithColorSpace: [NSColorSpace displayP3ColorSpace]
+                             components: components
+                                  count: 4];
+}
+
 + (NSColor *) colorWithDeviceHue: (CGFloat) hue
                       saturation: (CGFloat) saturation
                       brightness: (CGFloat) brightness
@@ -683,11 +916,53 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
                                spaceName: NSCalibratedRGBColorSpace];
 }
 
++ (NSColor *) colorWithHue: (CGFloat) hue
+                saturation: (CGFloat) saturation
+                brightness: (CGFloat) brightness
+                     alpha: (CGFloat) alpha
+{
+    return [self colorWithCalibratedHue: hue
+                             saturation: saturation
+                             brightness: brightness
+                                  alpha: alpha];
+}
+
 + (NSColor *) colorWithCatalogName: (NSColorListName) catalogName
                          colorName: (NSColorName) colorName
 {
     return [NSColor_catalog colorWithCatalogName: catalogName
                                        colorName: colorName];
+}
+
++ (NSColor *) colorNamed: (NSColorName) name {
+    return [self colorNamed: name bundle: nil];
+}
+
+// Looks a color up by name: first in the bundle's asset catalog (the main bundle if nil), then among
+// NSColor's own colors, i.e. names of an argument-less NSColor class method such as +textColor,
+// +labelColor or +redColor. The method is called rather than looking the name up in the display's color
+// table, which only knows system colors and logs "missing color" and returns red for anything else (for
+// example redColor or clearColor). Like macOS, an unknown name returns nil.
++ (NSColor *) colorNamed: (NSColorName) name bundle: (NSBundle *) bundle {
+    NSColor *catalogColor = [self _colorNamedInAssetCatalog: name bundle: bundle];
+    if (catalogColor != nil)
+        return catalogColor;
+
+    if (name == nil || ![name hasSuffix: @"Color"] || [name hasPrefix: @"_"] ||
+        [name rangeOfString: @":"].location != NSNotFound)
+        return nil;
+
+    SEL selector = NSSelectorFromString(name);
+    if (![NSColor respondsToSelector: selector])
+        return nil;
+
+    NSMethodSignature *signature = [NSColor methodSignatureForSelector: selector];
+    if (signature == nil || [signature numberOfArguments] != 2 ||
+        [signature methodReturnType][0] != '@')
+        return nil;
+
+    id color = [NSColor performSelector: selector];
+    return [color isKindOfClass: [NSColor class]] ? color : nil;
 }
 
 + (NSColor *) colorWithGenericGamma22White: (CGFloat) white
@@ -696,6 +971,12 @@ NSNotificationName const NSSystemColorsDidChangeNotification = @"NSSystemColorsD
     return [NSColor_CGColor colorWithGray: white
                                     alpha: alpha
                                 spaceName: NSCustomColorSpace];
+}
+
++ (NSColor *) colorWithName: (NSColorName) colorName dynamicProvider: (NSColor * (^)(NSAppearance *)) dynamicProvider {
+    if (dynamicProvider == nil)
+        [NSException raise: NSInvalidArgumentException format: @"+[NSColor colorWithName:dynamicProvider:]: nil provider"];
+    return [[[NSColor_dynamic alloc] initWithName: colorName provider: dynamicProvider] autorelease];
 }
 
 + (NSColor *) colorFromPasteboard: (NSPasteboard *) pasteboard {
@@ -756,6 +1037,17 @@ static void releasePatternInfo(void *info) {
 - (NSColorSpaceName) colorSpaceName {
     NSInvalidAbstractInvocation();
     return nil;
+}
+
+- (NSColorSpace *) colorSpace {
+    CGColorRef cg = [self CGColor];
+    if (cg != NULL) {
+        CGColorSpaceRef cs = CGColorGetColorSpace(cg);
+        if (cs != NULL) {
+            return [[[NSColorSpace alloc] initWithCGColorSpace: cs] autorelease];
+        }
+    }
+    return [NSColorSpace sRGBColorSpace];
 }
 
 - (NSInteger) numberOfComponents {
@@ -905,8 +1197,7 @@ static void releasePatternInfo(void *info) {
 }
 
 - (NSColor *) colorUsingColorSpaceName: (NSColorSpaceName) colorSpace {
-    NSInvalidAbstractInvocation();
-    return nil;
+    return [self colorUsingColorSpaceName: colorSpace device: nil];
 }
 
 - (NSColor *) colorUsingColorSpaceName: (NSColorSpaceName) colorSpace
@@ -1000,6 +1291,62 @@ static void releasePatternInfo(void *info) {
     }
 
     return NSColor_ignoresAlpha;
+}
+
+@end
+
+@implementation NSColor (NSColorSpaceConversion)
+
+// Converts to a calibrated grayscale color for monochrome color spaces and to
+// calibrated RGB otherwise. Returns nil for a nil color space or a color whose
+// components can't be converted.
+- (NSColor *) colorUsingColorSpace: (NSColorSpace *) space {
+    if (space == nil)
+        return nil;
+
+    CGColorSpaceRef cgSpace = [space CGColorSpace];
+    BOOL gray = cgSpace != NULL &&
+                CGColorSpaceGetModel(cgSpace) == kCGColorSpaceModelMonochrome;
+
+    // Named conversion first; not every NSColor subclass implements it (e.g.
+    // CGColor-backed colors), so fall back to the CGColor's components.
+    @try {
+        NSColor *converted = [self colorUsingColorSpaceName:
+                gray ? NSCalibratedWhiteColorSpace : NSCalibratedRGBColorSpace];
+        if (converted != nil)
+            return converted;
+    } @catch (NSException *exception) {
+    }
+
+    CGColorRef cgColor = [self respondsToSelector: @selector(CGColor)] ? [self CGColor] : NULL;
+    if (cgColor == NULL)
+        return nil;
+    size_t count = CGColorGetNumberOfComponents(cgColor);
+    const CGFloat *c = CGColorGetComponents(cgColor);
+    if (c == NULL)
+        return nil;
+
+    if (count == 4) { // RGBA
+        if (gray)
+            return [NSColor colorWithCalibratedWhite: (c[0] + c[1] + c[2]) / 3 alpha: c[3]];
+        return [NSColor colorWithCalibratedRed: c[0] green: c[1] blue: c[2] alpha: c[3]];
+    }
+    if (count == 2) { // white + alpha
+        if (gray)
+            return [NSColor colorWithCalibratedWhite: c[0] alpha: c[1]];
+        return [NSColor colorWithCalibratedRed: c[0] green: c[0] blue: c[0] alpha: c[1]];
+    }
+    return nil;
+}
+
++ (NSControlTint) currentControlTint {
+    return NSDefaultControlTint;
+}
+
++ (NSColor *) colorForControlTint: (NSControlTint) controlTint {
+    if (controlTint == NSGraphiteControlTint)
+        return [NSColor secondarySelectedControlColor];
+    return [NSColor selectedControlColor];
 }
 
 @end
