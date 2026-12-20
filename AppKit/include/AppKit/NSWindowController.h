@@ -17,9 +17,10 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import <AppKit/NSNib.h>
 #import <AppKit/NSResponder.h>
 
-@class NSWindow, NSDocument;
+@class NSWindow, NSDocument, NSStoryboard, NSViewController;
 
 @interface NSWindowController : NSResponder {
     NSWindow *_window;
@@ -31,15 +32,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     BOOL _shouldCascadeWindows;
     NSString *_windowFrameAutosaveName;
     NSArray *_topLevelObjects;
+    NSStoryboard *_storyboard;
+    BOOL _loadingWindowLifecycle;
+    BOOL _loadingWindowNib;
 }
 
 - initWithWindow: (NSWindow *) window;
-- initWithWindowNibName: (NSString *) nibName;
-- initWithWindowNibName: (NSString *) nibName owner: owner;
+- initWithWindowNibName: (NSNibName) nibName;
+- initWithWindowNibName: (NSNibName) nibName owner: owner;
 - initWithWindowNibPath: (NSString *) nibPath owner: owner;
 
-- (NSWindow *) window;
-- (void) setWindow: (NSWindow *) window;
+@property(readonly, strong) NSStoryboard *storyboard;
+
+// Loads the window first if it isn't loaded and a nib name is set, as
+// subclasses that build the window in -loadWindow rely on.
+@property (retain) NSWindow *window;
+@property (retain) NSViewController *contentViewController;
 
 - (BOOL) isWindowLoaded;
 - (void) loadWindow;
@@ -57,7 +65,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) setShouldCloseDocument: (BOOL) flag;
 
 - owner;
-- (NSString *) windowNibName;
+@property (readonly, copy) NSNibName windowNibName;
 - (NSString *) windowNibPath;
 
 - (void) setShouldCascadeWindows: (BOOL) flag;

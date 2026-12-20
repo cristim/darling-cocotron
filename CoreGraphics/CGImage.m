@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <CoreGraphics/CGImage.h>
+#import <CoreGraphics/CoreGraphicsPrivate.h>
 #import <Foundation/NSString.h>
 #import <Onyx2D/O2Image.h>
 
@@ -126,6 +127,12 @@ CGDataProviderRef CGImageGetDataProvider(CGImageRef self) {
 
 const CGFloat *CGImageGetDecode(CGImageRef self) {
     return O2ImageGetDecode((O2ImageRef)self);
+}
+
+bool CGImageGetHeadroom(CGImageRef self, float *headroom) {
+    if (headroom != NULL)
+        *headroom = 0;
+    return false;
 }
 
 bool CGImageGetShouldInterpolate(CGImageRef self) {
