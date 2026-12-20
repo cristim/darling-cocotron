@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSPasteboard.h>
 #import <CarbonCore/UnicodeUtilities.h>
+#import <CoreFoundation/CFRunLoop.h>
 #import <Foundation/Foundation.h>
 
 @class NSColor, NSDraggingManager, NSPrintInfo, NSView, NSSavePanel,
@@ -28,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @interface NSDisplay : NSObject {
     NSMutableArray *_eventQueue;
+    CFRunLoopSourceRef _eventSource;
 }
 
 + (NSDisplay *) currentDisplay;
@@ -71,6 +73,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSSet *) allFontFamilyNames;
 - (NSArray<NSFontTypeface *> *) fontTypefacesForFamilyName: (NSString *) name;
+// nil when no installed family is configured for the generic family.
+- (NSString *) fontFamilyNameForGenericFamily: (NSString *) generic;
 
 - (CGFloat) scrollerWidth;
 

@@ -56,6 +56,7 @@ enum {
     if (_selectedItemIndex != itemIndex) {
         _selectedItemIndex = itemIndex;
         [self setNeedsDisplay: YES];
+        [self displayIfNeeded];
     }
 }
 
@@ -167,6 +168,8 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
     BOOL cancelled = NO;
     NSTimer* delaySubmenu = nil;
     NSRect lastRect = NSMakeRect(0,0,0,0);
+    // The view whose coordinate space lastRect is expressed in.
+    NSMenuView *lastRectView = nil;
 
     MENUDEBUG(@"entering outer loop");
 
@@ -208,13 +211,22 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
 
                     MENUDEBUG(@"found a menu: %@", checkView);
 
-                    // Performance optimization - break if we're still in the same menu item rect as last time
-                    if (NSMouseInRect(checkPoint, lastRect, [self isFlipped]))
+                    // Performance optimization - break if we're still in the same
+                    // menu item rect as last time. lastRect is expressed in the
+                    // coordinate space of the view that produced it, so it says
+                    // nothing about a view we have not measured: without the
+                    // check, moving from the menu bar into a submenu keeps
+                    // hitting the stale bar rect and breaks out before
+                    // itemIndexAtPoint: runs, leaving the submenu with no
+                    // selected item.
+                    if (checkView == lastRectView &&
+                        NSMouseInRect(checkPoint, lastRect, [self isFlipped]))
                         break;
 
                     // Which item is the cursor on top of?
                     NSUInteger itemIndex =
                             [checkView itemIndexAtPoint: checkPoint rect: &lastRect];
+                    lastRectView = checkView;
 
                     MENUDEBUG(@"found an item index: %u", itemIndex);
 
@@ -243,7 +255,7 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
                         // If it's got a cascading menu then push that on the
                         // stack
                         // Do this with a delay to improve performance - this is what toolkits commonly do
-                        double delay = (count == 0) ? 0 : 0.5;
+                        double delay = (count == 0) ? 0 : 0.05;
                         delaySubmenu = [[NSTimer timerWithTimeInterval: delay repeats: NO block: ^(NSTimer* timer){
 
                             NSMenuView *branch;
@@ -269,6 +281,7 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
                     }
 
                     lastRect = NSMakeRect(0,0,0,0);
+                    lastRectView = nil;
                     
                     // We've wandered off the menu so don't show anything
                     // selected if it's the deepest visible view
@@ -290,11 +303,15 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
 
         [event release];
 
-        // Let's take a look at what's come in on the event queue
+        // Let's take a look at what's come in on the event queue.
+        // NSLeftMouseDown has to be in the mask: clicking an item in an
+        // already-open menu without moving the pointer produces no motion event,
+        // so without the press the hit test never re-runs at the item's
+        // coordinates. The state machine below already handles a mouse down.
         event = [[self window]
                 nextEventMatchingMask: NSLeftMouseUpMask | NSMouseMovedMask |
                                        NSLeftMouseDraggedMask | NSKeyDownMask |
-                                       NSAppKitDefinedMask];
+                                       NSLeftMouseDownMask | NSAppKitDefinedMask];
         [event retain];
 
         if (keyboardNavigationAction != kNSMenuKeyboardNavigationNone) {
@@ -628,7 +645,7 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
     [[self window] setAcceptsMouseMovedEvents: oldAcceptsMouseMovedEvents];
     [self setNeedsDisplay: YES];
 
-    return ([item isEnabled]) ? item : (NSMenuItem *) nil;
+    return (!cancelled && [item isEnabled]) ? item : (NSMenuItem *) nil;
 }
 
 - (void) mouseDown: (NSEvent *) event {

@@ -66,6 +66,10 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 - (NSRange) _softLineRangeForCharacterAtIndex: (NSUInteger) location;
 @end
 
+@interface NSTextContainer (NSTextContainer_textViewTracking)
+- (void) _resizeToTextView;
+@end
+
 @interface NSTextView (NSTextView_textCompletion)
 - (void) endUserCompletion;
 @end
@@ -96,45 +100,144 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 - (void) _continuousSpellCheck;
 @end
 
+@interface _NSFindPanelController : NSObject
++ (void) showFindPanelForTextView: (NSTextView *) textView;
++ (void) findNext: (id) sender;
++ (void) findPrevious: (id) sender;
+@end
+
+static NSPanel *s_findPanel = nil;
+static NSTextField *s_findField = nil;
+static NSTextView *s_targetTextView = nil;
+
+@implementation _NSFindPanelController
+
++ (void) showFindPanelForTextView: (NSTextView *) textView {
+    s_targetTextView = textView;
+    NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
+
+    if (s_findPanel == nil) {
+        NSRect frame = NSMakeRect(200, 200, 360, 110);
+        s_findPanel = [[NSPanel alloc] initWithContentRect: frame
+                                                 styleMask: NSTitledWindowMask | NSClosableWindowMask | NSUtilityWindowMask
+                                                   backing: NSBackingStoreBuffered
+                                                     defer: NO];
+        [s_findPanel setTitle: @"Find"];
+
+        NSView *content = [s_findPanel contentView];
+
+        NSTextField *label = [[[NSTextField alloc] initWithFrame: NSMakeRect(15, 65, 50, 20)] autorelease];
+        [label setStringValue: @"Find:"];
+        [label setEditable: NO];
+        [label setSelectable: NO];
+        [label setBezeled: NO];
+        [label setDrawsBackground: NO];
+        [content addSubview: label];
+
+        s_findField = [[NSTextField alloc] initWithFrame: NSMakeRect(70, 65, 270, 24)];
+        [s_findField setTarget: self];
+        [s_findField setAction: @selector(findNext:)];
+        [content addSubview: s_findField];
+
+        NSButton *prevBtn = [[[NSButton alloc] initWithFrame: NSMakeRect(140, 15, 90, 30)] autorelease];
+        [prevBtn setTitle: @"Previous"];
+        [prevBtn setTarget: self];
+        [prevBtn setAction: @selector(findPrevious:)];
+        [content addSubview: prevBtn];
+
+        NSButton *nextBtn = [[[NSButton alloc] initWithFrame: NSMakeRect(240, 15, 90, 30)] autorelease];
+        [nextBtn setTitle: @"Next"];
+        [nextBtn setTarget: self];
+        [nextBtn setAction: @selector(findNext:)];
+        [nextBtn setKeyEquivalent: @"\r"];
+        [content addSubview: nextBtn];
+    }
+
+    NSString *initialText = @"";
+    if ([textView selectedRange].length > 0) {
+        initialText = [[textView string] substringWithRange: [textView selectedRange]];
+    } else {
+        initialText = [findPboard stringForType: NSStringPboardType] ?: @"";
+    }
+    [s_findField setStringValue: initialText];
+    [s_findPanel center];
+    [s_findPanel makeKeyAndOrderFront: nil];
+    [s_findPanel makeFirstResponder: s_findField];
+    [s_findField selectText: nil];
+    [s_findPanel displayIfNeeded];
+    [s_findPanel flushWindow];
+}
+
++ (void) findNext: (id) sender {
+    NSString *text = [s_findField stringValue];
+    if ([text length] > 0) {
+        NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
+        [findPboard declareTypes: [NSArray arrayWithObject: NSStringPboardType] owner: nil];
+        [findPboard setString: text forType: NSStringPboardType];
+    }
+    NSMenuItem *dummy = [[[NSMenuItem alloc] initWithTitle: @"" action: NULL keyEquivalent: @""] autorelease];
+    [dummy setTag: 2];
+    [s_targetTextView performFindPanelAction: dummy];
+}
+
++ (void) findPrevious: (id) sender {
+    NSString *text = [s_findField stringValue];
+    if ([text length] > 0) {
+        NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
+        [findPboard declareTypes: [NSArray arrayWithObject: NSStringPboardType] owner: nil];
+        [findPboard setString: text forType: NSStringPboardType];
+    }
+    NSMenuItem *dummy = [[[NSMenuItem alloc] initWithTitle: @"" action: NULL keyEquivalent: @""] autorelease];
+    [dummy setTag: 3];
+    [s_targetTextView performFindPanelAction: dummy];
+}
+
+@end
+
 @implementation NSTextView
 - (void) configureMenu {
     static NSMenu *menu = nil;
 
     if (menu == nil) {
         menu = [[NSMenu alloc] initWithTitle: @""];
-        [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(
-                                        @"Cut", nil,
-                                        [NSBundle
-                                                bundleForClass: [NSTextView
-                                                                        class]],
-                                        @"Cut the selection")
-                        action: @selector(cut:)
-                 keyEquivalent: @""];
-        [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(
-                                        @"Copy", nil,
-                                        [NSBundle
-                                                bundleForClass: [NSTextView
-                                                                        class]],
-                                        @"Copy the selection")
-                        action: @selector(copy:)
-                 keyEquivalent: @""];
-        [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(
-                                        @"Paste", nil,
-                                        [NSBundle
-                                                bundleForClass: [NSTextView
-                                                                        class]],
-                                        @"Paste the selection")
-                        action: @selector(paste:)
-                 keyEquivalent: @""];
+        Class cls = [NSTextView class];
+        NSBundle *bundle = [NSBundle bundleForClass: cls];
+
+        // The classic Mac editing bindings are Control-based (Ctrl-C/X/V/A). They are
+        // declared here with an explicit Control modifier mask; without a key equivalent
+        // the items only responded to the mouse, so Ctrl-C typed a control character
+        // instead of copying.
+        NSMenuItem *item;
+
+        item = [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(@"Cut", nil,
+                                                                          bundle,
+                                                                          @"Cut the selection")
+                                 action: @selector(cut:)
+                          keyEquivalent: @"x"];
+        [item setKeyEquivalentModifierMask: NSControlKeyMask];
+
+        item = [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(@"Copy", nil,
+                                                                          bundle,
+                                                                          @"Copy the selection")
+                                 action: @selector(copy:)
+                          keyEquivalent: @"c"];
+        [item setKeyEquivalentModifierMask: NSControlKeyMask];
+
+        item = [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(@"Paste", nil,
+                                                                          bundle,
+                                                                          @"Paste the selection")
+                                 action: @selector(paste:)
+                          keyEquivalent: @"v"];
+        [item setKeyEquivalentModifierMask: NSControlKeyMask];
+
         [menu addItem: [NSMenuItem separatorItem]];
-        [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(
-                                        @"Select All", nil,
-                                        [NSBundle
-                                                bundleForClass: [NSTextView
-                                                                        class]],
-                                        @"Select all the content")
-                        action: @selector(selectAll:)
-                 keyEquivalent: @""];
+
+        item = [menu addItemWithTitle: NSLocalizedStringFromTableInBundle(@"Select All", nil,
+                                                                          bundle,
+                                                                          @"Select all the content")
+                                 action: @selector(selectAll:)
+                          keyEquivalent: @"a"];
+        [item setKeyEquivalentModifierMask: NSControlKeyMask];
     }
     [self setMenu: menu];
 }
@@ -144,11 +247,12 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 }
 
 - (void) _setTextStorage: (NSTextStorage *) storage {
-    if (_ownsTextStorage)
+    // A view that owns its text network keeps owning it when the storage changes.
+    if (_ownsTextStorage) {
+        [storage retain];
         [_textStorage release];
-
+    }
     _textStorage = storage;
-    _ownsTextStorage = NO;
 
     NSMutableDictionary *typingAttributes =
             [[_textStorage attributesAtIndex: 0
@@ -172,6 +276,14 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
         _defaultParagraphStyle =
                 [[NSParagraphStyle defaultParagraphStyle] copy];
     }
+}
+
+- (void) replaceTextStorage: (NSTextStorage *) textStorage {
+    NSLayoutManager *layoutManager = [self layoutManager];
+    if (layoutManager)
+        [layoutManager replaceTextStorage: textStorage];
+    else
+        [self _setTextStorage: textStorage];
 }
 
 - initWithCoder: (NSCoder *) coder {
@@ -207,6 +319,7 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
         _insertionPointColor = [[sharedData insertionColor] retain];
 
         _usesFontPanel = YES;
+        _usesFindPanel = YES;
 
         _isFieldEditor = NO;
         _maxSize = [self bounds].size;
@@ -279,6 +392,7 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
     _isSelectable = YES;
     _isRichText = YES;
     _usesFontPanel = YES;
+    _usesFindPanel = YES;
     _backgroundColor = [[NSColor whiteColor] copy];
     _drawsBackground = YES;
     _font = [[NSFont userFontOfSize: 0] retain];
@@ -458,6 +572,9 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
 - (void) setTextContainerInset: (NSSize) size {
     _textContainerInset = size;
+    [_textContainer _resizeToTextView];
+    [self sizeToFit];
+    [self setNeedsDisplay: YES];
 }
 
 - (void) setUsesRuler: (BOOL) flag {
@@ -480,6 +597,14 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
 - (BOOL) usesFontPanel {
     return _usesFontPanel;
+}
+
+- (void) setUsesFindPanel: (BOOL) flag {
+    _usesFindPanel = flag;
+}
+
+- (BOOL) usesFindPanel {
+    return _usesFindPanel;
 }
 
 - (void) setAllowsUndo: (BOOL) flag {
@@ -544,6 +669,11 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
                   affinity: (NSSelectionAffinity) affinity
             stillSelecting: (BOOL) stillSelecting
 {
+    // A nil array leaves the selection alone: TextEdit copies the selection of
+    // a text view that doesn't exist yet into its first one. Only a non-nil
+    // empty array raises.
+    if (ranges == nil)
+        return;
     if ([ranges count] == 0)
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] ranges should not be empty",
@@ -557,7 +687,7 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
     if (stillSelecting == NO &&
         [[ranges objectAtIndex: 0] rangeValue].length == 0)
-        _selectionOrigin = [[ranges objectAtIndex: 0] rangeValue].length;
+        _selectionOrigin = [[ranges objectAtIndex: 0] rangeValue].location;
 
     NSArray *oldRanges = [[_selectedRanges copy] autorelease];
 
@@ -827,7 +957,8 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
     if (range.length == 0) {
         if (range.location >= [_textStorage length]) {
-            result = [[self layoutManager] extraLineFragmentRect];
+            [[self layoutManager] ensureLayoutForTextContainer: _textContainer];
+            result = [[self layoutManager] extraLineFragmentUsedRect];
             if (NSIsEmptyRect(result) && [_textStorage length]) {
                 NSUInteger rectCount = 0;
                 // Get the last used fragment rect
@@ -1484,28 +1615,17 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 }
 
 - (void) moveToBeginningOfDocumentAndModifySelection: sender {
-    NSRange range = [self selectedRange];
-
-    if (range.length == 0)
-        _selectionAffinity = NSSelectionAffinityUpstream;
-
-    range.length += range.location;
-    range.location = 0;
-
-    [self setSelectedRange: range];
+    [self setSelectedRange: NSMakeRange(0, _selectionOrigin)
+                  affinity: NSSelectionAffinityUpstream
+            stillSelecting: NO];
     [self scrollRangeToVisible: NSMakeRange(0, 0)];
 }
 
 - (void) moveToEndOfDocumentAndModifySelection: sender {
-    NSRange range = [self selectedRange];
     NSUInteger length = [[_textStorage string] length];
-
-    if (range.length == 0)
-        _selectionAffinity = NSSelectionAffinityDownstream;
-
-    range.length = length - range.location;
-
-    [self setSelectedRange: range];
+    [self setSelectedRange: NSMakeRange(_selectionOrigin, length - _selectionOrigin)
+                  affinity: NSSelectionAffinityDownstream
+            stillSelecting: NO];
     [self scrollRangeToVisible: NSMakeRange(length, 0)];
 }
 
@@ -1550,6 +1670,8 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
 - (void) deleteBackward: sender {
     NSRange range = [self selectedRange];
+    if (range.location == NSNotFound || range.location > [_textStorage length])
+        range = NSMakeRange([_textStorage length], 0);
 
     if (range.length > 0) {
 
@@ -2440,6 +2562,11 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
                useTypingAttributes: (BOOL) useTypingAttributes
             allowsTypingCoalescing: (BOOL) allowsTypingCoalescing
 {
+    if (range.location == NSNotFound || range.location > [_textStorage length])
+        range = NSMakeRange([_textStorage length], 0);
+    if (range.location + range.length > [_textStorage length])
+        range.length = [_textStorage length] - range.location;
+
     NSUndoManager *undoManager = [self undoManager];
 
     if (_firstResponderButNotEditingYet) {
@@ -2564,9 +2691,12 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
     NSAttributedString *contents =
             [NSRichTextReader attributedStringWithContentsOfFile: path];
 
-    [_textStorage setAttributedString: contents];
+    // Missing or unreadable file: report failure and keep the current text.
+    if (contents == nil)
+        return NO;
 
-    return contents != nil;
+    [_textStorage setAttributedString: contents];
+    return YES;
 }
 
 - (void) replaceCharactersInRange: (NSRange) range withRTF: (NSData *) rtf {
@@ -2731,17 +2861,21 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
             stillSelecting: NO];
 }
 
+- (NSSize) _textContainerSizeForViewSize: (NSSize) size {
+    return NSMakeSize(size.width - _textContainerInset.width * 2,
+                      size.height - _textContainerInset.height * 2);
+}
+
 // This should be done in NSTextContainer with notifications
 - (void) _configureTextContainerSize {
     NSSize containerSize = [[self textContainer] containerSize];
+    NSSize insetSize = [self _textContainerSizeForViewSize: [self bounds].size];
 
     if ([self isHorizontallyResizable] == NO)
-        containerSize.width =
-                [self bounds].size.width - _textContainerInset.width * 2;
+        containerSize.width = insetSize.width;
 
     if ([self isVerticallyResizable] == NO)
-        containerSize.height =
-                [self bounds].size.height - _textContainerInset.height * 2;
+        containerSize.height = insetSize.height;
 
     [[self textContainer] setContainerSize: containerSize];
 }
@@ -2759,9 +2893,10 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
         extraRect.size.width = NSMaxX(usedRect) - NSMinX(extraRect);
         usedRect = NSUnionRect(usedRect, extraRect);
     }
-    size = usedRect.size;
-    size.width += _textContainerInset.width * 2;
-    size.height += _textContainerInset.height * 2;
+    // Used rects start after the left padding; add the right one too.
+    size.width = NSMaxX(usedRect) + [[self textContainer] lineFragmentPadding] +
+                 _textContainerInset.width * 2;
+    size.height = usedRect.size.height + _textContainerInset.height * 2;
 
     if (![self isHorizontallyResizable])
         size.width = [self frame].size.width;
@@ -3038,11 +3173,46 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
         replacementString = [object string];
     }
 
-    if ([self shouldChangeTextInRange: [self selectedRange]
+    NSRange range = [self selectedRange];
+    if (range.location == NSNotFound || range.location > [_textStorage length])
+        range = NSMakeRange([_textStorage length], 0);
+
+    if ([self shouldChangeTextInRange: range
                     replacementString: replacementString] == NO) {
         return;
     }
-    [self _replaceCharactersInRange: [self selectedRange]
+    [self _replaceCharactersInRange: range
+                         withString: object
+             allowsTypingCoalescing: YES];
+    [self didChangeText];
+    [self scrollRangeToVisible: [self selectedRange]];
+}
+
+- (void) insertText: (id) object replacementRange: (NSRange) replacementRange {
+    if (![self isEditable])
+        return;
+    if (replacementRange.location == NSNotFound) {
+        [self insertText: object];
+        return;
+    }
+
+    NSUInteger length = [_textStorage length];
+    if (replacementRange.location > length ||
+        replacementRange.length > length - replacementRange.location)
+        [NSException raise: NSRangeException
+                    format: @"Text replacement range is outside the text storage"];
+
+    NSString *replacementString = [object isKindOfClass: [NSAttributedString class]]
+            ? [object string] : object;
+    if (![self shouldChangeTextInRange: replacementRange
+                    replacementString: replacementString])
+        return;
+
+    if (_rangeForUserCompletion.location != NSNotFound)
+        [self endUserCompletion];
+    // Do not set the selection to the replacement range: selection delegates
+    // may rewrite it. The existing replacement helper updates the caret later.
+    [self _replaceCharactersInRange: replacementRange
                          withString: object
              allowsTypingCoalescing: YES];
     [self didChangeText];
@@ -3091,9 +3261,10 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
     NSRect glyphRect = rect;
     glyphRect.origin.x -= _textContainerInset.width;
     glyphRect.origin.y -= _textContainerInset.height;
-    NSRange gRange = gRange =
-            [layoutManager glyphRangeForBoundingRect: glyphRect
+    NSRange gRange = [layoutManager glyphRangeForBoundingRect: glyphRect
                                      inTextContainer: [self textContainer]];
+    if (gRange.location == NSNotFound)
+        gRange = [layoutManager glyphRangeForTextContainer: [self textContainer]];
 
     if ([self drawsBackground]) {
         [_backgroundColor setFill];
@@ -3116,6 +3287,10 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
     NSRange firstRange, lastRange, selection;
     NSSelectionAffinity affinity = NSSelectionAffinityUpstream;
     NSSelectionGranularity granularity = [event clickCount] - 1;
+    // Set when the press carries Shift, so the tracking loop keeps extending from the existing
+    // selection's anchor instead of unioning with the press point.
+    BOOL shiftExtend = NO;
+    NSUInteger anchor = 0;
 
     if (![self isSelectable])
         return;
@@ -3133,12 +3308,53 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
         firstRange = [self selectionRangeForProposedRange: firstRange
                                               granularity: granularity];
 
-    _selectionOrigin = firstRange.location;
+    // Shift-click extends the existing selection instead of collapsing it to a caret under
+    // the pointer. The anchor is the far edge of the current selection, so growing it past
+    // either end keeps the whole selection (select 2..6, shift-click 9 -> 2..9; select 4..8,
+    // shift-click 1 -> 1..8); with an empty selection the anchor is the caret, so it extends
+    // from where it already is.
+    //
+    // The same arithmetic serves shift-drag, so this does not return: it records the anchor and
+    // falls into the tracking loop below, which keeps extending from that anchor while the
+    // button is held. Returning here made a shift-drag select only up to the press point.
+    if ([event modifierFlags] & NSEventModifierFlagShift) {
+        NSRange existing = [self selectedRange];
+        NSUInteger click = firstRange.location;
+        NSUInteger shiftAnchor;
+
+        if (existing.length == 0) {
+            shiftAnchor = existing.location;
+        } else {
+            NSUInteger start = existing.location;
+            NSUInteger end = NSMaxRange(existing);
+            if (click > end)
+                shiftAnchor = start;   // growing right: keep the left edge
+            else if (click < start)
+                shiftAnchor = end;     // growing left: keep the right edge
+            else
+                shiftAnchor = start;   // inside the selection: anchor at the left edge
+        }
+
+        selection = NSUnionRange(NSMakeRange(shiftAnchor, 0), firstRange);
+        affinity = click >= shiftAnchor ? NSSelectionAffinityUpstream
+                                        : NSSelectionAffinityDownstream;
+        [self setSelectedRange: selection affinity: affinity stillSelecting: YES];
+        [self updateInsertionPointStateAndRestartTimer: YES];
+        [self setNeedsDisplay: YES];
+
+        // Fall through into the tracking loop so a shift-drag keeps extending from this anchor
+        // while the button is held. Returning here made a shift-drag stop at the press point.
+        shiftExtend = YES;
+        anchor = shiftAnchor;
+    } else {
+        // Plain drag: the press point is the anchor, same as before.
+        anchor = firstRange.location;
+        selection = NSUnionRange(firstRange, lastRange);
+        [self setSelectedRange: selection affinity: affinity stillSelecting: YES];
+    }
+
+    _selectionOrigin = anchor;
     lastRange = firstRange;
-
-    selection = NSUnionRange(firstRange, lastRange);
-
-    [self setSelectedRange: selection affinity: affinity stillSelecting: YES];
 
     [NSEvent startPeriodicEventsAfterDelay: 0.1 withPeriod: 0.2];
     do {
@@ -3167,11 +3383,19 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
             lastRange = [self selectionRangeForProposedRange: lastRange
                                                  granularity: granularity];
 
-        selection = NSUnionRange(firstRange, lastRange);
-        if (firstRange.location <= lastRange.location)
-            affinity = NSSelectionAffinityUpstream;
-        else
-            affinity = NSSelectionAffinityDownstream;
+        if (shiftExtend) {
+            // Keep growing the range between the anchor and the current pointer position, so a
+            // shift-drag behaves like a drag that never loses what was already selected.
+            selection = NSUnionRange(NSMakeRange(anchor, 0), lastRange);
+            affinity = lastRange.location >= anchor ? NSSelectionAffinityUpstream
+                                                    : NSSelectionAffinityDownstream;
+        } else {
+            selection = NSUnionRange(firstRange, lastRange);
+            if (firstRange.location <= lastRange.location)
+                affinity = NSSelectionAffinityUpstream;
+            else
+                affinity = NSSelectionAffinityDownstream;
+        }
 
         [self setSelectedRange: selection
                       affinity: affinity
@@ -3195,14 +3419,99 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 }
 
 - (BOOL) validateMenuItem: (NSMenuItem *) item {
-    if ([item action] == @selector(undo:))
+    if ([item action] == @selector(cut:))
+        return _isEditable && [self selectedRange].length > 0;
+    else if ([item action] == @selector(copy:))
+        return _isSelectable && [self selectedRange].length > 0;
+    else if ([item action] == @selector(paste:))
+        return _isEditable;
+    else if ([item action] == @selector(selectAll:))
+        return _isSelectable && [_textStorage length] > 0;
+    else if ([item action] == @selector(undo:))
         return _allowsUndo ? [[self undoManager] canUndo] : NO;
     else if ([item action] == @selector(redo:))
         return _allowsUndo ? [[self undoManager] canRedo] : NO;
+    else if ([item action] == @selector(orderFrontFindPanel:))
+        return YES;
+    else if ([item action] == @selector(performFindPanelAction:)) {
+        NSInteger tag = [item tag];
+        if (tag == 7)
+            return [self selectedRange].length > 0;
+        return YES;
+    }
     else if ([item action] == @selector(toggleContinuousSpellChecking:)) {
         [item setState: [self isContinuousSpellCheckingEnabled]];
     }
     return YES;
+}
+
+- (void) orderFrontFindPanel: (id) sender {
+    [self performFindPanelAction: sender];
+}
+
+- (void) performFindPanelAction: (id) sender {
+    NSInteger action = [sender respondsToSelector: @selector(tag)] ? [sender tag] : 1;
+    NSPasteboard *findPboard = [NSPasteboard pasteboardWithName: NSFindPboard];
+
+    if (action == 7) { // NSFindPanelActionSetFindString (Use Selection for Find)
+        if ([self selectedRange].length > 0) {
+            NSString *str = [[self string] substringWithRange: [self selectedRange]];
+            [findPboard declareTypes: [NSArray arrayWithObject: NSStringPboardType] owner: nil];
+            [findPboard setString: str forType: NSStringPboardType];
+        }
+        return;
+    }
+
+    if (action == 1) { // NSFindPanelActionShowFindPanel (Find...)
+        [_NSFindPanelController showFindPanelForTextView: self];
+        return;
+    }
+
+    if (action == 2 || action == 3) { // NSFindPanelActionNext / NSFindPanelActionPrevious
+        NSString *findString = [findPboard stringForType: NSStringPboardType];
+        if ([findString length] == 0) {
+            NSBeep();
+            return;
+        }
+
+        NSString *fullText = [self string];
+        NSUInteger totalLen = [fullText length];
+        if (totalLen == 0) return;
+
+        NSRange currentRange = [self selectedRange];
+        NSRange searchRange;
+        NSStringCompareOptions options = NSCaseInsensitiveSearch;
+
+        if (action == 2) { // Next
+            NSUInteger start = NSMaxRange(currentRange);
+            if (start < totalLen) {
+                searchRange = NSMakeRange(start, totalLen - start);
+            } else {
+                searchRange = NSMakeRange(0, totalLen);
+            }
+        } else { // Previous
+            options |= NSBackwardsSearch;
+            NSUInteger end = currentRange.location;
+            if (end > 0) {
+                searchRange = NSMakeRange(0, end);
+            } else {
+                searchRange = NSMakeRange(0, totalLen);
+            }
+        }
+
+        NSRange found = [fullText rangeOfString: findString options: options range: searchRange];
+        if (found.location == NSNotFound) {
+            searchRange = NSMakeRange(0, totalLen);
+            found = [fullText rangeOfString: findString options: options range: searchRange];
+        }
+
+        if (found.location != NSNotFound) {
+            [self setSelectedRange: found];
+            [self scrollRangeToVisible: found];
+        } else {
+            NSBeep();
+        }
+    }
 }
 
 - (NSDragOperation) draggingUpdated: (id<NSDraggingInfo>) sender {
@@ -3278,8 +3587,34 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 }
 
 - (NSUInteger) characterIndexForPoint: (NSPoint) point {
-    NSUnimplementedMethod();
-    return 0;
+    NSWindow *window = [self window];
+    NSUInteger length = [[self string] length];
+    if (window == nil || length == 0)
+        return NSNotFound;
+
+    point = [self convertPoint: [window convertScreenToBase: point]
+                     fromView: nil];
+    NSPoint origin = [self textContainerOrigin];
+    point.x -= origin.x;
+    point.y -= origin.y;
+
+    NSLayoutManager *manager = [self layoutManager];
+    NSTextContainer *container = [self textContainer];
+    CGFloat fraction = 0;
+    NSUInteger glyph = [manager glyphIndexForPoint: point
+                                  inTextContainer: container
+                   fractionOfDistanceThroughGlyph: &fraction];
+    if (glyph >= [manager numberOfGlyphs])
+        return NSNotFound;
+
+    // Glyph lookup also returns nearby insertion positions for padding. Text
+    // input hit testing requires an actual character under the screen point.
+    NSRect bounds = [manager boundingRectForGlyphRange: NSMakeRange(glyph, 1)
+                                      inTextContainer: container];
+    if (!NSPointInRect(point, bounds))
+        return NSNotFound;
+    NSUInteger character = [manager characterIndexForGlyphAtIndex: glyph];
+    return character < length ? character : NSNotFound;
 }
 
 - (void) _setFieldEditorUndoManager: (NSUndoManager *) undoManager {
@@ -3492,48 +3827,58 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 }
 
 - (NSMenu *) menuForEvent: (NSEvent *) event {
-    NSRange glyphRange;
-
     NSPoint point = [self convertPoint: [event locationInWindow] fromView: nil];
     CGFloat fraction;
 
     NSMenu *menu = [[[NSMenu alloc] initWithTitle: @""] autorelease];
 
     @try {
-        NSRange range = [_textStorage
-                doubleClickAtIndex:
-                        [self glyphIndexForPoint: point
-                                fractionOfDistanceThroughGlyph: &fraction]];
+        NSUInteger clickedIndex = [self glyphIndexForPoint: point
+                                fractionOfDistanceThroughGlyph: &fraction];
 
-        [self setSelectedRange: range];
+        // A contextual click inside an existing selection should operate on
+        // that selection (as on macOS). Only move the selection to the word
+        // under the pointer when the click is outside it or there is no
+        // selection yet.
+        NSRange selection = [self selectedRange];
+        BOOL clickInSelection = selection.length != 0 &&
+                clickedIndex >= selection.location &&
+                clickedIndex < NSMaxRange(selection);
+        if (!clickInSelection && clickedIndex < [_textStorage length]) {
+            NSRange range = [_textStorage doubleClickAtIndex: clickedIndex];
+            [self setSelectedRange: range];
 
-        NSSpellChecker *checker = [NSSpellChecker sharedSpellChecker];
-        NSArray *guesses =
+            NSSpellChecker *checker = [NSSpellChecker sharedSpellChecker];
+            NSArray *guesses =
                 [checker guessesForWordRange: range
                                       inString: [self string]
                                       language: [[NSLocale currentLocale]
                                                         localeIdentifier]
                         inSpellDocumentWithTag: [self spellCheckerDocumentTag]];
 
-        if ([guesses count] == 0) {
-            NSMenuItem *item = [menu
+            if ([guesses count] == 0) {
+                NSMenuItem *item = [menu
                     addItemWithTitle:
                             NSLocalizedStringFromTableInBundle(
                                     @"No Guesses Found", nil,
                                     [NSBundle
                                             bundleForClass: [NSTextView class]],
                                     @"Spell checker guesses")
-                              action: @selector(cut:)
+                              action: NULL
                        keyEquivalent: @""];
-            [item setEnabled: NO];
-        } else {
-            for (NSString *guess in guesses) {
-                [menu addItemWithTitle: guess
+                [item setEnabled: NO];
+            } else {
+                for (NSString *guess in guesses) {
+                    [menu addItemWithTitle: guess
                                 action: @selector(_changeSpellingFromMenuItem:)
                          keyEquivalent: @""];
+                }
             }
+        } else if (!clickInSelection) {
+            [self setSelectedRange: NSMakeRange([_textStorage length], 0)];
         }
-        [menu addItem: [NSMenuItem separatorItem]];
+        if ([[menu itemArray] count] > 0)
+            [menu addItem: [NSMenuItem separatorItem]];
     } @catch (NSException *e) {
         // Ignore - doubleClickAtIndex: can throw a range exception - which
         // means there's nothing to spellcheck
@@ -3620,7 +3965,6 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
 - (void) setAutomaticSpellingCorrectionEnabled: (BOOL) value {
     _isAutomaticSpellingCorrectionEnabled = value;
-    NSUnimplementedMethod();
 }
 
 - (void) toggleAutomaticSpellingCorrection: sender {
@@ -3635,7 +3979,6 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
 
 - (void) setEnabledTextCheckingTypes: (NSTextCheckingTypes) checkingTypes {
     _enabledTextCheckingTypes = checkingTypes;
-    NSUnimplementedMethod();
 }
 
 - (BOOL) smartInsertDeleteEnabled {
@@ -3982,108 +4325,208 @@ NSString *const NSAllRomanInputSourcesLocaleIdentifier =
     return self;
 }
 - (NSTextLayoutOrientation) layoutOrientation {
-    NSUnimplementedMethod();
     return _layoutOrientation;
 }
 
 - (void) setLayoutOrientation: (NSTextLayoutOrientation) orientation {
     _layoutOrientation = orientation;
-    NSUnimplementedMethod();
 }
 
 - (BOOL) isIncrementalSearchingEnabled {
-    NSUnimplementedMethod();
     return _incrementalSearchingEnabled;
 }
 
 - (BOOL) usesFindBar {
-    NSUnimplementedMethod();
     return _usesFindBar;
 }
 
 - (BOOL) usesInspectorBar {
-    NSUnimplementedMethod();
     return _usesInspectorBar;
 }
 
 - (void) setIncrementalSearchingEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _incrementalSearchingEnabled = value;
 }
 
 - (void) setUsesFindBar: (BOOL) value {
-    NSUnimplementedMethod();
     _usesFindBar = value;
 }
 
 - (void) setUsesInspectorBar: (BOOL) value {
-    NSUnimplementedMethod();
     _usesInspectorBar = value;
 }
 
 - (BOOL) isGrammarCheckingEnabled {
-    NSUnimplementedMethod();
     return _grammarCheckingEnabled;
 }
 
 - (BOOL) isAutomaticQuoteSubstitutionEnabled {
-    NSUnimplementedMethod();
     return _automaticQuoteSubstitutionEnabled;
 }
 
 - (BOOL) isAutomaticDashSubstitutionEnabled {
-    NSUnimplementedMethod();
     return _automaticDashSubstitutionEnabled;
 }
 
 - (BOOL) isAutomaticLinkDetectionEnabled {
-    NSUnimplementedMethod();
     return _automaticLinkDetectionEnabled;
 }
 
 - (BOOL) isAutomaticDataDetectionEnabled {
-    NSUnimplementedMethod();
     return _automaticDataDetectionEnabled;
 }
 
 - (BOOL) isAutomaticTextReplacementEnabled {
-    NSUnimplementedMethod();
     return _automaticTextReplacementEnabled;
 }
 
 - (void) setGrammarCheckingEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _grammarCheckingEnabled = value;
 }
 
 - (void) setAutomaticQuoteSubstitutionEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _automaticQuoteSubstitutionEnabled = value;
 }
 
 - (void) setAutomaticDashSubstitutionEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _automaticDashSubstitutionEnabled = value;
 }
 
 - (void) setAutomaticLinkDetectionEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _automaticLinkDetectionEnabled = value;
 }
 
 - (void) setAutomaticDataDetectionEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _automaticDataDetectionEnabled = value;
 }
 
 - (void) setAutomaticTextReplacementEnabled: (BOOL) value {
-    NSUnimplementedMethod();
     _automaticTextReplacementEnabled = value;
 }
 
-// Is defined in NSText but throws an NSInvalidAbstractInvocation Exception
+// Stored only: dropped or pasted graphics aren't handled differently.
+- (BOOL) importsGraphics {
+    return _importsGraphics;
+}
+
 - (void) setImportsGraphics: (BOOL) value {
-    NSUnimplementedMethod();
+    _importsGraphics = value;
+}
+
+@end
+
+@implementation NSTextView (NSFindIndicatorAndPasteboard)
+
+// There's no find indicator animation; make the range visible instead.
+- (void) showFindIndicatorForRange: (NSRange) range {
+    [self scrollRangeToVisible: range];
+}
+
+// No link panel in Cocotron.
+- (void) orderFrontLinkPanel: (id) sender {
+}
+
+// Replaces the selection with the pasteboard's contents of the given type:
+// RTF/RTFD as attributed text, anything string-like as plain text.
+- (BOOL) readSelectionFromPasteboard: (NSPasteboard *) pasteboard
+                                type: (NSString *) type
+{
+    NSData *data = nil;
+    NSAttributedString *attributed = nil;
+
+    if ([type isEqualToString: NSPasteboardTypeRTFD] || [type isEqualToString: NSRTFDPboardType]) {
+        data = [pasteboard dataForType: type];
+        if (data != nil)
+            attributed = [[[NSAttributedString alloc] initWithRTFD: data documentAttributes: NULL] autorelease];
+    } else if ([type isEqualToString: NSPasteboardTypeRTF] || [type isEqualToString: NSRTFPboardType]) {
+        data = [pasteboard dataForType: type];
+        if (data != nil)
+            attributed = [[[NSAttributedString alloc] initWithRTF: data documentAttributes: NULL] autorelease];
+    }
+
+    if (attributed != nil) {
+        NSRange selection = [self selectedRange];
+        if (![self shouldChangeTextInRange: selection replacementString: [attributed string]])
+            return NO;
+        [[self textStorage] replaceCharactersInRange: selection withAttributedString: attributed];
+        [self setSelectedRange: NSMakeRange(selection.location + [attributed length], 0)];
+        [self didChangeText];
+        return YES;
+    }
+
+    NSString *string = [pasteboard stringForType: type];
+    if (string == nil)
+        return NO;
+    [self insertText: string];
+    return YES;
+}
+
+@end
+
+@implementation NSTextView (NSTextViewLayoutOrientationAndHighlights)
+
++ (NSArray *) _textHighlightMenuItems {
+    return [NSArray array];
+}
+
+- (BOOL) usesAdaptiveColorMappingForDarkAppearance {
+    return _usesAdaptiveColorMappingForDarkAppearance;
+}
+
+- (void) setUsesAdaptiveColorMappingForDarkAppearance: (BOOL) flag {
+    _usesAdaptiveColorMappingForDarkAppearance = flag;
+}
+
+- (void) changeLayoutOrientation: (id) sender {
+    [self setLayoutOrientation: [self layoutOrientation] ==
+                                                NSTextLayoutOrientationVertical
+                                        ? NSTextLayoutOrientationHorizontal
+                                        : NSTextLayoutOrientationVertical];
+}
+
+// Sets the paragraph styles' writing direction over the range, with undo, and
+// in the typing attributes when the insertion point is in the range.
+- (void) setBaseWritingDirection: (NSWritingDirection) direction
+                           range: (NSRange) range
+{
+    NSTextStorage *storage = [self textStorage];
+    if (NSMaxRange(range) > [storage length])
+        [NSException raise: NSRangeException
+                    format: @"%@: range %@ beyond length %lu",
+                            NSStringFromSelector(_cmd),
+                            NSStringFromRange(range),
+                            (unsigned long) [storage length]];
+
+    if (range.length > 0) {
+        if (![self shouldChangeTextInRange: range replacementString: nil])
+            return;
+        if (_allowsUndo && self.undoManager) {
+            [self breakUndoCoalescing];
+            NSUndoSetAttributes *undoSetAttributes = [[[NSUndoSetAttributes alloc]
+                    initWithAffectedRange: range
+                            layoutManager: self.layoutManager
+                              undoManager: self.undoManager] autorelease];
+            [[self.undoManager prepareWithInvocationTarget: undoSetAttributes]
+                    undoRedo: storage];
+        }
+        [storage setBaseWritingDirection: direction range: range];
+        [self didChangeText];
+    }
+
+    NSRange selection = [self selectedRange];
+    if (selection.location >= range.location &&
+        selection.location <= NSMaxRange(range)) {
+        NSMutableDictionary *attributes =
+                [[[self typingAttributes] mutableCopy] autorelease];
+        NSParagraphStyle *style =
+                [attributes objectForKey: NSParagraphStyleAttributeName];
+        NSMutableParagraphStyle *changed =
+                [[(style ? style : [NSParagraphStyle defaultParagraphStyle])
+                        mutableCopy] autorelease];
+        [changed setBaseWritingDirection: direction];
+        [attributes setObject: changed forKey: NSParagraphStyleAttributeName];
+        [self setTypingAttributes: attributes];
+    }
 }
 
 @end

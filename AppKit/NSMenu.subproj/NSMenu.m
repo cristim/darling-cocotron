@@ -207,7 +207,7 @@ NSString *const _NSWindowsMenuName = @"Window";
 }
 
 - (NSArray *) itemArray {
-    return _itemArray;
+    return [NSArray arrayWithArray: _itemArray];
 }
 
 - (void) _setItemArray: itemArray {
@@ -397,14 +397,25 @@ BOOL itemIsEnabled(NSMenuItem *item) {
 
         if ((target == nil) || ![target respondsToSelector: [item action]]) {
             enabled = NO;
-        } else if ([target respondsToSelector: @selector(validateMenuItem:)]) {
-            enabled = [target validateMenuItem: item];
-        } else if ([target respondsToSelector: @selector
-                           (validateUserInterfaceItem:)]) { // New validation
-                                                            // scheme
-            enabled = [target validateUserInterfaceItem: item];
         } else {
-            enabled = YES;
+            // Cocoa treats an absent validation scheme as "enabled". This
+            // runtime reports a selector as present when the class declares it
+            // without implementing it, so the sends below can still raise;
+            // fall back to enabled rather than aborting the whole -update.
+            enabled = NO;
+            @try {
+                if ([target respondsToSelector: @selector(validateMenuItem:)]) {
+                    enabled = [target validateMenuItem: item];
+                } else if ([target respondsToSelector: @selector
+                                       (validateUserInterfaceItem:)]) {
+                    enabled = [target validateUserInterfaceItem: item];
+                } else {
+                    enabled = YES;
+                }
+            }
+            @catch (NSException *exception) {
+                enabled = YES;
+            }
         }
     }
 
@@ -449,19 +460,37 @@ BOOL itemIsEnabled(NSMenuItem *item) {
 
     for (i = 0; i < count; i++) {
         NSMenuItem *item = [_itemArray objectAtIndex: i];
-        unsigned itemModifiers = [item keyEquivalentModifierMask] &
-                                 (NSCommandKeyMask | NSAlternateKeyMask);
+        const unsigned keyModifiers = NSCommandKeyMask | NSAlternateKeyMask |
+                                      NSShiftKeyMask | NSControlKeyMask;
+        unsigned itemModifiers = [item keyEquivalentModifierMask] & keyModifiers;
         NSString *key = [item keyEquivalent];
 
-        if ((modifiers & (NSCommandKeyMask | NSAlternateKeyMask)) ==
-            itemModifiers) {
+        // Uppercase key equivalents carry an implicit Shift modifier.
+        if ([key length] > 0 && ![key isEqualToString: [key lowercaseString]])
+            itemModifiers |= NSShiftKeyMask;
 
-            if ([key isEqualToString: characters]) {
+        unsigned effectiveModifiers = modifiers & keyModifiers;
+        BOOL modifierMatch = (effectiveModifiers == itemModifiers);
+        if (!modifierMatch && (itemModifiers & NSCommandKeyMask) && !(itemModifiers & NSControlKeyMask)) {
+            // On Linux / PC keyboards, allow Control to satisfy Command requirement when Command (Super) is not pressed
+            unsigned ctrlMapped = (effectiveModifiers & ~NSControlKeyMask) | NSCommandKeyMask;
+            if (ctrlMapped == itemModifiers)
+                modifierMatch = YES;
+        }
+
+        if (modifierMatch && ([key length] != 0)) {
+
+            // Explicit Shift on a lowercase equivalent also accepts its
+            // uppercase event spelling. Keep the exact match for backends
+            // that report an unshifted charactersIgnoringModifiers value.
+            BOOL matches = [key isEqualToString: characters] ||
+                           [[key lowercaseString] isEqualToString: [characters lowercaseString]];
+            if (matches) {
                 /* This *must* accurately reflect menu validation when ignoring
                    or processing key equivalents. Relying on update to keep
                    isEnabled in the proper state is unfortunately too tenuous.
                  */
-                if (itemIsEnabled(item))
+                if ([item isEnabled] && itemIsEnabled(item))
                     return [NSApp sendAction: [item action]
                                           to: [item target]
                                         from: item];
