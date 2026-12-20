@@ -1,0 +1,332 @@
+/* Copyright (c) 2006-2007 Christopher J. W. Lloyd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+
+#import <AppKit/NSBitmapImageRep.h>
+#import <AppKit/NSFontDescriptor.h>
+#import <AppKit/NSGraphics.h>
+
+@class NSImageRep;
+@class NSImageSymbolConfiguration;
+@class NSGraphicsContext;
+
+typedef NSString *NSImageHintKey NS_TYPED_ENUM NS_SWIFT_NAME(NSImageRep.HintKey);
+
+typedef enum {
+    NSImageCacheDefault,
+    NSImageCacheAlways,
+    NSImageCacheBySize,
+    NSImageCacheNever,
+} NSImageCacheMode;
+
+typedef NS_ENUM(NSInteger, NSImageResizingMode) {
+    NSImageResizingModeTile = 0,
+    NSImageResizingModeStretch = 1,
+};
+
+@interface NSImage : NSObject <NSCopying, NSCoding> {
+    NSString *_name;
+    NSSize _size;
+    NSRect _alignmentRect;
+    BOOL _hasCustomAlignmentRect;
+    NSEdgeInsets _capInsets;
+    NSImageResizingMode _resizingMode;
+    NSColor *_backgroundColor;
+    NSMutableArray *_representations;
+    id _delegate;
+    BOOL _isFlipped;
+    BOOL _restoreFlippedOnUnlock;
+    BOOL _flippedBeforeLockFocusFlipped;
+    NSUInteger _lockFocusDepth;
+    NSUInteger _flippedLockFocusDepth;
+    BOOL _isTemplate;
+    BOOL _scalesWhenResized;
+    BOOL _matchesOnMultipleResolution;
+    BOOL _usesEPSOnResolutionMismatch;
+    BOOL _prefersColorMatch;
+    BOOL _isCachedSeparately;
+    BOOL _cacheDepthMatchesImageDepth;
+    BOOL _isDataRetained;
+    BOOL _cacheIsValid;
+    NSImageCacheMode _cacheMode;
+    NSString *_accessibilityDescription;
+    NSImageSymbolConfiguration *_symbolConfiguration;
+    NSMutableArray *_scaledRepCache;
+    id _drawingHandlerRepCache;
+}
+
++ (NSArray *) imageFileTypes;
++ (NSArray *) imageUnfilteredFileTypes;
++ (NSArray *) imageTypes;
++ (NSArray *) imageUnfilteredTypes;
++ (NSArray *) imagePasteboardTypes;
++ (NSArray *) imageUnfilteredPasteboardTypes;
+
++ (BOOL) canInitWithPasteboard: (NSPasteboard *) pasteboard;
+
++ (nullable instancetype) imageNamed: (NSString *) name;
+
+- initWithSize: (NSSize) size;
++ (instancetype) imageWithSize: (NSSize) size
+                       flipped: (BOOL) flipped
+                drawingHandler: (BOOL (^)(NSRect destinationRect)) handler;
+- initWithData: (NSData *) data;
+- initWithContentsOfFile: (NSString *) path;
+- initWithContentsOfURL: (NSURL *) url;
+- initWithCGImage: (CGImageRef) cgImage size: (NSSize) size;
+- (CGImageRef) CGImageForProposedRect: (NSRect *) proposedDestRect
+                              context: (NSGraphicsContext *) context
+                                hints: (NSDictionary<NSImageHintKey, id> *) hints CF_RETURNS_NOT_RETAINED;
+
+- initWithPasteboard: (NSPasteboard *) pasteboard;
+- initByReferencingFile: (NSString *) path;
+- initByReferencingURL: (NSURL *) url;
+
+- (NSString *) name;
+@property NSSize size;
+@property NSRect alignmentRect;
+@property NSEdgeInsets capInsets;
+@property NSImageResizingMode resizingMode;
+- (NSColor *) backgroundColor;
+@property (getter=isFlipped) BOOL flipped;
+@property (setter=setTemplate:) BOOL isTemplate;
+- (BOOL) scalesWhenResized;
+- (BOOL) matchesOnMultipleResolution;
+- (BOOL) usesEPSOnResolutionMismatch;
+- (BOOL) prefersColorMatch;
+- (NSImageCacheMode) cacheMode;
+- (BOOL) isCachedSeparately;
+- (BOOL) cacheDepthMatchesImageDepth;
+- (BOOL) isDataRetained;
+- delegate;
+
+- (BOOL) setName: (NSString *) value;
+- (void) setBackgroundColor: (NSColor *) value;
+- (void) setScalesWhenResized: (BOOL) value;
+- (void) setMatchesOnMultipleResolution: (BOOL) value;
+- (void) setUsesEPSOnResolutionMismatch: (BOOL) value;
+- (void) setPrefersColorMatch: (BOOL) value;
+- (void) setCacheMode: (NSImageCacheMode) value;
+- (void) setCachedSeparately: (BOOL) value;
+- (void) setCacheDepthMatchesImageDepth: (BOOL) value;
+- (void) setDataRetained: (BOOL) value;
+- (void) setDelegate: delegate;
+
+- (BOOL) isValid;
+
+- (NSArray *) representations;
+- (void) addRepresentation: (NSImageRep *) representation;
+- (void) addRepresentations: (NSArray *) array;
+- (void) removeRepresentation: (NSImageRep *) representation;
+- (NSImageRep *) bestRepresentationForDevice: (NSDictionary *) device;
+
+- (void) recache;
+- (void) cancelIncrementalLoad;
+
+- (NSData *) TIFFRepresentation;
+- (NSData *) TIFFRepresentationUsingCompression: (NSTIFFCompression) compression
+                                         factor: (float) factor;
+
+- (void) lockFocus;
+- (void) lockFocusFlipped: (BOOL) flipped;
+- (void) lockFocusOnRepresentation: (NSImageRep *) representation;
+- (void) unlockFocus;
+
+- (BOOL) drawRepresentation: (NSImageRep *) representation
+                     inRect: (NSRect) rect;
+
+- (void) compositeToPoint: (NSPoint) point
+                 fromRect: (NSRect) rect
+                operation: (NSCompositingOperation) operation;
+- (void) compositeToPoint: (NSPoint) point
+                 fromRect: (NSRect) rect
+                operation: (NSCompositingOperation) operation
+                 fraction: (CGFloat) fraction;
+
+- (void) compositeToPoint: (NSPoint) point
+                operation: (NSCompositingOperation) operation;
+- (void) compositeToPoint: (NSPoint) point
+                operation: (NSCompositingOperation) operation
+                 fraction: (CGFloat) fraction;
+
+- (void) dissolveToPoint: (NSPoint) point fraction: (CGFloat) fraction;
+- (void) dissolveToPoint: (NSPoint) point
+                fromRect: (NSRect) rect
+                fraction: (CGFloat) fraction;
+
+- (void) drawAtPoint: (NSPoint) point
+            fromRect: (NSRect) source
+           operation: (NSCompositingOperation) operation
+            fraction: (CGFloat) fraction;
+- (void) drawInRect: (NSRect) rect
+           fromRect: (NSRect) source
+          operation: (NSCompositingOperation) operation
+           fraction: (CGFloat) fraction;
+- (void) drawInRect: (NSRect) rect
+              fromRect: (NSRect) source
+             operation: (NSCompositingOperation) operation
+              fraction: (CGFloat) fraction
+        respectFlipped: (BOOL) respectFlipped
+                 hints: (NSDictionary<NSString *, id> *) hints;
+
+@property (copy, nullable) NSString *accessibilityDescription;
+
+// SF Symbols. Darling has no symbol artwork: these return a generic template
+// placeholder glyph for any non-empty name (nil for a nil or empty name).
++ (instancetype) imageWithSystemSymbolName: (NSString *) name
+                  accessibilityDescription: (NSString *) description;
++ (instancetype) imageWithSystemSymbolName: (NSString *) name
+                             variableValue: (double) value
+                  accessibilityDescription: (NSString *) description;
+- (NSImage *) imageWithSymbolConfiguration:
+        (NSImageSymbolConfiguration *) configuration;
+- (NSImageSymbolConfiguration *) symbolConfiguration;
+// Private AppKit spelling of imageWithSystemSymbolName:accessibilityDescription:.
++ (instancetype) _imageWithSystemSymbolName: (NSString *) name;
++ (NSImage *) imageWithSize: (NSSize) size
+               drawHandler: (void (^)(NSRect dstRect))drawHandler;
+// Private: the receiver adjusted by image hints (NSImageHintSymbolScale for symbol images).
+- (NSImage *) _imageWithConfiguration: (NSDictionary<NSString *, id> *) hints;
+// Private: a new image of the receiver's size whose drawn pixels take the color, alpha kept.
+- (NSImage *) _imageByApplyingTintColor: (NSColor *) color;
+// Private: draws the receiver; a template image takes the color (alpha kept) when one is given.
+- (void) _drawInRect: (NSRect) rect tintColor: (NSColor *) color fraction: (CGFloat) fraction;
+
+@end
+
+typedef NS_ENUM(NSInteger, NSImageSymbolScale) {
+    NSImageSymbolScaleSmall = 1,
+    NSImageSymbolScaleMedium = 2,
+    NSImageSymbolScaleLarge = 3,
+};
+
+@interface NSImageSymbolConfiguration : NSObject <NSCopying> {
+    CGFloat _pointSize;
+    NSFontWeight _weight;
+    NSImageSymbolScale _scale;
+    NSArray<NSColor *> *_paletteColors;
+}
+
++ (instancetype) configurationWithPointSize: (CGFloat) pointSize
+                                     weight: (NSFontWeight) weight;
++ (instancetype) configurationWithPointSize: (CGFloat) pointSize
+                                     weight: (NSFontWeight) weight
+                                      scale: (NSImageSymbolScale) scale;
++ (instancetype) configurationWithScale: (NSImageSymbolScale) scale;
++ (instancetype) configurationWithPaletteColors: (NSArray<NSColor *> *) colors;
+- (NSImageSymbolConfiguration *) configurationByApplyingConfiguration:
+        (NSImageSymbolConfiguration *) configuration;
+
+@end
+
+@interface NSBundle (NSImage)
+- (NSString *) pathForImageResource: (NSString *) name;
+// The file URL of pathForImageResource:, or nil.
+- (NSURL *) URLForImageResource: (NSString *) name;
+// A new image from pathForImageResource:, or nil.
+- (NSImage *) imageForResource: (NSString *) name;
+@end
+
+@protocol NSImageDelegate <NSObject>
+
+// TODO
+
+@end
+
+typedef NSString *NSImageName;
+
+APPKIT_EXPORT NSImageName const NSImageNameActionTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameAddTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameAdvanced;
+APPKIT_EXPORT NSImageName const NSImageNameApplicationIcon;
+APPKIT_EXPORT NSImageName const NSImageNameBluetoothTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameBonjour;
+APPKIT_EXPORT NSImageName const NSImageNameBookmarksTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameCaution;
+APPKIT_EXPORT NSImageName const NSImageNameColorPanel;
+APPKIT_EXPORT NSImageName const NSImageNameColumnViewTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameComputer;
+APPKIT_EXPORT NSImageName const NSImageNameDotMac;
+APPKIT_EXPORT NSImageName const NSImageNameEnterFullScreenTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameEveryone;
+APPKIT_EXPORT NSImageName const NSImageNameExitFullScreenTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameFlowViewTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameFolder;
+APPKIT_EXPORT NSImageName const NSImageNameFolderBurnable;
+APPKIT_EXPORT NSImageName const NSImageNameFolderSmart;
+APPKIT_EXPORT NSImageName const NSImageNameFollowLinkFreestandingTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameFontPanel;
+APPKIT_EXPORT NSImageName const NSImageNameGoLeftTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameGoRightTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameHomeTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameIChatTheaterTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameIconViewTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameInfo;
+APPKIT_EXPORT NSImageName const NSImageNameInvalidDataFreestandingTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameLeftFacingTriangleTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameListViewTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameLockLockedTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameLockUnlockedTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameMenuMixedStateTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameMenuOnStateTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameMobileMe;
+APPKIT_EXPORT NSImageName const NSImageNameMultipleDocuments;
+APPKIT_EXPORT NSImageName const NSImageNameNetwork;
+APPKIT_EXPORT NSImageName const NSImageNamePathTemplate;
+APPKIT_EXPORT NSImageName const NSImageNamePauseTemplate;
+APPKIT_EXPORT NSImageName const NSImageNamePlayTemplate;
+APPKIT_EXPORT NSImageName const NSImageNamePreferencesGeneral;
+APPKIT_EXPORT NSImageName const NSImageNameQuickLookTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameRefreshFreestandingTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameRefreshTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameRemoveTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameRevealFreestandingTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameRightFacingTriangleTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameScriptTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameShareTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameSlideshowTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameSmartBadgeTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameStatusAvailable;
+APPKIT_EXPORT NSImageName const NSImageNameStatusNone;
+APPKIT_EXPORT NSImageName const NSImageNameStatusPartiallyAvailable;
+APPKIT_EXPORT NSImageName const NSImageNameStatusUnavailable;
+APPKIT_EXPORT NSImageName const NSImageNameStopProgressFreestandingTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameStopProgressTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTrashEmpty;
+APPKIT_EXPORT NSImageName const NSImageNameTrashFull;
+APPKIT_EXPORT NSImageName const NSImageNameUser;
+APPKIT_EXPORT NSImageName const NSImageNameUserAccounts;
+APPKIT_EXPORT NSImageName const NSImageNameUserGroup;
+APPKIT_EXPORT NSImageName const NSImageNameUserGuest;
+
+APPKIT_EXPORT NSImageName const NSImageNameGoBackTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameGoForwardTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTouchBarDeleteTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTouchBarPauseTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTouchBarPlayTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTouchBarRecordStopTemplate;
+APPKIT_EXPORT NSImageName const NSImageNameTouchBarAddTabTemplate;
+
+APPKIT_EXPORT NSImage *_NSReadThemeImageFromRsrc(id arg1, ...);
+APPKIT_EXPORT NSImage *_NSGetThemePartImages(id arg1, ...);
+
+APPKIT_EXPORT NSImageHintKey const NSImageHintInterpolation;
+APPKIT_EXPORT NSImageHintKey const NSImageHintCTM NS_SWIFT_NAME(ctm);
+APPKIT_EXPORT NSImageHintKey const NSImageHintSymbolScale;
+// Private: not in the public documentation (App Store binds it; the type is a GUESS, the value is observed).
+APPKIT_EXPORT NSImageHintKey const NSImageHintSymbolFont;
