@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSWorkspace.h>
+#import <AppKit/NSRunningApplication.h>
 #import <Foundation/Foundation.h>
 
 NSString *const NSWorkspaceApplicationKey = @"NSWorkspaceApplicationKey";
@@ -27,6 +28,7 @@ NSString *const NSWorkspaceWillPowerOffNotification =
         @"NSWorkspaceWillPowerOffNotification";
 
 NSString *const NSWorkspaceRecycleOperation = @"NSWorkspaceRecycleOperation";
+NSString *const NSWorkspaceDuplicateOperation = @"NSWorkspaceDuplicateOperation";
 
 NSString *const NSWorkspaceLaunchConfigurationAppleEvent =
         @"NSWorkspaceLaunchConfigurationAppleEvent";
@@ -82,6 +84,17 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
     return _notificationCenter;
 }
 
+// Darling has no bridge to the host's accessibility display preferences yet.
+// Report the standard, unmodified display mode until that bridge exists.
+- (BOOL) accessibilityDisplayShouldDifferentiateWithoutColor { return NO; }
+- (BOOL) accessibilityDisplayShouldIncreaseContrast { return NO; }
+- (BOOL) accessibilityDisplayShouldReduceTransparency { return NO; }
+- (BOOL) accessibilityDisplayShouldInvertColors { return NO; }
+- (BOOL) accessibilityDisplayShouldReduceMotion { return NO; }
+
+// No assistive-technology client exists on this platform, so VoiceOver is never running.
+- (BOOL) isVoiceOverEnabled { return NO; }
+
 - (NSImage *) iconForFile: (NSString *) path {
     NSInvalidAbstractInvocation();
     return 0;
@@ -115,8 +128,68 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
 }
 
 - (BOOL) type: (NSString *) type conformsToType: (NSString *) conformsToType {
-    NSInvalidAbstractInvocation();
-    return 0;
+    if (type == nil || conformsToType == nil)
+        return NO;
+    if ([type isEqualToString: conformsToType])
+        return YES;
+
+    // Check application document types declared in mainBundle Info.plist
+    NSArray *docTypes = [[[NSBundle mainBundle] infoDictionary] objectForKey: @"CFBundleDocumentTypes"];
+    for (NSDictionary *dict in docTypes) {
+        NSString *name = [dict objectForKey: @"CFBundleTypeName"];
+        NSArray *contentTypes = [dict objectForKey: @"LSItemContentTypes"];
+        if ([name isEqualToString: type]) {
+            for (NSString *ct in contentTypes) {
+                if ([ct isEqualToString: conformsToType])
+                    return YES;
+            }
+        }
+        if ([name isEqualToString: conformsToType]) {
+            for (NSString *ct in contentTypes) {
+                if ([ct isEqualToString: type])
+                    return YES;
+            }
+        }
+    }
+
+    // Standard Apple pasteboard type to UTI mappings
+    if (([type isEqualToString: @"NSRTFPboardType"] || [type isEqualToString: @"NeXT Rich Text Format v1.0 pasteboard type"]) &&
+        [conformsToType isEqualToString: @"public.rtf"])
+        return YES;
+    if ([type isEqualToString: @"public.rtf"] &&
+        ([conformsToType isEqualToString: @"NSRTFPboardType"] || [conformsToType isEqualToString: @"NeXT Rich Text Format v1.0 pasteboard type"]))
+        return YES;
+
+    if (([type isEqualToString: @"NSRTFDPboardType"] || [type isEqualToString: @"NeXT RTFD pasteboard type"]) &&
+        [conformsToType isEqualToString: @"com.apple.rtfd"])
+        return YES;
+    if ([type isEqualToString: @"com.apple.rtfd"] &&
+        ([conformsToType isEqualToString: @"NSRTFDPboardType"] || [conformsToType isEqualToString: @"NeXT RTFD pasteboard type"]))
+        return YES;
+
+    if (([type isEqualToString: @"NSStringPboardType"] || [type isEqualToString: @"NSString"]) &&
+        ([conformsToType isEqualToString: @"public.plain-text"] || [conformsToType isEqualToString: @"public.text"]))
+        return YES;
+    if (([type isEqualToString: @"public.plain-text"] || [type isEqualToString: @"public.utf8-plain-text"]) &&
+        ([conformsToType isEqualToString: @"NSStringPboardType"] || [conformsToType isEqualToString: @"public.text"]))
+        return YES;
+
+    if ([type isEqualToString: @"NSHTMLPboardType"] && [conformsToType isEqualToString: @"public.html"])
+        return YES;
+    if ([type isEqualToString: @"public.html"] && [conformsToType isEqualToString: @"NSHTMLPboardType"])
+        return YES;
+
+    Class utTypeClass = NSClassFromString(@"UTType");
+    if (utTypeClass != nil && [utTypeClass respondsToSelector: @selector(typeWithIdentifier:)]) {
+        id t1 = [utTypeClass typeWithIdentifier: type];
+        id t2 = [utTypeClass typeWithIdentifier: conformsToType];
+        if (t1 != nil && t2 != nil && [t1 respondsToSelector: @selector(conformsToType:)]) {
+            if ([t1 conformsToType: t2])
+                return YES;
+        }
+    }
+
+    return NO;
 }
 
 - (NSString *) typeOfFile: (NSString *) path error: (NSError **) error {
@@ -130,8 +203,19 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
 }
 
 - (BOOL) openFile: (NSString *) path withApplication: (NSString *) application {
-    NSInvalidAbstractInvocation();
-    return 0;
+    NSString *fullApp = [self fullPathForApplication: application];
+    if (!fullApp) fullApp = application;
+    NSBundle *bundle = [NSBundle bundleWithPath: fullApp];
+    NSString *execPath = [bundle executablePath];
+    if (!execPath) execPath = fullApp;
+    NSArray *args = path ? @[path] : @[];
+    @try {
+        NSTask *task = [NSTask launchedTaskWithLaunchPath: execPath arguments: args];
+        return task != nil;
+    } @catch (id ex) {
+        NSLog(@"NSWorkspace openFile:withApplication: failed: %@", ex);
+        return NO;
+    }
 }
 
 - (BOOL) openTempFile: (NSString *) path {
@@ -159,6 +243,13 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
 - (BOOL) openURL: (NSURL *) url {
     NSInvalidAbstractInvocation();
     return 0;
+}
+
+- (void) openURL: (NSURL *) url
+        configuration: (NSWorkspaceOpenConfiguration *) configuration
+    completionHandler: (void (^)(NSRunningApplication *app, NSError *error)) completionHandler
+{
+    NSInvalidAbstractInvocation();
 }
 
 - (BOOL) selectFile: (NSString *) path
@@ -272,39 +363,46 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
     return @[];
 }
 
+- (NSRunningApplication *) frontmostApplication {
+    return [NSRunningApplication currentApplication];
+}
+
 - (BOOL) launchApplication: (NSString *) application {
-    NSInvalidAbstractInvocation();
-    return 0;
+    return [self openFile: nil withApplication: application];
 }
 
 - (BOOL) launchApplication: (NSString *) application
                   showIcon: (BOOL) showIcon
                 autolaunch: (BOOL) autolaunch
 {
-    NSInvalidAbstractInvocation();
-    return 0;
+    return [self openFile: nil withApplication: application];
 }
 
 - (void) findApplications {
-    NSInvalidAbstractInvocation();
 }
 
 - (NSDictionary *) activeApplication {
-    NSInvalidAbstractInvocation();
-    return 0;
+    return nil;
 }
 
 - (void) hideOtherApplications {
-    NSInvalidAbstractInvocation();
 }
 
 - (NSInteger) extendPowerOffBy: (NSInteger) milliseconds {
-    NSInvalidAbstractInvocation();
     return 0;
 }
 
 - (NSString *) fullPathForApplication: (NSString *) appName {
-    NSInvalidAbstractInvocation();
+    if (!appName || [appName length] == 0)
+        return nil;
+    if ([appName hasSuffix: @".app"] && [[NSFileManager defaultManager] fileExistsAtPath: appName])
+        return appName;
+    NSString *candidate = [NSString stringWithFormat: @"/Applications/%@.app", appName];
+    if ([[NSFileManager defaultManager] fileExistsAtPath: candidate])
+        return candidate;
+    candidate = [NSString stringWithFormat: @"/Applications/%@", appName];
+    if ([[NSFileManager defaultManager] fileExistsAtPath: candidate])
+        return candidate;
     return nil;
 }
 
@@ -318,15 +416,130 @@ NSNotificationName NSWorkspaceWillUnmountNotification = @"NSWorkspaceWillUnmount
 
 @end
 
-static dispatch_once_t _initOnceNsWorkspaceOpenConfig;
-static NSWorkspaceOpenConfiguration* _singletonNsWorkspaceOpenConfig;
-
 @implementation NSWorkspaceOpenConfiguration
+
+@synthesize requiresUniversalLinks = _requiresUniversalLinks;
+@synthesize forPrinting = _forPrinting;
+@synthesize activates = _activates;
+@synthesize addsToRecentItems = _addsToRecentItems;
+@synthesize allowsRunningApplicationSubstitution = _allowsRunningApplicationSubstitution;
+@synthesize createsNewApplicationInstance = _createsNewApplicationInstance;
+@synthesize hides = _hides;
+@synthesize hidesOthers = _hidesOthers;
+@synthesize promptsUserIfNeeded = _promptsUserIfNeeded;
+@synthesize appleEvent = _appleEvent;
+@synthesize arguments = _arguments;
+@synthesize environment = _environment;
+@synthesize architecture = _architecture;
+
 + (instancetype)configuration {
-    dispatch_once(&_initOnceNsWorkspaceOpenConfig, ^{
-        _singletonNsWorkspaceOpenConfig = [[NSWorkspaceOpenConfiguration alloc] init];
-    });
-    return _singletonNsWorkspaceOpenConfig;
+    return [[[self alloc] init] autorelease];
+}
+
+// The defaults are the ones Apple documents for each property.
+- (instancetype)init {
+    if ((self = [super init]) != nil) {
+        _activates = YES;
+        _addsToRecentItems = YES;
+        _allowsRunningApplicationSubstitution = YES;
+        _promptsUserIfNeeded = YES;
+        _arguments = [[NSArray alloc] init];
+        _environment = [[NSDictionary alloc] init];
+        _architecture = CPU_TYPE_ANY;
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    NSWorkspaceOpenConfiguration *copy = [[[self class] allocWithZone:zone] init];
+    copy->_requiresUniversalLinks = _requiresUniversalLinks;
+    copy->_forPrinting = _forPrinting;
+    copy->_activates = _activates;
+    copy->_addsToRecentItems = _addsToRecentItems;
+    copy->_allowsRunningApplicationSubstitution = _allowsRunningApplicationSubstitution;
+    copy->_createsNewApplicationInstance = _createsNewApplicationInstance;
+    copy->_hides = _hides;
+    copy->_hidesOthers = _hidesOthers;
+    copy->_promptsUserIfNeeded = _promptsUserIfNeeded;
+    copy.appleEvent = _appleEvent;
+    copy.arguments = _arguments;
+    copy.environment = _environment;
+    copy->_architecture = _architecture;
+    return copy;
+}
+
+- (void)dealloc {
+    [_appleEvent release];
+    [_arguments release];
+    [_environment release];
+    [super dealloc];
+}
+
+@end
+
+@implementation NSWorkspace (NSOpenURLsWithApplication)
+
+// Opens file URLs with the application (by path) and other URLs with
+// -openURL:. Returns nil with an error if anything couldn't be opened. Launched
+// applications aren't tracked, so success returns an NSRunningApplication that
+// doesn't describe the opened application.
+- (NSRunningApplication *) openURLs: (NSArray<NSURL *> *) urls
+               withApplicationAtURL: (NSURL *) applicationURL
+                            options: (NSUInteger) options
+                      configuration: (NSDictionary *) configuration
+                              error: (NSError **) error
+{
+    BOOL ok = YES;
+    for (NSURL *url in urls) {
+        @try {
+            if ([url isFileURL])
+                ok = [self openFile: [url path] withApplication: [applicationURL path]] && ok;
+            else
+                ok = [self openURL: url] && ok;
+        } @catch (NSException *exception) {
+            ok = NO;
+        }
+    }
+    if (!ok) {
+        if (error)
+            *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileReadUnknownError userInfo: nil];
+        return nil;
+    }
+    if (error)
+        *error = nil;
+    return [[[NSRunningApplication alloc] init] autorelease];
+}
+
+- (NSRunningApplication *) launchApplicationAtURL: (NSURL *) url
+                                          options: (NSUInteger) options
+                                    configuration: (NSDictionary *) configuration
+                                            error: (NSError **) error
+{
+    BOOL ok = NO;
+    NSString *reason = nil;
+    if (![url isFileURL]) {
+        reason = [NSString stringWithFormat: @"%@ is not a file URL", url];
+    } else {
+        @try {
+            ok = [self launchApplication: [url path]];
+        } @catch (NSException *exception) {
+            reason = [exception reason];
+        }
+    }
+    if (!ok) {
+        if (error) {
+            NSDictionary *userInfo = reason
+                    ? [NSDictionary dictionaryWithObject: reason forKey: NSLocalizedDescriptionKey]
+                    : nil;
+            *error = [NSError errorWithDomain: NSCocoaErrorDomain
+                                         code: NSFileReadUnknownError
+                                     userInfo: userInfo];
+        }
+        return nil;
+    }
+    if (error)
+        *error = nil;
+    return [[[NSRunningApplication alloc] init] autorelease];
 }
 
 @end
