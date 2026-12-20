@@ -6,7 +6,7 @@
 // only at the next outside request (an input event). Six sibling views form a chain: the trigger view draws and requests
 // the next one with a new value, which does the same when it draws that value, down to the last view, which must draw the
 // new value although the chain is longer than the cycle and its one chained cycle.
-// A second check: a view that requests its own display from every -drawRect: keeps drawing, paced at about the frame
+// A second check: two views that request each other's display from every -drawRect: keep drawing, paced at about the frame
 // rate rather than in a busy loop.
 // Provenance: public NSView/NSWindow display documentation; no Apple binary or private source was read.
 // Build: clang -framework AppKit appkit-window-display-request-in-cycle.m (no ARC)
@@ -42,11 +42,16 @@ static int gLast = -1, gLastDraws, gLoopDraws;
 }
 @end
 
-@interface LoopView : NSView @end
+// Two views that mark each other for display from -drawRect: keep the window's display request alive forever.
+@interface LoopView : NSView {
+@public
+    LoopView *other;
+}
+@end
 @implementation LoopView
 - (void) drawRect: (NSRect) rect {
     gLoopDraws++;
-    [self setNeedsDisplay: YES];
+    [other setNeedsDisplay: YES];
 }
 @end
 
@@ -95,11 +100,15 @@ int main(void) {
     [window close];
     [window release];
 
-    // The cap on chained cycles stays: a view that requests display from every draw keeps drawing at about the frame
+    // The cap on chained cycles stays: views that request display from every draw keep drawing at about the frame
     // rate (two cycles per frame at most), neither stopped nor in a busy loop.
     window = makeWindow();
-    LoopView *loop = [[[LoopView alloc] initWithFrame: NSMakeRect(0, 0, 90, 90)] autorelease];
-    [[window contentView] addSubview: loop];
+    LoopView *loopA = [[[LoopView alloc] initWithFrame: NSMakeRect(0, 0, 90, 90)] autorelease];
+    LoopView *loopB = [[[LoopView alloc] initWithFrame: NSMakeRect(100, 0, 90, 90)] autorelease];
+    loopA->other = loopB;
+    loopB->other = loopA;
+    [[window contentView] addSubview: loopA];
+    [[window contentView] addSubview: loopB];
     [window orderFront: nil];
     spin(0.3);
     int turns = 0, total = 0;
@@ -114,8 +123,8 @@ int main(void) {
         turns++;
         total += n;
     }
-    CHECK(total <= 70, "a self-requesting view drew %d times in 0.5 s: not paced by frames", total);
-    CHECK(total >= 2, "a self-requesting view stopped drawing across turns (%d draws in %d turns)", total, turns);
+    CHECK(total <= 140, "self-requesting views drew %d times in 0.5 s: not paced by frames", total);
+    CHECK(total >= 2, "self-requesting views stopped drawing across turns (%d draws in %d turns)", total, turns);
     [window orderOut: nil];
     [window close];
     [window release];
