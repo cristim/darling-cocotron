@@ -90,7 +90,7 @@
 }
 
 - (NSItemProvider *) imageProvider {
-    if (_imageProvider == nil && _image != nil) {
+    if (_imageProvider == nil) {
         _imageProvider = [[self providerForObject: _image name: @"imageProvider"] retain];
     }
     return _imageProvider;
