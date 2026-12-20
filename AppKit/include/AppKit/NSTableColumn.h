@@ -40,16 +40,22 @@ enum {
     BOOL _isResizable;
     BOOL _isEditable;
     NSUInteger _resizingMask;
+    BOOL _hidden;
     NSSortDescriptor *_sortDescriptorPrototype;
 }
 
 - (instancetype) initWithIdentifier: (NSUserInterfaceItemIdentifier) identifier;
 
+@property(copy) NSString *title;
+
 - (NSTableView *) tableView;
+- (NSString *) title;
 - (id) headerCell;
 - (id) dataCell;
 - (NSString *) headerToolTip;
 
+- (BOOL) isHidden;
+- (void) setHidden: (BOOL) hidden;
 - (CGFloat) width;
 - (CGFloat) minWidth;
 - (CGFloat) maxWidth;
@@ -58,6 +64,7 @@ enum {
 - (NSUInteger) resizingMask;
 
 - (void) setTableView: (NSTableView *) tableView;
+- (void) setTitle: (NSString *) title;
 - (void) setHeaderCell: (NSCell *) cell;
 - (void) setDataCell: (NSCell *) cell;
 - (void) setHeaderToolTip: (NSString *) value;

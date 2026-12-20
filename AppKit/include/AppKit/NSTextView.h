@@ -69,7 +69,7 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 
 @class NSUndoTyping;
 
-@interface NSTextView : NSText <NSTextInput, NSTextLayoutOrientationProvider> {
+@interface NSTextView : NSText <NSTextInput, NSTextInputClient, NSTextLayoutOrientationProvider> {
     NSTextStorage *_textStorage;
     NSTextContainer *_textContainer;
     NSSize _textContainerInset;
@@ -99,6 +99,7 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
     BOOL _usesRuler;
     BOOL _rulerVisible;
     BOOL _usesFontPanel;
+    BOOL _usesFindPanel;
     BOOL _usesFindBar;
     BOOL _allowsUndo;
 
@@ -108,6 +109,8 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
     NSSelectionAffinity _selectionAffinity;
     NSSelectionGranularity _selectionGranularity;
     NSDictionary *_selectedTextAttributes;
+    NSDictionary *_linkTextAttributes;
+    NSDictionary *_markedTextAttributes;
     NSParagraphStyle *_defaultParagraphStyle;
 
     BOOL _didSendTextDidEndNotification;
@@ -147,13 +150,22 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
     BOOL _automaticTextReplacementEnabled;
 
     BOOL _usesInspectorBar;
+    BOOL _usesAdaptiveColorMappingForDarkAppearance;
+    BOOL _importsGraphics;
+    BOOL _acceptsGlyphInfo;
 }
 
 - initWithFrame: (NSRect) frame textContainer: (NSTextContainer *) container;
 
 - initWithFrame: (NSRect) frame;
 
+- (BOOL) acceptsGlyphInfo;
+- (void) setAcceptsGlyphInfo: (BOOL) flag;
+
+- (void) setNeedsDisplayInRect: (NSRect) rect avoidAdditionalLayout: (BOOL) avoidLayout;
+
 - (void) _setTextStorage: (NSTextStorage *) storage;
+- (void) replaceTextStorage: (NSTextStorage *) textStorage;
 
 - (NSTextContainer *) textContainer;
 
@@ -164,6 +176,7 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 - (NSTextStorage *) textStorage;
 
 - (void) insertText: (id) string;
+- (void) insertText: (id) string replacementRange: (NSRange) replacementRange;
 
 - (BOOL) usesRuler;
 - (BOOL) isRulerVisible;
@@ -171,11 +184,18 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 - (NSColor *) insertionPointColor;
 - (NSDictionary *) typingAttributes;
 - (NSDictionary *) selectedTextAttributes;
+- (NSDictionary *) linkTextAttributes;
+- (NSDictionary *) markedTextAttributes;
 - (NSArray *) selectedRanges;
 - (NSParagraphStyle *) defaultParagraphStyle;
 
 - (void) setTextContainer: (NSTextContainer *) container;
 - (void) setTextContainerInset: (NSSize) size;
+- (void) setConstrainedFrameSize: (NSSize) desiredSize;
+- (void) invalidateTextContainerOrigin;
++ (BOOL) stronglyReferencesTextStorage;
+- (NSSelectionAffinity) selectionAffinity;
+- (NSSelectionGranularity) selectionGranularity;
 
 - (void) setUsesRuler: (BOOL) flag;
 - (void) setRulerVisible: (BOOL) flag;
@@ -183,6 +203,8 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 - (void) setInsertionPointColor: (NSColor *) color;
 - (void) setTypingAttributes: (NSDictionary *) attributes;
 - (void) setSelectedTextAttributes: (NSDictionary *) attributes;
+- (void) setLinkTextAttributes: (NSDictionary *) attributes;
+- (void) setMarkedTextAttributes: (NSDictionary *) attributes;
 - (void) setDefaultParagraphStyle: (NSParagraphStyle *) paragraphStyle;
 
 - (NSRange) selectionRangeForProposedRange: (NSRange) range
@@ -277,11 +299,14 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 - (void) setSpellingState: (NSInteger) value range: (NSRange) characterRange;
 
 - (BOOL) isIncrementalSearchingEnabled;
+- (BOOL) usesFindPanel;
 - (BOOL) usesFindBar;
 - (BOOL) usesInspectorBar;
 - (void) setIncrementalSearchingEnabled: (BOOL) value;
+- (void) setUsesFindPanel: (BOOL) value;
 - (void) setUsesFindBar: (BOOL) value;
 - (void) setUsesInspectorBar: (BOOL) value;
+- (void) performFindPanelAction: (id) sender;
 
 - (void) setLayoutOrientation:(NSTextLayoutOrientation)orientation;
 
@@ -333,3 +358,20 @@ APPKIT_EXPORT NSString *const NSAllRomanInputSourcesLocaleIdentifier;
 @end
 
 NS_ASSUME_NONNULL_END
+
+@class NSPasteboard;
+
+@interface NSTextView (NSFindIndicatorAndPasteboard)
+- (void) showFindIndicatorForRange: (NSRange) range;
+- (void) orderFrontLinkPanel: (id) sender;
+- (BOOL) readSelectionFromPasteboard: (NSPasteboard *) pasteboard type: (NSString *) type;
+@end
+
+@interface NSTextView (NSTextViewLayoutOrientationAndHighlights)
+// Private AppKit: the Highlight menu items AppKit adds to text menus. None here.
++ (NSArray *) _textHighlightMenuItems;
+// Stored only: there's no dark appearance.
+@property BOOL usesAdaptiveColorMappingForDarkAppearance;
+// Switches between horizontal and vertical layout.
+- (void) changeLayoutOrientation: (id) sender;
+@end

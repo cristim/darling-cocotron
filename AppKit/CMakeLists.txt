@@ -99,6 +99,7 @@ set(AppKit_sources
 	NSResponder.m
 	NSColorList.m
 	NSImageRep.m
+	NSImageDrawingCache.m
 	NSRulerView.m
 	NSModalSessionX.m
 	NSRuleEditorViewSliceRow.m
@@ -119,7 +120,6 @@ set(AppKit_sources
 	NSSecureTextField.m
 	NSScreen.m
 	NSPrintOperation.m
-	NSTextList.m
 	NSComboBoxWindow.m
 	NSSlider.m
 	NSTableHeaderView.m
@@ -128,6 +128,7 @@ set(AppKit_sources
 	NSSecureTextFieldCell.m
 	NSPathCell.m
 	NSWindow.m
+	FLTKCompatibility.m
 	NSAlert.m
 	NSCursor.m
 	NSFontMetric.m
@@ -147,6 +148,7 @@ set(AppKit_sources
 	nib.subproj/NSNibControlConnector.m
 	nib.subproj/NSNibOutletConnector.m
 	nib.subproj/NSNib.m
+	nib.subproj/NSNibArchive.m
 	nib.subproj/NSWindowTemplate.m
 	nib.subproj/NSMenuTemplate.m
 	nib.subproj/NSIBObjectData.m
@@ -157,20 +159,18 @@ set(AppKit_sources
 	nib.subproj/NSNibAuxiliaryActionConnector.m
 	nib.subproj/NSNibExternalObjectPlaceholder.m
 	nib.subproj/NSIBHelpConnector.m
-	nib.subproj/UINibCoding.m
 
 	NSTextFieldCell.m
 	NSFormCell.m
 	NSStepperCell.m
-	NSParagraphStyle.m
 	NSDatePicker.m
-	NSGlyphGenerator.m
 
 	CoreData_/_NSManagedProxy.m
 	CoreData_/NSPersistentDocument.m
 
 	NSPopUpWindow.m
 	NSScrollView.m
+	WebWrapScrollView.m
 	NSTextAttachmentCell.m
 	NSInterfaceStyle.m
 	NSFontTypeface.m
@@ -180,14 +180,12 @@ set(AppKit_sources
 	NSForm.m
 	NSSheetContext.m
 
-	NSTextTable/NSTextTableBlock.m
-	NSTextTable/NSTextTable.m
-	NSTextTable/NSTextBlock.m
 
-	NSMutableParagraphStyle.m
 	NSBrowser.m
 	NSToolTipWindow.m
 	NSTitlebarAccessoryViewController.m
+	NSScrollEdgeEffectStyle.m
+	NSImageHintSymbolScale.m
 	NSPasteboard.m
 	NSSearchFieldCell.m
 	NSOutlineView.m
@@ -200,6 +198,7 @@ set(AppKit_sources
 	_NSRuleEditorViewSliceHolder.m
 	NSSearchField.m
 	NSFontPanel.m
+	NSFindIndicator.m
 	NSTrackingArea.m
 
 	NSController/NSArrayController.m
@@ -246,20 +245,14 @@ set(AppKit_sources
 	NSViewController.m
 
 	NSTextView.subproj/NSTextView.m
-	NSTextView.subproj/NSBidiHelper.m
-	NSTextView.subproj/NSLayoutManager.m
 	NSTextView.subproj/NSTextViewSharedData.m
-	NSTextView.subproj/NSTextStorage.m
-	NSTextView.subproj/NSTypesetter_concrete.m
-	NSTextView.subproj/NSTextStorage_concrete.m
-	NSTextView.subproj/NSTypesetter.m
+	NSTextView.subproj/NSTextView+NSTextKit2.m
 	NSTextView.subproj/NSRulerMarker+NSTextExtensions.m
-	NSTextView.subproj/NSRangeArray.m
-	NSTextView.subproj/NSTextContainer.m
 	NSTextView.subproj/NSSecureLayoutManager.m
 	NSTextView.subproj/NSUndoTextOperation.m
+	NSTextView.subproj/NSSubTextStorage.m
+	NSTextSystemConstants.m
 	NSTextView.subproj/NSSecureTextView.m
-	NSTextView.subproj/NSTextTab.m
 
 	NSTableColumn.m
 	NSTextField.m
@@ -269,13 +262,14 @@ set(AppKit_sources
 	NSEvent.subproj/NSEvent_CoreGraphics.m
 	NSEvent.subproj/NSEvent_other.m
 	NSEvent.subproj/NSEvent_keyboard.m
+	NSEvent.subproj/NSEvent_gesture.m
 	NSEvent.subproj/NSEvent.m
 
 	NSButton.m
 	NSPrintPanel.m
-	NSGlyphInfo.m
 	NSWindowController.m
 	NSColorSpace.m
+	DarlingLayout.mm
 	NSView.m
 
 	NSAnimation/NSAnimation.m
@@ -284,7 +278,6 @@ set(AppKit_sources
 
 	NSDocumentController.m
 	NSStatusItem.m
-	NSShadow.m
 	NSPathComponentCell.m
 	NSCachedImageRep.m
 	NSWindow-Drag.m
@@ -293,7 +286,6 @@ set(AppKit_sources
 	NSHelpManager.m
 	NSProgressIndicator.m
 	NSFontCollection.m
-	NSFontDescriptor.m
 	NSDisplay.m
 
 	NSOpenGL/NSOpenGLView.m
@@ -305,13 +297,14 @@ set(AppKit_sources
 	NSMenuItemCell.m
 	NSPopUpButtonCell.m
 	NSPredicateEditor.m
-	NSFont.m
 	NSStringDrawing.m
 	NSTokenField.m
 
 	NSColor.subproj/NSColor.m
 	NSColor.subproj/NSColor_catalog.m
 	NSColor.subproj/NSColor_CGColor.m
+	NSColor.subproj/NSColor_assetCatalog.m
+	NSColor.subproj/NSColor_dynamic.m
 
 	NSTableCornerView.m
 	NSTabView.m
@@ -352,6 +345,7 @@ set(AppKit_sources
 	NSToolbar.subproj/NSToolbarView.m
 	NSToolbar.subproj/NSToolbar.m
 	NSToolbar.subproj/NSToolbarItem.m
+	NSToolbar.subproj/NSSearchToolbarItem.m
 	NSToolbar.subproj/NSToolbarCustomizationPalette.m
 	NSToolbar.subproj/NSToolbarItemView.m
 
@@ -363,6 +357,7 @@ set(AppKit_sources
 	NSPrinter.m
 	NSTableHeaderCell.m
 	NSColorPanel.m
+	NSColorSampler.m
 	NSCell.m
 	NSPopUpView.m
 	NSViewBackingLayer.m
@@ -387,7 +382,6 @@ set(AppKit_sources
 	NSKeyboardBinding/NSKeyboardBindingManager.m
 	NSKeyboardBinding/NSKeyboardBinding.m
 
-	NSTextAttachment.m
 
 	NSCollectionView/NSCollectionViewItem.m
 	NSCollectionView/NSCollectionView.m
@@ -418,7 +412,6 @@ set(AppKit_sources
 	NSTouchBar.m
 	NSTreeNode.m
 	NSVisualEffectView.m
-	NSATSTypesetter.m
 	NSOpenGLLayer.m
 	NSCollectionViewLayout.m
 
@@ -450,7 +443,6 @@ set(AppKit_sources
 	NSPressGestureRecognizer.m
 	NSGridView.m
 	NSHaptics.m
-	NSDataAsset.m
 	NSSwitch.m
 	NSTextFinder.m
 	NSScrubber.m
@@ -489,6 +481,20 @@ set(AppKit_resources
 	NSButtonCell_disclosure_selected.tif NSButtonCell_disclosure_selected.tif
 
 	NSApplicationIcon.tiff NSSystemInfoPanel/NSApplicationIcon.tiff
+
+	NSComputer.png SystemImages/NSComputer.png
+	NSFolder.png SystemImages/NSFolder.png
+	NSNetwork.png SystemImages/NSNetwork.png
+	NSTrashEmpty.png SystemImages/NSTrashEmpty.png
+	NSTrashFull.png SystemImages/NSTrashFull.png
+	NSUser.png SystemImages/NSUser.png
+	application-x-executable.png SystemImages/application-x-executable.png
+	application-x-generic.png SystemImages/application-x-generic.png
+	audio-x-generic.png SystemImages/audio-x-generic.png
+	image-x-generic.png SystemImages/image-x-generic.png
+	text-x-generic.png SystemImages/text-x-generic.png
+	video-x-generic.png SystemImages/video-x-generic.png
+	COPYING.Adwaita SystemImages/COPYING.Adwaita
 
 	NSMenuArrow.tiff NSMenu.subproj/NSMenuArrow.tiff
 	NSMenuViewDoubleRightArrowGray.tiff NSMenu.subproj/NSMenuViewDoubleRightArrowGray.tiff
@@ -540,6 +546,7 @@ add_framework(AppKit
 	VERSION ${FRAMEWORK_VERSION}
 	DEPENDENCIES
 		objc
+		cxx
 		system
 		CoreFoundation
 		Foundation
@@ -555,10 +562,27 @@ add_framework(AppKit
 		fontconfig
 		jpeg png tiff
 		CoreServices
+		UniformTypeIdentifiers
 )
 
+# The text classes (NSFont, NSTextStorage, NSLayoutManager and the rest) live in UIFoundation, as on macOS; AppKit
+# re-exports them so clients keep binding them to AppKit. The UIFoundation target is defined in
+# src/private-frameworks/UIFoundation, from the sources in ../UIFoundation.
+reexport(AppKit UIFoundation ${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/UIFoundation)
 reexport(AppKit Foundation ${CMAKE_BINARY_DIR}/src/external/foundation/Foundation)
 reexport(AppKit ApplicationServices ${CMAKE_BINARY_DIR}/src/frameworks/ApplicationServices/ApplicationServices)
+
+# Since macOS 14 the AppKit Swift overlay is part of AppKit.framework, so apps bind symbols such as
+# $sSo6CGRectV6AppKitE4fill5usingySo22NSCompositingOperationV_tF to AppKit. Re-export the overlay from
+# src/external/swift (installed as /usr/lib/swift/libswiftAppKit.dylib) so those binds resolve.
+# arm64 only: the x86_64 slice of the overlay is Apple's full overlay, which hard-links libswiftFoundation,
+# CoreData, IOKit, QuartzCore and more, so re-exporting it would make every x86_64 AppKit client load them.
+# A build tree targets one 64-bit arch (APPLE_ARCH_64BIT), so on arm64 this AppKit target is the arm64 slice.
+set(SWIFT_APPKIT_OVERLAY "${CMAKE_SOURCE_DIR}/src/external/swift/libswiftAppKit.dylib")
+if (APPLE_ARCH_64BIT STREQUAL "arm64" AND EXISTS "${SWIFT_APPKIT_OVERLAY}")
+set_property(TARGET AppKit APPEND_STRING PROPERTY
+	LINK_FLAGS " -Wl,-reexport_library,${SWIFT_APPKIT_OVERLAY} ")
+endif ()
 
 target_include_directories(AppKit PRIVATE
 	private-include
@@ -603,6 +627,10 @@ add_backend(X11
 		X11.backend/X11Pasteboard.m
 		X11.backend/X11Cursor.m
 		X11.backend/X11KeySymToUCS.m
+		X11.backend/X11DropSession.m
+		X11.backend/X11DraggingManager.m
+		X11.backend/X11FileURLs.m
+		X11.backend/X11GlobalMenu.m
 	INFO_PLIST
 		X11.backend/Info.plist
 	DEPENDENCIES
@@ -617,8 +645,103 @@ add_backend(X11
 		QuartzCore
 		# native libraries
                 X11
+		Xext
 		XRandR
 		Xcursor
 		fontconfig
 		xkbfile
+		dbus
 )
+pkg_check_modules(DBUS dbus-1)
+target_include_directories(X11_backend PRIVATE ${DBUS_INCLUDE_DIRS})
+
+# Wayland backend, selected at run time with DARLING_APPKIT_BACKEND=wayland.
+# libwayland-client and libxkbcommon are loaded with dlopen() only when it is
+# selected, so building it needs just their headers, wayland-scanner and the
+# protocol files. It is skipped when any of them is missing.
+# 1.20 added wl_proxy_marshal_array_flags.
+pkg_check_modules(WAYLAND_CLIENT wayland-client>=1.20)
+pkg_check_modules(WAYLAND_CURSOR wayland-cursor)
+pkg_check_modules(XKBCOMMON xkbcommon)
+pkg_check_modules(WAYLAND_PROTOCOLS wayland-protocols)
+pkg_check_modules(WAYLAND_SCANNER wayland-scanner)
+find_program(WAYLAND_SCANNER_EXECUTABLE wayland-scanner)
+
+if (WAYLAND_SCANNER_FOUND AND WAYLAND_PROTOCOLS_FOUND)
+	pkg_get_variable(WAYLAND_CORE_PROTOCOL_DIR wayland-scanner pkgdatadir)
+	pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+endif ()
+set(WAYLAND_PROTOCOL_FILES
+	"${WAYLAND_CORE_PROTOCOL_DIR}/wayland.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/staging/fractional-scale/fractional-scale-v1.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-output/xdg-output-unstable-v1.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-gestures/pointer-gestures-unstable-v1.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml"
+	"${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml")
+set(WAYLAND_PROTOCOL_FILES_FOUND TRUE)
+foreach(protocol ${WAYLAND_PROTOCOL_FILES})
+	if (NOT EXISTS "${protocol}")
+		set(WAYLAND_PROTOCOL_FILES_FOUND FALSE)
+	endif ()
+endforeach()
+
+if (WAYLAND_CLIENT_FOUND AND WAYLAND_CURSOR_FOUND AND XKBCOMMON_FOUND
+		AND WAYLAND_SCANNER_EXECUTABLE AND WAYLAND_PROTOCOL_FILES_FOUND)
+	set(WAYLAND_PROTOCOL_SOURCES)
+	foreach(protocol ${WAYLAND_PROTOCOL_FILES})
+		get_filename_component(protocol_name "${protocol}" NAME_WE)
+		# Generated as .m: AppKit's C flags pre-include Foundation.
+		set(protocol_source "${CMAKE_CURRENT_BINARY_DIR}/Wayland.backend/${protocol_name}-protocol.m")
+		add_custom_command(
+			OUTPUT "${protocol_source}"
+			COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/Wayland.backend"
+			COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${protocol}" "${protocol_source}"
+			DEPENDS "${protocol}"
+		)
+		list(APPEND WAYLAND_PROTOCOL_SOURCES "${protocol_source}")
+	endforeach()
+
+	add_backend(Wayland
+		SOURCES
+			Wayland.backend/WaylandCursor.m
+			Wayland.backend/WaylandDisplay.m
+			Wayland.backend/WaylandDropSession.m
+			Wayland.backend/WaylandDraggingManager.m
+			Wayland.backend/WaylandDragIcon.m
+			Wayland.backend/WaylandFileURLs.m
+			Wayland.backend/WaylandLibrary.m
+			Wayland.backend/WaylandPasteboard.m
+			Wayland.backend/WaylandWindow.m
+			Wayland.backend/WaylandSubWindow.m
+			${WAYLAND_PROTOCOL_SOURCES}
+		INFO_PLIST
+			Wayland.backend/Info.plist
+		DEPENDENCIES
+			objc
+			system
+			CoreFoundation
+			Foundation
+			AppKit
+			Onyx2D
+			CoreGraphics
+			OpenGL
+			# WaylandDisplay subclasses X11Display for its backend-independent parts.
+			X11_backend
+	)
+	target_include_directories(Wayland_backend PRIVATE
+		Wayland.backend
+		${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+		${WAYLAND_CLIENT_INCLUDE_DIRS}
+		${WAYLAND_CURSOR_INCLUDE_DIRS}
+		${XKBCOMMON_INCLUDE_DIRS}
+	)
+else ()
+	message(STATUS "AppKit: not building the Wayland backend (needs wayland-client >= 1.20, "
+		"wayland-cursor, xkbcommon and wayland-protocols headers and wayland-scanner)")
+endif ()
+
+set_source_files_properties(DarlingLayout.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-std=c++14 -fexceptions")
+set_source_files_properties(NSApplication.m PROPERTIES COMPILE_FLAGS "-fobjc-exceptions")
