@@ -54,15 +54,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSRect bounds = [self bounds];
     CGFloat cheatSheet = 0;
 
-    [[[self window] backgroundColor] setFill];
-    NSRectFill(bounds);
+    if ([[self window] backgroundColor] != nil) {
+        [[[self window] backgroundColor] setFill];
+        NSRectFill(rect);
+    }
 
     switch (_borderType) {
     case NSNoBorder:
         break;
 
     case NSWindowToolTipBorderType:
-        [[NSColor blackColor] setStroke];
+        [[NSColor colorWithCalibratedWhite: 0.5 alpha: 1.0] setStroke];
         NSFrameRect(bounds);
         bounds = NSInsetRect(bounds, 1, 1);
         cheatSheet = 1;
@@ -77,9 +79,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     if ([[self window] isSheet])
         bounds.size.height += cheatSheet;
-
-    [[[self window] backgroundColor] setFill];
-    NSRectFill([[[self window] contentView] frame]);
 }
 
 - (void) resizeSubviewsWithOldSize: (NSSize) oldSize {

@@ -130,13 +130,14 @@ static inline void _clearCurrentContext() {
 }
 
 - (void) updateViewParameters {
+    if (_view == nil || [_view window] == nil) return;
     NSRect rect = [_view bounds];
 
     if ([_view window] != nil)
         rect = [_view convertRect: rect toView: nil];
     if (_subwindow == nil) {
         _subwindow = [[[_view window] _createSubWindowWithFrame: rect] retain];
-        _cglWindow = CGLGetWindow([_subwindow nativeWindow]);
+        _cglWindow = CGLGetWindowForContext(_glContext, [_subwindow nativeWindow]);
     } else {
         [_subwindow setFrame: rect];
     }
@@ -152,7 +153,15 @@ static inline void _clearCurrentContext() {
     if (_view == view)
         return;
 
+    // Detach before native-window destruction; EGL can defer destroying a
+    // drawable that remains current. Keep self alive across the thread release.
+    [self retain];
+    if (CGLGetCurrentContext() == _glContext) {
+        if (CGLSetCurrentContext(NULL) != kCGLNoError) { [self release]; return; }
+        if (_currentContext() == self) _setCurrentContext(nil);
+    }
     _hasPrepared = NO;
+    _drawableAttachmentSucceeded = NO;
     _view = view;
 
     if (_cglWindow != NULL) {
@@ -163,21 +172,33 @@ static inline void _clearCurrentContext() {
     _subwindow = nil;
 
     [self updateViewParameters];
+    [self release];
 }
 
 - (void) makeCurrentContext {
     CGLError error;
+    _drawableAttachmentSucceeded = NO;
 
     [self performSelectorOnMainThread: @selector(updateViewParameters)
                            withObject: nil
                         waitUntilDone: YES];
 
+    if ([_subwindow respondsToSelector: @selector(requiresMainThreadPresentation)] &&
+        [_subwindow requiresMainThreadPresentation] && ![NSThread isMainThread]) {
+        NSLog(@"This window backend requires OpenGL rendering on the main thread");
+        return;
+    }
     if ((error = CGLContextMakeCurrentAndAttachToWindow(
-                 _glContext, _cglWindow)) != kCGLNoError)
+                 _glContext, _cglWindow)) != kCGLNoError) {
         NSLog(@"CGLSetCurrentContext failed with %d in %s %d", error, __FILE__,
               __LINE__);
+        // A swap-interval error may occur after EGL successfully switched.
+        if (CGLGetCurrentContext() == _glContext) _setCurrentContext(self);
+        return;
+    }
 
     _setCurrentContext(self);
+    _drawableAttachmentSucceeded = YES;
 
     if (!_hasPrepared) {
         _hasPrepared = YES;
@@ -235,6 +256,14 @@ static inline void _clearCurrentContext() {
     NSUnimplementedMethod();
 }
 
+- (BOOL) _drawableAttachmentSucceeded { return _drawableAttachmentSucceeded; }
+
+// Do not create a drawable just to answer a backing-coordinate query.
+- (NSSize) _drawablePixelSize {
+    return [_subwindow respondsToSelector: @selector(drawablePixelSize)]
+        ? [_subwindow drawablePixelSize] : NSZeroSize;
+}
+
 - (void) update {
     [self updateViewParameters];
 }
@@ -257,7 +286,22 @@ static inline void _clearCurrentContext() {
 }
 
 - (void) flushBuffer {
-    CGLFlushDrawable(_glContext);
+    // Wayland geometry, EGL swap and parent commit must be one UI-thread
+    // transaction. Do not swap first then dispatch only presentation to main.
+    if ([_subwindow respondsToSelector: @selector(requiresMainThreadPresentation)] &&
+        [_subwindow requiresMainThreadPresentation] && ![NSThread isMainThread]) {
+        static int warned;
+        if (!__sync_lock_test_and_set(&warned, 1))
+            NSLog(@"This window backend requires OpenGL presentation on the main thread");
+        return;
+    }
+    // Older subwindow implementations lack refreshMillihertz.
+    CGLSetDrawableRefreshRate(_glContext,
+        [_subwindow respondsToSelector: @selector(refreshMillihertz)]
+        ? [_subwindow refreshMillihertz] : 0);
+    if (CGLFlushDrawable(_glContext) == kCGLNoError &&
+        [_subwindow respondsToSelector: @selector(flush)])
+        [_subwindow flush];
 }
 
 @end

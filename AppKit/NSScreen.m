@@ -68,6 +68,12 @@ NSNotificationName const NSScreenColorSpaceDidChangeNotification = @"NSScreenCol
     return 1.0;
 }
 
+// Backends with high-resolution displays override this (WaylandScreen,
+// X11Screen). A backend that has no way to know its scale stays at 1.
+- (CGFloat) backingScaleFactor {
+    return 1.0;
+}
+
 - (id) description {
     return [NSString stringWithFormat: @"< %@ - frame %@, visible %@ >",
                                        [super description],
@@ -76,7 +82,10 @@ NSNotificationName const NSScreenColorSpaceDidChangeNotification = @"NSScreenCol
 }
 
 - (NSDictionary<NSDeviceDescriptionKey, id> *) deviceDescription {
-    return @{};
+    // AppKit clients use this documented string key to obtain the same display
+    // ID used by CoreGraphics and assigned by the window-system backend.
+    return @{ @"NSScreenNumber":
+            [NSNumber numberWithUnsignedInt: [self cgDirectDisplayID]] };
 }
 
 @end
@@ -93,6 +102,8 @@ NSNotificationName const NSScreenColorSpaceDidChangeNotification = @"NSScreenCol
 }
 
 - (CGDirectDisplayID) cgDirectDisplayID {
+    if (self->_directDisplayID == 0)
+        return 1;
     return self->_directDisplayID;
 }
 

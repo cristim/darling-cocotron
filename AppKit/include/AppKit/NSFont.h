@@ -54,14 +54,13 @@ typedef enum {
     NSFontAntialiasedIntegerAdvancementsRenderingMode,
 } NSFontRenderingMode;
 
-@interface NSFont : NSObject <NSCopying> {
+@interface NSFont : NSObject <NSCopying, NSSecureCoding> {
     NSString *_name;
     CGFloat _pointSize;
     CGFloat _matrix[6];
     NSStringEncoding _encoding;
 
     CGFontRef _cgFont;
-    CTFontRef _ctFont;
 }
 
 + (CGFloat) systemFontSize;
@@ -79,6 +78,9 @@ typedef enum {
 + (NSFont *) messageFontOfSize: (CGFloat) size;
 + (NSFont *) paletteFontOfSize: (CGFloat) size;
 + (NSFont *) systemFontOfSize: (CGFloat) size;
++ (NSFont *) systemFontOfSize: (CGFloat) size weight: (CGFloat) weight;
++ (NSFont *) monospacedSystemFontOfSize: (CGFloat) size weight: (CGFloat) weight;
++ (NSFont *) monospacedDigitSystemFontOfSize: (CGFloat) size weight: (CGFloat) weight;
 + (NSFont *) titleBarFontOfSize: (CGFloat) size;
 + (NSFont *) toolTipsFontOfSize: (CGFloat) size;
 + (NSFont *) userFontOfSize: (CGFloat) size;

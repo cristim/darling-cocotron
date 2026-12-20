@@ -57,7 +57,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
           returnCode: (NSModalResponse) returnCode
          contextInfo: (void *) contextInfo
 {
-    completionHandler(returnCode);
+    if (completionHandler != nil) {
+        completionHandler(returnCode);
+    }
     [self release];
 }
 
@@ -273,6 +275,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_accessoryView removeFromSuperview];
     [_accessoryView release];
     _accessoryView = value;
+    [_accessoryView setNeedsLayout: YES];
 
     // We must add it as a subview here such that a makeFirstResponder:
     // immediately after works properly by setting up the field editor
@@ -332,6 +335,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                           NSFontAttributeName, nil];
     NSSize supressionSize = NSZeroSize;
     CGFloat informativeSuppressionGap = 0.;
+    // Accessory subclasses may determine their frame during layout.
+    [_accessoryView layoutSubtreeIfNeeded];
     NSSize accessorySize =
             (_accessoryView != nil) ? [_accessoryView frame].size : NSZeroSize;
     CGFloat suppressionAccessoryGap = 0.;
@@ -554,12 +559,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
          contextInfo: (void *) contextInfo
 {
     typedef void (*alertDidEnd)(id, SEL, NSAlert *, NSModalResponse, void *);
-    if (_sheetDidEnd) {
+    if (_sheetDelegate != nil && _sheetDidEnd != NULL) {
         alertDidEnd endFunction =
                 (alertDidEnd) [_sheetDelegate methodForSelector: _sheetDidEnd];
 
-        endFunction(_sheetDelegate, _sheetDidEnd, self, returnCode,
-                    contextInfo);
+        if (endFunction != NULL) {
+            endFunction(_sheetDelegate, _sheetDidEnd, self, returnCode,
+                        contextInfo);
+        }
     }
     [self release];
 }
