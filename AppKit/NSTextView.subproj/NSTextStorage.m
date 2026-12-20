@@ -80,6 +80,8 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 }
 
 - (void) addLayoutManager: (NSLayoutManager *) layoutManager {
+    if (layoutManager == nil || [_layoutManagers indexOfObjectIdenticalTo: layoutManager] != NSNotFound)
+        return;
     [_layoutManagers addObject: layoutManager];
     [layoutManager setTextStorage: self];
 }
@@ -188,6 +190,18 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     [self addAttribute: NSFontAttributeName
                  value: font
                  range: NSMakeRange(0, [self length])];
+}
+
+- (void) ensureAttributesAreFixedInRange: (NSRange) range {
+    static BOOL sIsFixing = NO;
+    if (sIsFixing || _beginEditing > 0)
+        return;
+    sIsFixing = YES;
+    @try {
+        [self fixAttributesInRange: range];
+    } @finally {
+        sIsFixing = NO;
+    }
 }
 
 @end
