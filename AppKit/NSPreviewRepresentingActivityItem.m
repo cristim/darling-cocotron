@@ -106,7 +106,7 @@
 - (NSItemProvider *) providerForObject: (id) object name: (NSString *) name {
     SEL initWithObject = NSSelectorFromString(@"initWithObject:");
     if (![NSItemProvider instancesRespondToSelector: initWithObject]) {
-        [NSException raise: NSInternalInconsistencyException
+        [NSException raise: NSInvalidArgumentException
                     format: @"-[NSPreviewRepresentingActivityItem %@] is not implemented: this Foundation's NSItemProvider "
                              "has no -initWithObject:, so the image given to initWithItem:title:image:icon: cannot become a "
                              "provider (GUESS: raising is not in the public documentation)", name];
