@@ -26,9 +26,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSResponder.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 @implementation NSResponder
+
+- (id) animator {
+    // Cocoa returns a proxy that coalesces animated property changes. Cocotron
+    // applies property changes immediately, so the responder is its own
+    // animator.
+    return self;
+}
 
 - (void) encodeWithCoder: (NSCoder *) coder {
     if (coder.allowsKeyedCoding) {
@@ -51,8 +59,30 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return self;
 }
 
+- (void) dealloc {
+    [_touchBar release];
+    [_userActivity release];
+    [super dealloc];
+}
+
 - (NSResponder *) nextResponder {
     return _nextResponder;
+}
+
+- (NSTouchBar *) touchBar {
+    if (_touchBar == nil)
+        _touchBar = [[self makeTouchBar] retain];
+    return _touchBar;
+}
+
+- (void) setTouchBar: (NSTouchBar *) touchBar {
+    [touchBar retain];
+    [_touchBar release];
+    _touchBar = touchBar;
+}
+
+- (NSTouchBar *) makeTouchBar {
+    return nil;
 }
 
 - (NSMenu *) menu {
@@ -108,30 +138,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 [self doCommandBySelector: NSSelectorFromString([selectorNames
                                                    objectAtIndex: j])];
             }
+        } else if ([self respondsToSelector: @selector(insertText:replacementRange:)]) {
+            string = [event characters];
+            if ([string length] > 0) {
+                [(id)self insertText: string replacementRange: NSMakeRange(NSNotFound, 0)];
+            }
         } else if ([self respondsToSelector: @selector(insertText:)]) {
             string = [event characters];
 
-            if ([string length] >
-                0) { // FIX THIS IN APPKIT shouldnt get 0 length
-
-                unsigned j, length = [string length];
-                unichar buffer[length];
-
-                [string getCharacters: buffer];
-                for (j = 0; j < length; j++) {
-                    unichar check = buffer[j];
-
-                    // Filter non char codes - Apple functions keys and ctrl
-                    // chars
-                    if (check >= NSUpArrowFunctionKey &&
-                        check <= NSModeSwitchFunctionKey)
-                        check = ' ';
-                    else if (check < ' ')
-                        check = ' ';
-
-                    buffer[j] = check;
-                }
-                string = [NSString stringWithCharacters: buffer length: length];
+            if ([string length] > 0) {
                 [self insertText: string];
             }
         }
@@ -239,7 +254,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         didPresentSelector: (SEL) selector
                contextInfo: (void *) info
 {
-    NSUnimplementedMethod();
+    // No document-modal sheets: the error is presented application-modally,
+    // then the delegate gets -didPresentErrorWithRecovery:contextInfo:.
+    BOOL recovered = [self presentError: error];
+    if (delegate != nil && selector != NULL)
+        ((void (*)(id, SEL, BOOL, void *)) objc_msgSend)(delegate, selector, recovered, info);
 }
 
 - (void) flagsChanged: (NSEvent *) event {
@@ -259,6 +278,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) scrollWheel: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) magnifyWithEvent: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) rotateWithEvent: (NSEvent *) event {
     [_nextResponder performSelector: _cmd withObject: event];
 }
 
@@ -298,7 +325,52 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [_nextResponder performSelector: _cmd withObject: event];
 }
 
+- (void) otherMouseUp: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) otherMouseDown: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
+- (void) otherMouseDragged: (NSEvent *) event {
+    [_nextResponder performSelector: _cmd withObject: event];
+}
+
 - (void) noop: sender {
+}
+
+- (void) invalidateRestorableState {
+}
+
++ (NSArray *) restorableStateKeyPaths {
+    return [NSArray array];
+}
+
+- (void) encodeRestorableStateWithCoder: (NSCoder *) coder {
+}
+
+- (void) encodeRestorableStateWithCoder: (NSCoder *) coder backgroundQueue: (NSOperationQueue *) queue {
+    [self encodeRestorableStateWithCoder: coder];
+}
+
+- (void) restoreStateWithCoder: (NSCoder *) coder {
+}
+
+- (NSUserActivity *) userActivity {
+    return _userActivity;
+}
+
+- (void) setUserActivity: (NSUserActivity *) userActivity {
+    [userActivity retain];
+    [_userActivity release];
+    _userActivity = userActivity;
+}
+
+- (void) updateUserActivityState: (NSUserActivity *) userActivity {
+}
+
+- (void) restoreUserActivityState: (NSUserActivity *) userActivity {
 }
 
 @end

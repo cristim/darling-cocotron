@@ -17,10 +17,15 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,DAMAGES OR OTHER LIABILITY,WHETHER IN
 AN ACTION OF CONTRACT,TORT OR OTHERWISE,ARISING FROM,OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#include <limits.h>
+
 #import "CGConversions.h"
 #import <CoreGraphics/CGContext.h>
+#import <CoreGraphics/CoreGraphicsPrivate.h>
 #import <Onyx2D/O2Context.h>
 #import <Onyx2D/O2MutablePath.h>
+#include <stdint.h>
+#include <stdlib.h>
 
 CGContextRef CGContextRetain(CGContextRef context) {
     return (CGContextRef)O2ContextRetain((O2ContextRef)context);
@@ -32,6 +37,10 @@ void CGContextRelease(CGContextRef context) {
 
 void CGContextSetAllowsAntialiasing(CGContextRef context, bool yesOrNo) {
     O2ContextSetAllowsAntialiasing((O2ContextRef)context, yesOrNo);
+}
+
+bool CGContextGetAllowsAntialiasing(CGContextRef context) {
+    return O2ContextGetAllowsAntialiasing((O2ContextRef)context);
 }
 
 void CGContextBeginTransparencyLayer(CGContextRef context,
@@ -364,6 +373,10 @@ void CGContextSetShouldSmoothFonts(CGContextRef context, bool yesOrNo) {
     O2ContextSetShouldSmoothFonts((O2ContextRef)context, yesOrNo);
 }
 
+bool CGContextGetShouldSmoothFonts(CGContextRef context) {
+    return O2ContextGetShouldSmoothFonts((O2ContextRef)context);
+}
+
 void CGContextSetLineWidth(CGContextRef context, CGFloat width) {
     O2ContextSetLineWidth((O2ContextRef)context, width);
 }
@@ -566,6 +579,18 @@ void CGContextSetAllowsFontSmoothing(CGContextRef context,
                                     allowsFontSmoothing);
 }
 
+bool CGContextGetAllowsFontSmoothing(CGContextRef context) {
+    return O2ContextGetAllowsFontSmoothing((O2ContextRef) context);
+}
+
+void CGContextSetFontSmoothingStyle(CGContextRef context, uint32_t style) {
+    O2ContextSetFontSmoothingStyle((O2ContextRef) context, style);
+}
+
+uint32_t CGContextGetFontSmoothingStyle(CGContextRef context) {
+    return O2ContextGetFontSmoothingStyle((O2ContextRef) context);
+}
+
 void CGContextSetAllowsFontSubpixelQuantization(
         CGContextRef context, bool allowsFontSubpixelQuantization)
 {
@@ -613,9 +638,38 @@ void CGContextDrawTiledImage(CGContextRef c, CGRect rect, CGImageRef image)
     printf("STUB %s\n", __PRETTY_FUNCTION__);
 }
 
-void CGContextShowGlyphsAtPositions(CGContextRef c,
-                                    const CGGlyph * glyphs, const CGPoint * Lpositions,
-                                    size_t count)
+void CGContextShowGlyphsAtPositions(CGContextRef context,
+                                    const CGGlyph *glyphs,
+                                    const CGPoint *positions, size_t count)
 {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
+    if (context == NULL || glyphs == NULL || positions == NULL || count == 0 ||
+        count > UINT_MAX || count > SIZE_MAX / sizeof(CGSize))
+        return;
+
+    CGSize *advances = malloc(count * sizeof(*advances));
+    if (advances == NULL)
+        return;
+    size_t i;
+
+    for (i = 0; i + 1 < count; i++) {
+        advances[i].width = positions[i + 1].x - positions[i].x;
+        advances[i].height = positions[i + 1].y - positions[i].y;
+    }
+
+    // Deliberate approximation: positions do not carry the last glyph's own
+    // advance, so the text position ends at positions[count - 1], not past it.
+    advances[count - 1] = CGSizeMake(0, 0);
+
+    // positions[0] shifts the whole run, so it cannot become an advance. It is
+    // in text space like the advances, hence the text matrix.
+    CGPoint origin = CGContextGetTextPosition(context);
+    CGSize offset = CGSizeApplyAffineTransform(
+            CGSizeMake(positions[0].x, positions[0].y),
+            CGContextGetTextMatrix(context));
+
+    CGContextSetTextPosition(context, origin.x + offset.width,
+                             origin.y + offset.height);
+    CGContextShowGlyphsWithAdvances(context, glyphs, advances,
+                                    (unsigned) count);
+    free(advances);
 }

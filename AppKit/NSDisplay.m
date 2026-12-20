@@ -22,6 +22,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSRaise.h>
 #import <AppKit/NSColorList.h>
 
+// Handling this source is what makes -[NSRunLoop runMode:beforeDate:] return
+// for a posted event; timers alone never end it.
+static void eventPosted(void *info) {}
+
 @implementation NSDisplay
 
 + (void) initialize {
@@ -47,6 +51,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     if ([self class] != [NSDisplay class]) {
         // Initializing a concrete subclass.
         _eventQueue = [NSMutableArray new];
+        CFRunLoopSourceContext context = {.version = 0, .perform = eventPosted};
+        _eventSource = CFRunLoopSourceCreate(NULL, 0, &context);
+        CFRunLoopAddSource(CFRunLoopGetMain(), _eventSource,
+                           kCFRunLoopCommonModes);
         return self;
     }
 
@@ -61,8 +69,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
          [appKitBundle pathsForResourcesOfType: @"backend"
                                    inDirectory: @"Backends"]) {
         NSBundle *backendBundle = [NSBundle bundleWithPath: path];
-        if ([backendBundle load]) {
+        NSError *error = nil;
+        if ([backendBundle loadAndReturnError: &error]) {
             [backends addObject: backendBundle];
+        } else {
+            NSLog(@"AppKit: Failed to load backend at %@: %@", path, error);
         }
     }
 
@@ -92,6 +103,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     [backends release];
     return nil;
+}
+
+- (void) dealloc {
+    if (_eventSource != NULL) {
+        CFRunLoopSourceInvalidate(_eventSource);
+        CFRelease(_eventSource);
+    }
+    [super dealloc];
 }
 
 - (NSArray<NSScreen *> *) screens {
@@ -158,16 +177,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     [[NSRunLoop currentRunLoop] runMode: mode beforeDate: untilDate];
 
-    while (result == nil && [_eventQueue count] > 0) {
-        NSEvent *event = _eventQueue[0];
+    // Scan for the first event of a wanted type. Events that do not match stay
+    // queued: AppKit's contract is that nextEventMatchingMask: returns only
+    // what was asked for and leaves the rest for the main loop, but removing
+    // them here destroyed every other pending event whenever a caller asked
+    // for a narrow mask - a tracking loop asking for NSLeftMouseUpMask would
+    // silently discard queued key events.
+    NSUInteger i, count = [_eventQueue count];
+    for (i = 0; i < count; i++) {
+        NSEvent *event = _eventQueue[i];
 
-        if (!(NSEventMaskFromType([event type]) & mask)) {
-            [_eventQueue removeObjectAtIndex: 0];
-        } else {
+        if (NSEventMaskFromType([event type]) & mask) {
             result = [[event retain] autorelease];
 
             if (dequeue)
-                [_eventQueue removeObjectAtIndex: 0];
+                [_eventQueue removeObjectAtIndex: i];
+            break;
         }
     }
 
@@ -192,19 +217,41 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         }
     }
 
+    // The mask selects which events to drop, so it has to be tested against
+    // each candidate. Testing it against the stop marker makes the test
+    // constant for the whole scan, so a coalescing call drops every earlier
+    // event whatever its type - and the periodic-event coalescer wipes queued
+    // key and mouse events on every tick.
     while (--count >= 0) {
-        if (NSEventMaskFromType([event type]) & mask) {
+        if (NSEventMaskFromType([_eventQueue[count] type]) & mask) {
             [_eventQueue removeObjectAtIndex: count];
         }
     }
 }
 
 - (void) postEvent: (NSEvent *) event atStart: (BOOL) atStart {
+    if (!atStart && [NSEvent isMouseCoalescingEnabled]) {
+        NSEventType type = [event type];
+        if (type == NSMouseMoved || type == NSLeftMouseDragged ||
+            type == NSRightMouseDragged || type == NSOtherMouseDragged) {
+            NSInteger count = [_eventQueue count];
+            if (count > 0) {
+                NSEvent *last = [_eventQueue objectAtIndex: count - 1];
+                if ([last type] == type && [last window] == [event window]) {
+                    [_eventQueue replaceObjectAtIndex: count - 1 withObject: event];
+                    return;
+                }
+            }
+        }
+    }
+
     if (atStart) {
         [_eventQueue insertObject: event atIndex: 0];
     } else {
         [_eventQueue addObject: event];
     }
+    CFRunLoopSourceSignal(_eventSource);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
 - (BOOL) containsAndRemovePeriodicEvents {
@@ -249,6 +296,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (NSArray *) fontTypefacesForFamilyName: (NSString *) name {
+    NSInvalidAbstractInvocation();
+    return nil;
+}
+
+- (NSString *) fontFamilyNameForGenericFamily: (NSString *) generic {
     NSInvalidAbstractInvocation();
     return nil;
 }

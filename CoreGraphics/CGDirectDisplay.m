@@ -20,16 +20,20 @@
 #import <AppKit/NSDisplay.h>
 #import <AppKit/NSScreen.h>
 #import <CoreGraphics/CGDirectDisplay.h>
+#import <CoreGraphics/CGColorSpace.h>
 #import <CoreGraphics/CGError.h>
 #import <IOKit/graphics/IOGraphicsLib.h>
 #import <IOKit/graphics/IOGraphicsTypes.h>
 #include <dlfcn.h>
+#import <CoreFoundation/CFUUID.h>
+
 
 // not sure what type or value this has
 unsigned int kCGDisplayPixelHeight = kCGDisplayHeight;
 unsigned int kCGDisplayPixelWidth = kCGDisplayWidth;
 
 const CFStringRef kCGDisplayProductNameKey = CFSTR("kCGDisplayProductNameKey");
+const CFStringRef kCGDisplayShowDuplicateLowResolutionModes = CFSTR("kCGDisplayShowDuplicateLowResolutionModes");
 
 CGError CGCaptureAllDisplays(void) {
     return kCGErrorSuccess;
@@ -41,24 +45,31 @@ CGError CGReleaseAllDisplays(void) {
 
 // Our platform abstraction is in AppKit
 static NSDisplay *currentDisplay(void) {
+    Class appCls = NSClassFromString(@"NSApplication");
+    if (!appCls)
+        return nil;
+
     Class cls = NSClassFromString(@"NSDisplay");
+    if (!cls)
+        return nil;
 
-    if (!cls) {
-        if (dlopen("/System/Library/Frameworks/AppKit.framework/Versions/C/"
-                   "AppKit",
-                   RTLD_LAZY | RTLD_GLOBAL) != NULL)
-            cls = NSClassFromString(@"NSDisplay");
+    @try {
+        return [cls currentDisplay];
     }
-
-    return [cls currentDisplay];
+    @catch (id exception) {
+        return nil;
+    }
 }
+
 
 CGDirectDisplayID CGMainDisplayID(void) {
     NSDisplay *display = currentDisplay();
     if (!display)
-        return kCGErrorInvalidConnection;
+        return 1;
 
     NSArray<NSScreen *> *screens = [display screens];
+    if ([screens count] == 0)
+        return 1;
 
     for (int i = 0; i < [screens count]; i++) {
         if (!NSIsEmptyRect([[screens objectAtIndex: i] frame])) {
@@ -66,7 +77,7 @@ CGDirectDisplayID CGMainDisplayID(void) {
         }
     }
 
-    return kCGNullDirectDisplay;
+    return 1;
 }
 
 CGError CGGetOnlineDisplayList(uint32_t maxDisplays,
@@ -74,8 +85,12 @@ CGError CGGetOnlineDisplayList(uint32_t maxDisplays,
                                uint32_t *displayCount)
 {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return kCGErrorInvalidConnection;
+    if (!display || [[display screens] count] == 0) {
+        *displayCount = 1;
+        if (maxDisplays > 0 && onlineDisplays)
+            onlineDisplays[0] = 1;
+        return kCGErrorSuccess;
+    }
 
     NSArray<NSScreen *> *screens = [display screens];
     const CGDirectDisplayID mainDisplay = CGMainDisplayID();
@@ -85,13 +100,13 @@ CGError CGGetOnlineDisplayList(uint32_t maxDisplays,
     // Main display should be the first returned
     if (mainDisplay != kCGNullDirectDisplay) {
         (*displayCount)++;
-        if (maxDisplays > 0)
+        if (maxDisplays > 0 && onlineDisplays)
             onlineDisplays[0] = mainDisplay;
     }
 
     for (int i = 0; i < [screens count]; i++) {
         if ((i + 1) != mainDisplay) {
-            if (*displayCount < maxDisplays)
+            if (*displayCount < maxDisplays && onlineDisplays)
                 onlineDisplays[*displayCount] = i + 1;
             (*displayCount)++;
         }
@@ -102,26 +117,35 @@ CGError CGGetOnlineDisplayList(uint32_t maxDisplays,
 
 size_t CGDisplayPixelsHigh(CGDirectDisplayID displayIndex) {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return kCGErrorInvalidConnection;
+    if (!display || [[display screens] count] == 0)
+        return (displayIndex == 1) ? 1080 : 0;
 
     NSArray<NSScreen *> *screens = [display screens];
     if (displayIndex > [screens count] || displayIndex <= 0)
         return 0;
 
-    return NSHeight([[screens objectAtIndex: displayIndex - 1] frame]);
+    // Device pixels, not points. NSScreen.frame is in points, and CGDisplayBounds
+    // reports points, so returning the frame size here halved the value on a 2x
+    // display and any caller sizing a bitmap from CGDisplayPixelsWide got half the
+    // pixels it asked for.
+    NSScreen *screen = [screens objectAtIndex: displayIndex - 1];
+    CGFloat scale = [screen backingScaleFactor];
+    return (size_t) lround(NSHeight([screen frame]) * scale);
 }
 
 size_t CGDisplayPixelsWide(CGDirectDisplayID displayIndex) {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return kCGErrorInvalidConnection;
+    if (!display || [[display screens] count] == 0)
+        return (displayIndex == 1) ? 1920 : 0;
 
     NSArray<NSScreen *> *screens = [display screens];
     if (displayIndex > [screens count] || displayIndex <= 0)
         return 0;
 
-    return NSWidth([[screens objectAtIndex: displayIndex - 1] frame]);
+    // Device pixels, not points; see CGDisplayPixelsHigh.
+    NSScreen *screen = [screens objectAtIndex: displayIndex - 1];
+    CGFloat scale = [screen backingScaleFactor];
+    return (size_t) lround(NSWidth([screen frame]) * scale);
 }
 
 CGError CGGetActiveDisplayList(uint32_t maxDisplays,
@@ -129,15 +153,19 @@ CGError CGGetActiveDisplayList(uint32_t maxDisplays,
                                uint32_t *displayCount)
 {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return kCGErrorInvalidConnection;
+    if (!display || [[display screens] count] == 0) {
+        *displayCount = 1;
+        if (maxDisplays > 0 && activeDisplays)
+            activeDisplays[0] = 1;
+        return kCGErrorSuccess;
+    }
 
     NSArray<NSScreen *> *screens = [display screens];
 
     *displayCount = 0;
     for (int i = 0; i < [screens count]; i++) {
         if (!NSIsEmptyRect([[screens objectAtIndex: i] frame])) {
-            if (*displayCount < maxDisplays)
+            if (*displayCount < maxDisplays && activeDisplays)
                 activeDisplays[*displayCount] = i + 1;
             (*displayCount)++;
         }
@@ -214,12 +242,15 @@ CGError CGDisplayRelease(CGDirectDisplayID display) {
 
 CGRect CGDisplayBounds(CGDirectDisplayID displayIndex) {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return NSZeroRect;
+    if (!display || [[display screens] count] == 0) {
+        if (displayIndex == 1)
+            return CGRectMake(0, 0, 1920, 1080);
+        return CGRectZero;
+    }
 
     NSArray<NSScreen *> *screens = [display screens];
     if (displayIndex > [screens count] || displayIndex <= 0)
-        return NSZeroRect;
+        return CGRectZero;
 
     return [[screens objectAtIndex: displayIndex - 1] frame];
 }
@@ -259,20 +290,74 @@ Boolean CGDisplayIsMain(CGDirectDisplayID display) {
     return display == 1;
 }
 
+uint32_t CGDisplayUnitNumber(CGDirectDisplayID display) {
+    return (display > 0) ? (display - 1) : 0;
+}
+
+boolean_t CGDisplayUsesOpenGLAcceleration(CGDirectDisplayID display) {
+    return TRUE;
+}
+
 CGDirectDisplayID CGDisplayMirrorsDisplay(CGDirectDisplayID display) {
-    // STUB!
-    // TODO: Get this from XRandR
     return kCGNullDirectDisplay;
+}
+
+static NSDictionary *defaultDisplayMode(void) {
+    static dispatch_once_t onceToken;
+    static NSDictionary *cachedMode = nil;
+    dispatch_once(&onceToken, ^{
+        unsigned int width = 1920, height = 1080;
+        const char *dispEnv = getenv("DISPLAY");
+        if (dispEnv && dispEnv[0]) {
+            void *x11 = dlopen("/usr/lib/native/libX11.so.6", RTLD_LAZY);
+            if (!x11) x11 = dlopen("libX11.so.6", RTLD_LAZY);
+            if (x11) {
+                typedef void* (*XOpenDisplay_fn)(const char*);
+                typedef int (*XDefaultScreen_fn)(void*);
+                typedef int (*XDisplayWidth_fn)(void*, int);
+                typedef int (*XDisplayHeight_fn)(void*, int);
+                typedef int (*XCloseDisplay_fn)(void*);
+                XOpenDisplay_fn xopen = (XOpenDisplay_fn)dlsym(x11, "XOpenDisplay");
+                XDefaultScreen_fn xdef = (XDefaultScreen_fn)dlsym(x11, "XDefaultScreen");
+                XDisplayWidth_fn xw = (XDisplayWidth_fn)dlsym(x11, "XDisplayWidth");
+                XDisplayHeight_fn xh = (XDisplayHeight_fn)dlsym(x11, "XDisplayHeight");
+                XCloseDisplay_fn xclose = (XCloseDisplay_fn)dlsym(x11, "XCloseDisplay");
+                if (xopen && xdef && xw && xh && xclose) {
+                    void *d = xopen(dispEnv);
+                    if (d) {
+                        int s = xdef(d);
+                        width = xw(d, s);
+                        height = xh(d, s);
+                        xclose(d);
+                    }
+                }
+                dlclose(x11);
+            }
+        }
+        cachedMode = [@{
+            @"Width": @(width),
+            @"Height": @(height),
+            @"PixelWidth": @(width),
+            @"PixelHeight": @(height),
+            @"Depth": @24,
+            @"RefreshRate": @60.0,
+            @"IOFlags": @(0x00000007),
+            @"UsableForDesktopGUI": @YES
+        } retain];
+    });
+    return cachedMode;
 }
 
 CGDisplayModeRef CGDisplayCopyDisplayMode(CGDirectDisplayID displayId) {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return NULL;
-
-    NSDictionary *dict = [[display currentModeForScreen: displayId - 1] retain];
-
-    return (CGDisplayModeRef) dict;
+    NSDictionary *dict = nil;
+    if (display) {
+        dict = [display currentModeForScreen: displayId - 1];
+    }
+    if (!dict || [dict count] == 0) {
+        dict = defaultDisplayMode();
+    }
+    return (CGDisplayModeRef) [dict retain];
 }
 
 void CGDisplayModeRelease(CGDisplayModeRef mode) {
@@ -301,6 +386,13 @@ double CGDisplayModeGetRefreshRate(CGDisplayModeRef mode) {
     return [[dict valueForKey: @"RefreshRate"] doubleValue];
 }
 
+#ifndef IO32BitDirectPixels
+#define IO32BitDirectPixels "--------RRRRRRRRGGGGGGGGBBBBBBBB"
+#endif
+#ifndef IO16BitDirectPixels
+#define IO16BitDirectPixels "-RRRRRGGGGGBBBBB"
+#endif
+
 CFStringRef CGDisplayModeCopyPixelEncoding(CGDisplayModeRef mode) {
     NSDictionary *dict = (NSDictionary *) mode;
     unsigned depth = [[dict valueForKey: @"Depth"] unsignedIntValue];
@@ -308,11 +400,11 @@ CFStringRef CGDisplayModeCopyPixelEncoding(CGDisplayModeRef mode) {
     switch (depth) {
     case 24:
     case 32:
-        return CFSTR(IO32BitDirectPixels);
+        return (CFStringRef) CFRetain(CFSTR(IO32BitDirectPixels));
     case 16:
-        return CFSTR(IO16BitDirectPixels);
+        return (CFStringRef) CFRetain(CFSTR(IO16BitDirectPixels));
     default:
-        return CFSTR("");
+        return (CFStringRef) CFRetain(CFSTR(""));
     }
 }
 
@@ -320,9 +412,14 @@ CFArrayRef CGDisplayCopyAllDisplayModes(CGDirectDisplayID displayIndex,
                                         CFDictionaryRef options)
 {
     NSDisplay *display = currentDisplay();
-    if (!display)
-        return NULL;
-    return (CFArrayRef)[[display modesForScreen: displayIndex - 1] retain];
+    NSArray *modes = nil;
+    if (display) {
+        modes = [display modesForScreen: displayIndex - 1];
+    }
+    if (!modes || [modes count] == 0) {
+        modes = @[ defaultDisplayMode() ];
+    }
+    return (CFArrayRef)[modes retain];
 }
 
 CGError CGDisplaySetDisplayMode(CGDirectDisplayID displayId,
@@ -354,8 +451,6 @@ static NSData *edidForDisplay(CGDirectDisplayID displayId) {
 }
 
 CGSize CGDisplayScreenSize(CGDirectDisplayID display) {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-
     NSData *edid = edidForDisplay(display);
 
     if (!edid) {
@@ -469,12 +564,18 @@ CGError CGWarpMouseCursorPosition(CGPoint newCursorPosition) {
     return kCGErrorSuccess;
 }
 
+CGError CGDisplayMoveCursorToPoint(CGDirectDisplayID displayID, CGPoint newCursorPosition) {
+    return CGWarpMouseCursorPosition(newCursorPosition);
+}
+
 CGError CGAssociateMouseAndMouseCursorPosition(boolean_t connected) {
     NSDisplay *display = currentDisplay();
     if (!display)
         return kCGErrorInvalidConnection;
 
-    [display grabMouse: connected];
+    // connected == false means cursor is disconnected from mouse (grab/relative mode).
+    // connected == true means normal desktop cursor operation.
+    [display grabMouse: !connected];
     return kCGErrorSuccess;
 }
 
@@ -498,5 +599,92 @@ CFDictionaryRef CGDisplayCurrentMode(CGDirectDisplayID display) {
 }
 
 size_t CGDisplayModeGetPixelWidth(CGDisplayModeRef mode) {
+    NSDictionary *dict = (NSDictionary *) mode;
+    NSNumber *pixelWidth = [dict valueForKey: @"PixelWidth"];
+    if (pixelWidth)
+        return [pixelWidth unsignedIntValue];
+    return CGDisplayModeGetWidth(mode);
+}
+
+size_t CGDisplayModeGetPixelHeight(CGDisplayModeRef mode) {
+    NSDictionary *dict = (NSDictionary *) mode;
+    NSNumber *pixelHeight = [dict valueForKey: @"PixelHeight"];
+    if (pixelHeight)
+        return [pixelHeight unsignedIntValue];
+    return CGDisplayModeGetHeight(mode);
+}
+
+uint32_t CGDisplayModeGetIOFlags(CGDisplayModeRef mode) {
+    NSDictionary *dict = (NSDictionary *) mode;
+    return [[dict valueForKey: @"IOFlags"] unsignedIntValue];
+}
+
+boolean_t CGDisplayModeIsUsableForDesktopGUI(CGDisplayModeRef mode) {
+    NSDictionary *dict = (NSDictionary *) mode;
+    NSNumber *usable = [dict valueForKey: @"UsableForDesktopGUI"];
+    if (usable)
+        return [usable boolValue];
+    return TRUE;
+}
+
+boolean_t CGDisplayIsActive(CGDirectDisplayID display) {
+    uint32_t count = 0;
+    if (CGGetActiveDisplayList(0, NULL, &count) == kCGErrorSuccess && count > 0) {
+        CGDirectDisplayID *displays = malloc(count * sizeof(CGDirectDisplayID));
+        if (displays) {
+            CGGetActiveDisplayList(count, displays, &count);
+            for (uint32_t i = 0; i < count; i++) {
+                if (displays[i] == display) {
+                    free(displays);
+                    return 1;
+                }
+            }
+            free(displays);
+        }
+    }
+    return (display == CGMainDisplayID());
+}
+
+// The X11 and Wayland backends report no display power state, and a display
+// they list stays drawable, so no display is ever reported asleep.
+boolean_t CGDisplayIsAsleep(CGDirectDisplayID display) {
+    return false;
+}
+
+boolean_t CGDisplayIsBuiltin(CGDirectDisplayID display) {
+    return (display == CGMainDisplayID());
+}
+
+CGColorSpaceRef CGDisplayCopyColorSpace(CGDirectDisplayID display) {
+    return CGColorSpaceCreateDeviceRGB();
+}
+
+int32_t CGDisplayRotation(CGDirectDisplayID display) {
     return 0;
 }
+
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID display) {
+    UInt8 b0 = (display >> 24) & 0xff;
+    UInt8 b1 = (display >> 16) & 0xff;
+    UInt8 b2 = (display >> 8) & 0xff;
+    UInt8 b3 = display & 0xff;
+    return CFUUIDCreateWithBytes(kCFAllocatorDefault,
+        b0, b1, b2, b3,
+        0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+        0x99, 0xaa, 0xbb, 0xcc);
+}
+
+CGDirectDisplayID CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid) {
+    if (!uuid) return CGMainDisplayID();
+    CFUUIDBytes b = CFUUIDGetUUIDBytes(uuid);
+    CGDirectDisplayID id = ((uint32_t)b.byte0 << 24) |
+                           ((uint32_t)b.byte1 << 16) |
+                           ((uint32_t)b.byte2 << 8) |
+                           (uint32_t)b.byte3;
+    if (id == 0) return CGMainDisplayID();
+    return id;
+}
+
+
+
