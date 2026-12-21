@@ -112,6 +112,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // Documented: with automaticallyPreparesContent and a managed object context the initial content is fetched
 // from the context with the fetch predicate; without a context prepareContent creates it.
 - (void) awakeFromNib {
+    NSLog(@"DIAG %@ awakeFromNib automaticallyPreparesContent %d context %@ entityName %@", [self class], (int) [self automaticallyPreparesContent], _managedObjectContext ? @"set" : @"nil", _entityName);
     if (![self automaticallyPreparesContent])
         return;
     if (_managedObjectContext != nil) {
@@ -236,6 +237,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setManagedObjectContext: (NSManagedObjectContext *) context {
+    NSLog(@"DIAG %@ setManagedObjectContext: %@", [self class], context ? NSStringFromClass([context class]) : @"nil");
     if (context != _managedObjectContext) {
         [_managedObjectContext release];
         _managedObjectContext = [context retain];
@@ -324,6 +326,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                     merge: (BOOL) merge
                     error: (NSError **) error
 {
+    NSLog(@"DIAG %@ fetchWithRequest: request %@ entityName %@ context %@", [self class], request ? @"given" : @"nil", _entityName, _managedObjectContext ? NSStringFromClass([_managedObjectContext class]) : @"nil");
     if (_managedObjectContext == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"%@: fetchWithRequest:merge:error: needs a managed object context", [self class]];
@@ -339,6 +342,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // Documented: the fetch happens in the next iteration of the run loop. GUESS: a failed fetch raises there
 // (the documentation says the error is presented as a sheet), and a missing context or entity name raises at once.
 - (void) fetch: (id) sender {
+    NSLog(@"DIAG %@ fetch:", [self class]);
     (void) [self defaultFetchRequest];
     [self performSelector: @selector(_performFetch) withObject: nil afterDelay: 0.0];
 }

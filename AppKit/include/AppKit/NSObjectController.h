@@ -37,18 +37,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - initWithContent: (id) content;
 
 //-(Class)objectClass;
-- (NSString *) entityName;
-- (NSPredicate *) fetchPredicate;
-- (NSManagedObjectContext *) managedObjectContext;
-- (BOOL) usesLazyFetching;
+//-(NSString *)entityName;
+//-(NSPredicate *)fetchPredicate;
+//-(NSManagedObjectContext *)managedObjectContext;
 - (BOOL) isEditable;
 - (BOOL) automaticallyPreparesContent;
 
 //-(void)setObjectClass:(Class)class;
-- (void) setEntityName: (NSString *) name;
-- (void) setFetchPredicate: (NSPredicate *) predicate;
-- (void) setManagedObjectContext: (NSManagedObjectContext *) context;
-- (void) setUsesLazyFetching: (BOOL) flag;
+//-(void)setEntityName:(NSString *)name;
+//-(void)setFetchPredicate:(NSPredicate *)predicate;
+//-(void)setManagedObjectContext:(NSManagedObjectContext *)context;
 - (void) setEditable: (BOOL) flag;
 - (void) setAutomaticallyPreparesContent: (BOOL) flag;
 
@@ -59,16 +57,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (BOOL) canAdd;
 - (BOOL) canRemove;
 //-(void)add:sender;
-- (void) fetch: (id) sender;
+//-(void)fetch:sender;
 //-(void)remove:sender;
 //-(void)removeObject:object;
 
 - (void) prepareContent;
 
-- (NSFetchRequest *) defaultFetchRequest;
-- (BOOL) fetchWithRequest: (NSFetchRequest *) fetchRequest
-                    merge: (BOOL) merge
-                    error: (NSError **) error;
+//-(BOOL)fetchWithRequest:(NSFetchRequest *)fetchRequest merge:(BOOL)merge
+// error:(NSError **)error;
 
 //-(BOOL)validateMenuItem:(NSMenuItem *)menuItem;
 

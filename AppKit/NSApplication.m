@@ -1758,6 +1758,34 @@ static void _hookXcodeDevTools(void)
     [self endSheet: sheet returnCode: NSRunStoppedResponse];
 }
 
+// DIAGNOSIS ONLY (scratch, never for merge): selector names listed in DIAG_NO_SELECTORS (comma separated, BOOL result) answer NO and are logged,
+// to see which of the probes an application sends at launch leaves it without a managed object context; unset: behaves as before.
+static BOOL DiagNoSelector(SEL sel) {
+    const char *list = getenv("DIAG_NO_SELECTORS");
+    if (list == NULL) return NO;
+    NSString *name = NSStringFromSelector(sel);
+    for (NSString *item in [[NSString stringWithUTF8String: list] componentsSeparatedByString: @","])
+        if ([item isEqualToString: name]) return YES;
+    return NO;
+}
+
+- (NSMethodSignature *) methodSignatureForSelector: (SEL) sel {
+    NSMethodSignature *signature = [super methodSignatureForSelector: sel];
+    if (signature == nil && DiagNoSelector(sel))
+        signature = [NSMethodSignature signatureWithObjCTypes: "c@:"];
+    return signature;
+}
+
+- (void) forwardInvocation: (NSInvocation *) invocation {
+    if (DiagNoSelector([invocation selector])) {
+        BOOL no = NO;
+        [invocation setReturnValue: &no];
+        NSLog(@"DIAG selector answered NO: %@", NSStringFromSelector([invocation selector]));
+        return;
+    }
+    [super forwardInvocation: invocation];
+}
+
 - (void) reportException: (NSException *) exception {
     NSLog(@"NSApplication got exception: %@, reason: %@, stack: %@", exception, [exception reason], [exception callStackSymbols]);
 }
