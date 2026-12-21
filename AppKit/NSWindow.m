@@ -594,6 +594,9 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
 - (CGFloat) _shapedCornerRadius;
 @end
 
+// notes-key-diag (local diagnostic): defined near the end of this file, used in -sendEvent: before that
+static void notesKeyDiagButtons(NSView *view, int depth);
+
 @implementation NSWindow
 
 static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen);
