@@ -98,6 +98,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         // _NSManagedProxy (the entity mode proxy of this tree) reads, and a missing key decodes to nil.
         _entityName = [[coder decodeObjectForKey: @"NSEntityName"] copy];
         _fetchPredicate = [[coder decodeObjectForKey: @"NSFetchPredicate"] copy];
+        NSLog(@"DIAG %@ initWithCoder: decoded entityName %@ fetchPredicate %@", [self class], _entityName, _fetchPredicate ? @"set" : @"nil");
 
         _observedKeys = [[NSCountedSet alloc] init];
         _selection =
@@ -236,6 +237,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setManagedObjectContext: (NSManagedObjectContext *) context {
+    NSLog(@"DIAG %@ setManagedObjectContext: %@", [self class], context ? NSStringFromClass([context class]) : @"nil");
     if (context != _managedObjectContext) {
         [_managedObjectContext release];
         _managedObjectContext = [context retain];
@@ -247,6 +249,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setEntityName: (NSString *) name {
+    NSLog(@"DIAG %@ setEntityName: %@ (called, entityName was %@)", [self class], name, _entityName);
     if (name != _entityName) {
         [_entityName release];
         _entityName = [name copy];
@@ -258,6 +261,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setFetchPredicate: (NSPredicate *) predicate {
+    NSLog(@"DIAG %@ setFetchPredicate: %@ (called)", [self class], predicate ? @"set" : @"nil");
     if (predicate != _fetchPredicate) {
         [_fetchPredicate release];
         _fetchPredicate = [predicate copy];
@@ -324,6 +328,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                     merge: (BOOL) merge
                     error: (NSError **) error
 {
+    NSLog(@"DIAG %@ fetchWithRequest: request %@ entityName %@ context %@", [self class], request ? @"given" : @"nil", _entityName, _managedObjectContext ? @"set" : @"nil");
     if (_managedObjectContext == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"%@: fetchWithRequest:merge:error: needs a managed object context", [self class]];

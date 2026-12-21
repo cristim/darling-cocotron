@@ -98,6 +98,7 @@ set(AppKit_sources
 	NSApplication.m
 	NSResponder.m
 	NSColorList.m
+	NameHook.m
 	NSImageRep.m
 	NSImageDrawingCache.m
 	NSRulerView.m
