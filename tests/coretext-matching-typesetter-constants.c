@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <stdio.h>
