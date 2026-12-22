@@ -284,6 +284,31 @@ static uint32_t readWord(const UInt8 *p) {
            ((uint32_t) p[2] << 8) | p[3];
 }
 
+// Whether the triangle of three primaries, given as XYZ in the D50 profile
+// connection space, is more than 85% of the NTSC gamut. A component may be
+// negative: the blue primary of ACES AP0 has a negative Y.
+static bool isWideGamut(const double colorants[3][3]) {
+    // These are the CIE 1931 x,y coordinates of the three primaries.
+    double x[3], y[3];
+    for (unsigned primary = 0; primary < 3; primary++) {
+        const double *c = colorants[primary];
+        double total = c[0] + c[1] + c[2];
+        if (total <= 0)
+            return false;
+        x[primary] = c[0] / total;
+        y[primary] = c[1] / total;
+    }
+
+    double doubleArea = fabs((x[1] - x[0]) * (y[2] - y[0]) -
+                             (x[2] - x[0]) * (y[1] - y[0]));
+    // CIE 1931 triangle for ITU-R BT.470 system M: R(0.67, 0.33),
+    // G(0.21, 0.71), B(0.14, 0.08). Wide gamut uses the 85% threshold
+    // documented for CGColorSpaceIsWideGamutRGB.
+    double ntscDoubleArea = (0.67 - 0.14) * (0.71 - 0.08) -
+                            (0.21 - 0.14) * (0.33 - 0.08);
+    return doubleArea > 0.85 * ntscDoubleArea;
+}
+
 bool O2ICCProfileIsWideGamutRGB(CFDataRef profile) {
     if (profile == NULL)
         return false;
@@ -299,9 +324,8 @@ bool O2ICCProfileIsWideGamutRGB(CFDataRef profile) {
         return false;
 
     // ICC.1 gives the colorants in the D50 profile connection space.
-    // These are the CIE 1931 x,y coordinates of the three primaries.
     const char *names[] = {"rXYZ", "gXYZ", "bXYZ"};
-    double x[3], y[3];
+    double colorants[3][3];
     for (unsigned primary = 0; primary < 3; primary++) {
         const UInt8 *colorant = NULL;
         for (uint32_t i = 0; i < tagCount; i++) {
@@ -317,24 +341,41 @@ bool O2ICCProfileIsWideGamutRGB(CFDataRef profile) {
         }
         if (colorant == NULL)
             return false;
-        double X = (int32_t)readWord(colorant);
-        double Y = (int32_t)readWord(colorant + 4);
-        double Z = (int32_t)readWord(colorant + 8);
-        double total = X + Y + Z;
-        if (total <= 0 || X < 0 || Y < 0)
-            return false;
-        x[primary] = X / total;
-        y[primary] = Y / total;
+        for (unsigned i = 0; i < 3; i++)
+            colorants[primary][i] = (int32_t)readWord(colorant + 4 * i);
     }
 
-    double doubleArea = fabs((x[1] - x[0]) * (y[2] - y[0]) -
-                             (x[2] - x[0]) * (y[1] - y[0]));
-    // CIE 1931 triangle for ITU-R BT.470 system M: R(0.67, 0.33),
-    // G(0.21, 0.71), B(0.14, 0.08). Wide gamut uses the 85% threshold
-    // documented for CGColorSpaceIsWideGamutRGB.
-    double ntscDoubleArea = (0.67 - 0.14) * (0.71 - 0.08) -
-                            (0.21 - 0.14) * (0.33 - 0.08);
-    return doubleArea > 0.85 * ntscDoubleArea;
+    return isWideGamut(colorants);
+}
+
+// The linearized Bradford cone response (ICC.1, Annex E) of an XYZ color.
+static void bradfordCone(const double xyz[3], double cone[3]) {
+    cone[0] = 0.8951 * xyz[0] + 0.2664 * xyz[1] - 0.1614 * xyz[2];
+    cone[1] = -0.7502 * xyz[0] + 1.7135 * xyz[1] + 0.0367 * xyz[2];
+    cone[2] = 0.0389 * xyz[0] - 0.0685 * xyz[1] + 1.0296 * xyz[2];
+}
+
+bool O2CalibratedRGBIsWideGamut(const double matrix[9], const double whitePoint[3]) {
+    // The matrix is relative to the space's white point; adapt its primaries to
+    // D50, as the colorants of an ICC profile are.
+    static const double d50[3] = {0.9642, 1.0, 0.8249};
+    double source[3], destination[3];
+    bradfordCone(whitePoint, source);
+    bradfordCone(d50, destination);
+    if (source[0] <= 0 || source[1] <= 0 || source[2] <= 0)
+        return false;
+
+    double colorants[3][3];
+    for (unsigned primary = 0; primary < 3; primary++) {
+        double cone[3];
+        bradfordCone(matrix + 3 * primary, cone);
+        for (unsigned i = 0; i < 3; i++)
+            cone[i] *= destination[i] / source[i];
+        colorants[primary][0] = 0.9869929 * cone[0] - 0.1470543 * cone[1] + 0.1599627 * cone[2];
+        colorants[primary][1] = 0.4323053 * cone[0] + 0.5183603 * cone[1] + 0.0492912 * cone[2];
+        colorants[primary][2] = -0.0085287 * cone[0] + 0.0400428 * cone[1] + 0.9684867 * cone[2];
+    }
+    return isWideGamut(colorants);
 }
 
 // Text without the NUL padding that may follow it.

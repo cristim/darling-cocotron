@@ -42,7 +42,13 @@ CFDataRef O2ColorProfileCopyICCData(const O2ColorProfile *profile,
 // the profile is malformed or has no description. The caller releases it.
 CFStringRef O2ICCProfileCopyDescription(CFDataRef profile);
 
-// Tests the gamut of an ICC RGB matrix profile from its PCS colorants.
+// Tests the gamut of an ICC RGB matrix profile from its PCS colorants: true for
+// more than 85% of the NTSC gamut. A profile without the three colorant tags (a
+// LUT-only one) gives false.
 bool O2ICCProfileIsWideGamutRGB(CFDataRef profile);
+
+// The same test for a calibrated RGB space (PDF 1.7 CalRGB): the matrix holds the
+// XYZ of the red, green and blue primaries in turn, relative to whitePoint.
+bool O2CalibratedRGBIsWideGamut(const double matrix[9], const double whitePoint[3]);
 
 #endif
