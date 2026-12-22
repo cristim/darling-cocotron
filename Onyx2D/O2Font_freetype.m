@@ -279,6 +279,18 @@ static void addAppFont(FcConfig *config, NSString *name) {
     addFontFile(config, path);
 }
 
+// A string or an array of strings in Info.plist, each a font file path relative to the bundle's resources.
+static void addAppFontsListedUnderKey(FcConfig *config, NSString *key) {
+    id listed = [[NSBundle mainBundle] objectForInfoDictionaryKey: key];
+    if ([listed isKindOfClass: [NSString class]]) {
+        addAppFont(config, listed);
+    } else if ([listed isKindOfClass: [NSArray class]]) {
+        for (NSString *path in listed) {
+            addAppFont(config, path);
+        }
+    }
+}
+
 #ifdef DARLING
 // fontconfig runs on the host: it expands "~" and the XDG cache directory
 // from a HOME that names the guest's home directory, which does not exist on
@@ -345,15 +357,8 @@ FcConfig *O2FontSharedFontConfig() {
         fontConfig = FcInitLoadConfigAndFonts();
 #endif
 
-        id appFontsPath = [[NSBundle mainBundle]
-                objectForInfoDictionaryKey: @"ATSApplicationFontsPath"];
-        if ([appFontsPath isKindOfClass: [NSString class]]) {
-            addAppFont(fontConfig, appFontsPath);
-        } else if ([appFontsPath isKindOfClass: [NSArray class]]) {
-            for (NSString *path in appFontsPath) {
-                addAppFont(fontConfig, path);
-            }
-        }
+        addAppFontsListedUnderKey(fontConfig, @"ATSApplicationFontsPath");
+        addAppFontsListedUnderKey(fontConfig, @"UIAppFonts");
     }
 
     return fontConfig;

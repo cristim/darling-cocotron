@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// CTFontManagerRegisterFontsForURL and ATSApplicationFontsPath.
+// CTFontManagerRegisterFontsForURL, ATSApplicationFontsPath and UIAppFonts.
 // Usage: coretext-font-manager-register-url FIXTURE_DIRECTORY SCRATCH_DIRECTORY
 // FIXTURE_DIRECTORY holds DarlingVerticalTest.ttf (generate-vertical-font.py), a font no system
 // has installed. Error codes: black-box observation on macOS 26.7.3.
@@ -43,8 +43,8 @@ static void expectError(CFErrorRef error, CFIndex code, const char *what) {
     CFRelease(error);
 }
 
-// The test re-runs itself inside a bundle whose Info.plist names the font in ATSApplicationFontsPath.
-static int bundleCase(NSString *fixture, NSString *scratch, const char *self) {
+// The test re-runs itself inside a bundle whose Info.plist names the font under KEY.
+static int bundleCase(NSString *fixture, NSString *scratch, const char *self, NSString *key, id value) {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *app = [scratch stringByAppendingPathComponent: @"Fonts.app"];
     NSString *macos = [app stringByAppendingPathComponent: @"Contents/MacOS"];
@@ -60,7 +60,7 @@ static int bundleCase(NSString *fixture, NSString *scratch, const char *self) {
                         error: NULL], "copy font");
     NSDictionary *info = @{ @"CFBundleExecutable": @"probe", @"CFBundleIdentifier": @"test.fonts",
                             @"CFBundlePackageType": @"APPL",
-                            @"ATSApplicationFontsPath": @"AppFonts" };
+                            key: value };
     expect([info writeToFile: [app stringByAppendingPathComponent: @"Contents/Info.plist"] atomically: NO],
            "write Info.plist");
     NSTask *task = [[NSTask alloc] init];
@@ -68,7 +68,7 @@ static int bundleCase(NSString *fixture, NSString *scratch, const char *self) {
     [task setArguments: @[ @"bundle-child" ]];
     [task launch];
     [task waitUntilExit];
-    expect([task terminationStatus] == 0, "a font in ATSApplicationFontsPath is registered at launch");
+    expect([task terminationStatus] == 0, [[NSString stringWithFormat: @"a font in %@ is registered at launch", key] UTF8String]);
     [task release];
     return 0;
 }
@@ -105,7 +105,8 @@ int main(int argc, char **argv) {
 
         expect(!CTFontManagerRegisterFontsForURL((CFURLRef) [NSURL URLWithString: @"http://example.invalid/a.ttf"],
                                                  kCTFontManagerScopeProcess, NULL), "NULL error is allowed");
-        bundleCase(fixture, scratch, argv[0]);
+        bundleCase(fixture, scratch, argv[0], @"ATSApplicationFontsPath", @"AppFonts");
+        bundleCase(fixture, scratch, argv[0], @"UIAppFonts", @[ @"AppFonts/DarlingVerticalTest.ttf" ]);
     }
     if (failures == 0) puts("PASS");
     return failures ? 1 : 0;
