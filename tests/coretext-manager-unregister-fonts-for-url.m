@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework CoreFoundation -framework CoreText
 /* CTFontManagerUnregisterFontsForURL removes a font that CTFontManagerRegisterFontsForURL added, so that it no
  * longer takes part in descriptor matching. It returns false with kCTFontManagerErrorNotRegistered, naming the
  * URL, for a file that is not registered (CTFontManagerErrors.h). */
