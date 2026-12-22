@@ -33,14 +33,32 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
         UpdateSubwindowEDRContent(child, subwindow);
 }
 
+@interface CALayerContext (GLContextPrivate)
+- (BOOL) _createGLContextLocked;
+@end
+
+@interface CARenderer (ContextPrivate)
+- (void) _setCGLContext: (void *) cglContext;
+@end
+
 @implementation CALayerContext
 
-@synthesize glContext = _glContext;
+// The native GL context is the expensive part of a context (the host
+// creates a real context for it), and a view's context may never draw: it can
+// be hidden or still without a size. It is created on first use, which is the
+// first pass that has something to draw into, or the first layer that asks for it.
+- (BOOL) _createGLContext {
+    // Metal and OpenGL layers ask for the context from app threads.
+    @synchronized(self) {
+        return [self _createGLContextLocked];
+    }
+}
 
-- initWithFrame: (CGRect) rect {
-    self = [super init];
-    if (self == nil)
-        return nil;
+- (BOOL) _createGLContextLocked {
+    if (_glContext != NULL)
+        return YES;
+    if (_glContextFailed)
+        return NO;
 
     CGLError error;
 
@@ -58,24 +76,43 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     error = CGLChoosePixelFormat(attributes, &_pixelFormat, &numberOfVirtualScreens);
     if (error != kCGLNoError) {
         NSLog(@"CGLChoosePixelFormat failed with %d", error);
-        [self release];
-        return nil;
+        _glContextFailed = YES;
+        return NO;
     }
 
     if ((error = CGLCreateContext(_pixelFormat, NULL, &_glContext)) !=
         kCGLNoError) {
         NSLog(@"CGLCreateContext failed with %d in %s %d", error, __FILE__,
               __LINE__);
-        [self release];
-        return nil;
+        CGLReleasePixelFormat(_pixelFormat);
+        _pixelFormat = NULL;
+        _glContext = NULL;
+        _glContextFailed = YES;
+        return NO;
     }
+
+    [_renderer _setCGLContext: _glContext];
+    return YES;
+}
+
+- (CGLContextObj) glContext {
+    [self _createGLContext];
+    return _glContext;
+}
+
+- initWithFrame: (CGRect) rect {
+    self = [super init];
+    if (self == nil)
+        return nil;
 
     _frame = rect;
     _clipRect = CGRectInfinite;
     _deleteTextureIds = [[NSMutableArray alloc] init];
     _swapInterval = -1;
 
-    _renderer = [[CARenderer rendererWithCGLContext: _glContext
+    // The renderer carries the animation state from the start; it is given the GL
+    // context when that is created.
+    _renderer = [[CARenderer rendererWithCGLContext: NULL
                                             options: nil] retain];
 
     return self;
@@ -91,8 +128,10 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_renderer release];
     [_deleteTextureIds release];
-    CGLReleaseContext(_glContext);
-    CGLReleasePixelFormat(_pixelFormat);
+    if (_glContext != NULL)
+        CGLReleaseContext(_glContext);
+    if (_pixelFormat != NULL)
+        CGLReleasePixelFormat(_pixelFormat);
     if (_cglWindow != NULL && _ownsCglWindow)
         CGLDestroyWindow(_cglWindow);
     // The subwindow can outlive the context (it may still be in an
@@ -108,7 +147,7 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     [_subwindow setFrame: _frame];
 
     // The tree may have been set up before there was anything to draw it on.
-    if (_layer != nil && _cglWindow != NULL)
+    if (_layer != nil && _subwindow != nil)
         [self startTimerIfNeeded];
 }
 
@@ -119,7 +158,7 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
     [_subwindow setClipRect: _clipRect];
 
     // The crop applies with the next frame.
-    if (_layer != nil && _cglWindow != NULL)
+    if (_layer != nil && _subwindow != nil)
         [self startTimerIfNeeded];
 }
 
@@ -187,8 +226,10 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
                                                  selector: @selector(backdropDidChange:)
                                                      name: CGSubWindowBackdropDidChangeNotification
                                                    object: _subwindow];
-    _cglWindow = CGLGetWindowForContext(_glContext, [_subwindow nativeWindow]);
-    _ownsCglWindow = _cglWindow != NULL;
+    // The drawable for the new subwindow is made by -updateDrawable, with the
+    // first pass that draws into it.
+    _cglWindow = NULL;
+    _ownsCglWindow = NO;
     _swapInterval = -1;
 
     [_subwindow setClipRect: _clipRect];
@@ -251,8 +292,11 @@ static GLint metalLayerSwapInterval(CALayer *layer);
                        : (_cglWindow != NULL && _ownsCglWindow))
         return;
 
+    if (shared == NULL && ![self _createGLContext])
+        return;
+
     // Detach from the old drawable before it can be destroyed.
-    if (CGLGetCurrentContext() == _glContext)
+    if (_glContext != NULL && CGLGetCurrentContext() == _glContext)
         CGLSetCurrentContext(NULL);
     if (_cglWindow != NULL && _ownsCglWindow)
         CGLDestroyWindow(_cglWindow);
@@ -341,6 +385,8 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
     // The application's own context is current on this thread when a view
     // displays; give it back afterwards, also when nothing was current or the
     // tree's drawing raises.
+    if (![self _createGLContext])
+        return;
     CGLContextObj previous = CGLGetCurrentContext();
 
     if (CGLContextMakeCurrentAndAttachToWindow(_glContext, _cglWindow) != kCGLNoError)
@@ -443,6 +489,13 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
 }
 
 - (void) render {
+    // A tree with nothing to draw into yet does not need a GL context.
+    GLint width, height;
+    GLsizei pixelWidth, pixelHeight;
+    if (_subwindow == nil ||
+        !drawableSizes(_subwindow, _frame.size, &width, &height, &pixelWidth,
+                       &pixelHeight))
+        return;
     [self updateDrawable];
     // Without a window surface, attaching would leave the context without a
     // drawable and the tree would be drawn into nothing.
@@ -571,7 +624,7 @@ static GLint metalLayerSwapInterval(CALayer *layer) {
 }
 
 - (void) flush {
-    if (_cglWindow == NULL)
+    if (_cglWindow == NULL || _glContext == NULL)
         return;
 
     // See -renderLayer:.

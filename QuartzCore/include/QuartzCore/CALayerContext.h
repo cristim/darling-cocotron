@@ -26,8 +26,11 @@
     // The swap interval last set for the Metal layers in the tree, or -1.
     GLint _swapInterval;
     BOOL _renderInProgress;
+    // The GL context could not be created; it is not tried again.
+    BOOL _glContextFailed;
 }
 
+// Created on first use.
 @property(readonly) CGLContextObj glContext;
 
 - initWithFrame: (CGRect) rect;

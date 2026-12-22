@@ -145,6 +145,10 @@ NS_EXTRA_SYNTHESIZE_RETAIN(CARenderer, layer, _rootLayer, CALayer *, layer, setL
     return self;
 }
 
+- (void) _setCGLContext: (void *) cglContext {
+    NS_EXTRA(CARenderer, self)->_cglContext = cglContext;
+}
+
 + (CARenderer *) rendererWithCGLContext: (void *) cglContext
                                 options: (NSDictionary *) options
 {
