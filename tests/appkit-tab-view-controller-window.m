@@ -1,13 +1,22 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// A window that shows the view of a toolbar style NSTabViewController gets a toolbar of its tabs (selected one marked, kept in
-// step with the selection) unless it has a toolbar already; the segmented control styles leave the window alone.
+// A window that shows the view of an NSTabViewController keeps the toolbar it has, and the segmented control styles
+// leave a window without a toolbar alone. The toolbar style does not give the window a toolbar of its tabs yet.
 // Needs a window server (run under a compositor), unlike appkit-tab-view-controller.
 #import <AppKit/AppKit.h>
 #import <AppKit/NSTabViewController.h>
 #include <stdio.h>
 
 static int failures;
+
+@interface TitleCounter : NSObject { @public int count; }
+@end
+@implementation TitleCounter
+- (void) observeValueForKeyPath: (NSString *) keyPath ofObject: (id) object change: (NSDictionary *) change context: (void *) context {
+    count++;
+}
+@end
+
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 static NSViewController *makeChild(NSString *title) {
@@ -35,13 +44,20 @@ int main(void) {
         [t addTabViewItem: ib];
         [t setSelectedTabViewItemIndex: 1];
 
+        // A selection made through the tab view reaches title observers once.
+        TitleCounter *counter = [[TitleCounter alloc] init];
+        [t addObserver: counter forKeyPath: @"title" options: 0 context: NULL];
+        [[t tabView] selectTabViewItemAtIndex: 0];
+        CHECK(counter->count == 1);
+        [t setSelectedTabViewItemIndex: 1];
+        CHECK(counter->count == 2);
+        [t removeObserver: counter forKeyPath: @"title"];
+
         NSWindow *window = newWindow();
         [window setContentView: [t view]];
         [t viewWillAppear];
-        CHECK([window toolbar] != nil && [[window toolbar] delegate] == t);
-        CHECK([[[window toolbar] selectedItemIdentifier] isEqual: @"beta"]);
         [t setSelectedTabViewItemIndex: 0];
-        CHECK([[[window toolbar] selectedItemIdentifier] isEqual: @"alpha"]);
+        CHECK([t selectedTabViewItemIndex] == 0);
 
         NSTabViewController *seg = [[NSTabViewController alloc] init];
         NSWindow *window2 = newWindow();

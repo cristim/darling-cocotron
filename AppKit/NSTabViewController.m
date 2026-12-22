@@ -92,6 +92,20 @@ static void tabViewControllerRequire(BOOL condition, NSString *description) {
     EX->_transitionOptions = options;
 }
 
+// The tab view's will/didSelect delegate callbacks post this change, so the setter must not post it a second time.
+// Not covered: NSTabView clears the selection without a callback when the last remaining item is removed, and inserting
+// or removing an item before the selection shifts the index; neither posts a change yet.
++ (BOOL) automaticallyNotifiesObserversForKey: (NSString *) key {
+    if ([key isEqualToString: @"selectedTabViewItemIndex"])
+        return NO;
+    return [super automaticallyNotifiesObserversForKey: key];
+}
+
+// The title follows the selection and the propagation flag, so observers of title hear about both.
++ (NSSet *) keyPathsForValuesAffectingTitle {
+    return [NSSet setWithObjects: @"selectedTabViewItemIndex", @"canPropagateSelectedChildViewControllerTitle", nil];
+}
+
 - (NSString *) title {
     NSString *own = [super title];
 
@@ -377,9 +391,11 @@ static void tabViewControllerRequire(BOOL condition, NSString *description) {
 }
 
 - (void) tabView: (NSTabView *) tabView willSelectTabViewItem: (NSTabViewItem *) item {
+    [self willChangeValueForKey: @"selectedTabViewItemIndex"];
 }
 
 - (void) tabView: (NSTabView *) tabView didSelectTabViewItem: (NSTabViewItem *) item {
+    [self didChangeValueForKey: @"selectedTabViewItemIndex"];
     [self _updateContainer];
 }
 
