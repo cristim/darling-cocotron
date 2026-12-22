@@ -72,6 +72,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreGraphics/CGSNativeConnection.h>
 #import <CoreGraphics/CGWindow.h>
 #import <CoreGraphics/CGDirectDisplay.h>
+#include <execinfo.h>
 #include <unistd.h>
 #include <math.h>
 #import <objc/runtime.h>
@@ -590,6 +591,79 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
 @protocol NSWindowShapedCorners
 - (CGFloat) _shapedCornerRadius;
 @end
+
+// DIAGNOSTIC, not for merge: DARLING_APPKIT_REAP_TRACE logs who retains and
+// releases windows whose class name contains "WelcomeWindow". The overrides are
+// added at load only when it is set, so NSWindow keeps the runtime's fast
+// retain/release otherwise.
+__attribute__((visibility("hidden"))) BOOL _NSWindowReapTrace;
+
+static id (*reapTraceSuperRetain)(id, SEL);
+static void (*reapTraceSuperRelease)(id, SEL);
+static id (*reapTraceSuperAutorelease)(id, SEL);
+static BOOL (*reapTraceSuperRetainWeak)(id, SEL);
+
+static BOOL reapTraced(id window) {
+    return strstr(object_getClassName(window), "WelcomeWindow") != NULL;
+}
+
+static void reapTraceLog(const char *what, id window, long retainCount) {
+    void *frames[16];
+    int depth = backtrace(frames, 16);
+
+    fprintf(stderr, "REAPTRACE %s %s %p retainCount=%ld\n", what,
+            object_getClassName(window), window, retainCount);
+    backtrace_symbols_fd(frames, depth, STDERR_FILENO);
+}
+
+// retainCount is the value before the operation.
+static id reapTraceRetain(id self, SEL _cmd) {
+    if (reapTraced(self))
+        reapTraceLog("retain", self, [self retainCount]);
+    return reapTraceSuperRetain(self, _cmd);
+}
+
+static void reapTraceRelease(id self, SEL _cmd) {
+    if (reapTraced(self))
+        reapTraceLog("release", self, [self retainCount]);
+    reapTraceSuperRelease(self, _cmd);
+}
+
+static id reapTraceAutorelease(id self, SEL _cmd) {
+    if (reapTraced(self))
+        reapTraceLog("autorelease", self, [self retainCount]);
+    return reapTraceSuperAutorelease(self, _cmd);
+}
+
+// Weak loads retain through this instead of -retain. The runtime holds its side
+// table lock here, so -retainCount would deadlock: logged as -1.
+static BOOL reapTraceRetainWeak(id self, SEL _cmd) {
+    if (reapTraced(self))
+        reapTraceLog("retainWeakReference", self, -1);
+    return reapTraceSuperRetainWeak(self, _cmd);
+}
+
+static IMP reapTraceOverride(Class cls, const char *name, IMP replacement) {
+    SEL selector = sel_registerName(name);
+    Method inherited = class_getInstanceMethod(cls, selector);
+    IMP original = method_getImplementation(inherited);
+
+    class_addMethod(cls, selector, replacement, method_getTypeEncoding(inherited));
+    return original;
+}
+
+__attribute__((constructor)) static void reapTraceInstall(void) {
+    if (getenv("DARLING_APPKIT_REAP_TRACE") == NULL)
+        return;
+    _NSWindowReapTrace = YES;
+
+    Class cls = objc_getClass("NSWindow");
+    reapTraceSuperRetain = (void *) reapTraceOverride(cls, "retain", (IMP) reapTraceRetain);
+    reapTraceSuperRelease = (void *) reapTraceOverride(cls, "release", (IMP) reapTraceRelease);
+    reapTraceSuperAutorelease = (void *) reapTraceOverride(cls, "autorelease", (IMP) reapTraceAutorelease);
+    reapTraceSuperRetainWeak = (void *) reapTraceOverride(cls, "retainWeakReference", (IMP) reapTraceRetainWeak);
+    fprintf(stderr, "REAPTRACE enabled\n");
+}
 
 @implementation NSWindow
 

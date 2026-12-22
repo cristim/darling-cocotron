@@ -2051,6 +2051,9 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
     }
 }
 
+// Defined in NSWindow.m.
+extern BOOL _NSWindowReapTrace;
+
 - (void) _checkForReleasedWindows {
     int count = [_windows count];
 
@@ -2058,6 +2061,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
         NSWindow *check = [_windows objectAtIndex: count];
 
         if ([check retainCount] == 1) {
+            if (_NSWindowReapTrace) {
+                NSLog(@"REAPTRACE reap %s %p visible=%d key=%d main=%d title=%@",
+                      object_getClassName(check), check, [check isVisible],
+                      check == _keyWindow, check == _mainWindow, [check title]);
+            }
 
             // Use the setters here - give a chance to the observer to notice
             // something happened
