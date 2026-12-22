@@ -79,6 +79,10 @@
 }
 @end
 
+@interface NSWindow (ReapTrace)
+- (void) _reapTraceLog: (const char *) what;
+@end
+
 @implementation WaylandWindow
 
 static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *event, void *info);
@@ -970,6 +974,11 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 // Reports to the NSWindow that this window is the compositor's focus (or the key window of a window
 // that is never shown). The NSWindow decides whether that makes it key.
 - (void) reportActivationDisplayingIfNeeded: (BOOL) displayIfNeeded {
+    // DIAGNOSTIC: visible= on this line is whether the NSWindow is ordered in.
+    char what[96];
+    snprintf(what, sizeof(what), "report mapped=%d activated=%d keyRequested=%d display=%d",
+             _mapped, _activated, _keyRequested, displayIfNeeded);
+    [(NSWindow *) _delegate _reapTraceLog: what];
     // The text input focus follows the keyboard focus: what the first responder takes is told before it arrives.
     [self updateInputMethodSpot];
     _reportingActivation = YES;

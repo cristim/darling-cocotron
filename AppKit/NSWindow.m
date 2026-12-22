@@ -667,6 +667,17 @@ __attribute__((constructor)) static void reapTraceInstall(void) {
 
 @implementation NSWindow
 
+// DIAGNOSTIC: also called by the Wayland backend. A no-op unless the trace is on.
+- (void) _reapTraceLog: (const char *) what {
+    if (!_NSWindowReapTrace)
+        return;
+    NSWindow *key = [NSApp keyWindow];
+    NSLog(@"REAPTRACE %s %s %p title=%@ visible=%d isPanel=%d level=%ld wasKey=%s/%p",
+          what, object_getClassName(self), self, [self title], [self isVisible],
+          [self isKindOfClass: [NSPanel class]], (long) [self level],
+          key != nil ? object_getClassName(key) : "nil", key);
+}
+
 static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen);
 
 static id loadWeakRetained(id *location) {
@@ -3187,6 +3198,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) becomeKeyWindow {
+    [self _reapTraceLog: "becomeKey"];
+
     // The platform should always be told to become key when we want to become
     // key.
     [self makeKeyWindow];
@@ -4014,6 +4027,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) close {
+    [self _reapTraceLog: "close"];
     // A window that is already closed is not closed again, so that
     // NSWindowWillCloseNotification is posted once per close cycle and the
     // window is not released twice.
@@ -4934,6 +4948,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) orderOut: (id) sender {
+    [self _reapTraceLog: "orderOut"];
     [self orderWindow: NSWindowOut relativeTo: 0];
 }
 
@@ -5750,6 +5765,12 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 - (void) platformWindowActivated: (CGWindow *) window
                  displayIfNeeded: (BOOL) displayIfNeeded
 {
+    if (_NSWindowReapTrace) {
+        void *frames[12];
+
+        [self _reapTraceLog: "activated"];
+        backtrace_symbols_fd(frames, backtrace(frames, 12), STDERR_FILENO);
+    }
     [NSApp _windowWillBecomeActive: self];
 
     [self _setSheetOriginAndFront];
