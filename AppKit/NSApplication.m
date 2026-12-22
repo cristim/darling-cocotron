@@ -2053,6 +2053,7 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
 
 // Defined in NSWindow.m.
 extern BOOL _NSWindowReapTrace;
+extern void _NSWindowReapTraceCall(id receiver, SEL selector, id window, int depth);
 
 - (void) _checkForReleasedWindows {
     int count = [_windows count];
@@ -2783,6 +2784,7 @@ static BOOL activationInProgress;
 }
 
 - (NSModalSession) beginModalSessionForWindow: (NSWindow *) window {
+    _NSWindowReapTraceCall(self, _cmd, window, 0);
     NSModalSessionX *session = [NSModalSessionX sessionWithWindow: window];
 
     [NS_EXTRA(NSApplication, self)->_modalStack addObject: session];
@@ -2908,6 +2910,7 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
 }
 
 - (NSModalResponse) runModalForWindow: (NSWindow *) window {
+    _NSWindowReapTraceCall(self, _cmd, window, 0);
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
     [values setObject: window forKeyedSubscript: @"NSWindow"];
 
@@ -2948,6 +2951,7 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
         didEndSelector: (SEL) didEndSelector
            contextInfo: (void *) contextInfo
 {
+    _NSWindowReapTraceCall(self, _cmd, sheet, 0);
     NSSheetContext *context =
             [NSSheetContext sheetContextWithSheet: sheet
                                     modalDelegate: modalDelegate

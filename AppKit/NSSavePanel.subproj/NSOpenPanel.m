@@ -29,6 +29,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _setAcceptedPaths: (NSArray *) paths;
 @end
 
+// Defined in NSWindow.m.
+extern void _NSWindowReapTraceCall(id receiver, SEL selector, id window, int depth);
+
 @implementation NSOpenPanel
 
 // QUIRK: an open panel's title is hidden although the window has one, its prompt is "Open", its message is
@@ -172,6 +175,7 @@ static NSOpenPanel *_newPanel = nil;
                               file: (NSString *) file
                              types: (NSArray *) types
 {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     [self _setFilename: file];
     [self setDirectory: directory];
     [self setAllowedFileTypes: types];
@@ -179,6 +183,7 @@ static NSOpenPanel *_newPanel = nil;
 }
 
 - (NSInteger) runModalForTypes: (NSArray *) types {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     [self setAllowedFileTypes: types];
     return [self runModal];
 }
@@ -186,12 +191,14 @@ static NSOpenPanel *_newPanel = nil;
 - (NSInteger) runModalForDirectory: (NSString *) directory
                               file: (NSString *) file
 {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     [self setDirectory: directory];
     [self _setFilename: file];
     return [self runModal];
 }
 
 - (NSInteger) runModal {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     NSInteger res;
     if ([[NSDisplay currentDisplay]
                 implementsCustomPanelForClass: [self class]]) {

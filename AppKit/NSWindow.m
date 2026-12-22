@@ -665,6 +665,20 @@ __attribute__((constructor)) static void reapTraceInstall(void) {
     fprintf(stderr, "REAPTRACE enabled\n");
 }
 
+// DIAGNOSTIC: one line for a method that shows a panel, sheet or modal session,
+// with a backtrace when depth (at most 16) is not 0.
+__attribute__((visibility("hidden"))) void _NSWindowReapTraceCall(id receiver, SEL selector, id window, int depth) {
+    if (!_NSWindowReapTrace)
+        return;
+    NSLog(@"REAPTRACE call -[%s %s] %p window=%s/%p", object_getClassName(receiver),
+          sel_getName(selector), receiver, window != nil ? object_getClassName(window) : "nil", window);
+    if (depth > 0) {
+        void *frames[16];
+
+        backtrace_symbols_fd(frames, backtrace(frames, depth), STDERR_FILENO);
+    }
+}
+
 @implementation NSWindow
 
 // DIAGNOSTIC: also called by the Wayland backend. A no-op unless the trace is on.
@@ -3220,6 +3234,20 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     if (responder != self && [responder respondsToSelector: _cmd])
         [responder performSelector: _cmd];
 
+    if (_NSWindowReapTrace) {
+        NSWindow *parent = [self sheetParent];
+        NSWindow *modal = [NSApp modalWindow];
+        NSWindow *main = [NSApp mainWindow];
+
+        NSLog(@"REAPTRACE didBecomeKey %s %p level=%ld isMain=%d canBecomeMain=%d isSheet=%d "
+              @"sheetParent=%s/%p styleMask=0x%lx worksWhenModal=%d modalWindow=%s/%p mainWindow=%s/%p",
+              object_getClassName(self), self, (long) [self level], [self isMainWindow],
+              [self canBecomeMainWindow], [self isSheet],
+              parent != nil ? object_getClassName(parent) : "nil", parent,
+              (unsigned long) [self styleMask], [self worksWhenModal],
+              modal != nil ? object_getClassName(modal) : "nil", modal,
+              main != nil ? object_getClassName(main) : "nil", main);
+    }
     [self postNotificationName: NSWindowDidBecomeKeyNotification];
     // controls draw differently in a window that is not key (see NSGraphicsStyle), so redraw them
     [[self contentView] setNeedsDisplay: YES];
@@ -3245,10 +3273,14 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     [NSApp _setMainWindow: self];
     [mainWindow resignMainWindow];
 
+    if (_NSWindowReapTrace)
+        NSLog(@"REAPTRACE DidBecomeMain %s %p", object_getClassName(self), self);
     [self postNotificationName: NSWindowDidBecomeMainNotification];
 }
 
 - (void) resignMainWindow {
+    if (_NSWindowReapTrace)
+        NSLog(@"REAPTRACE DidResignMain %s %p", object_getClassName(self), self);
     [self postNotificationName: NSWindowDidResignMainNotification];
 }
 
@@ -6639,6 +6671,7 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
 - (void) beginSheet: (NSWindow *) sheet
         completionHandler: (void (^)(NSInteger returnCode)) handler
 {
+    _NSWindowReapTraceCall(self, _cmd, sheet, 0);
     // Sheets aren't queued: attaching would drop the current sheet's context
     // without ending it, so a second sheet is refused and its handler never runs.
     if ([self attachedSheet] != nil) {

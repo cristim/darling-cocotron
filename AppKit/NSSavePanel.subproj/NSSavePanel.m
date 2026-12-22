@@ -43,6 +43,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _endWithCode: (NSModalResponse) code;
 @end
 
+// Defined in NSWindow.m.
+extern void _NSWindowReapTraceCall(id receiver, SEL selector, id window, int depth);
+
 @implementation NSSavePanel
 
 @synthesize showsHiddenFiles=_showsHiddenFiles;
@@ -476,6 +479,7 @@ static NSString *extensionForAllowedType(NSString *type) {
 // gets the button the user pressed once the panel is dismissed. A display
 // with its own panels has no modeless form, so it runs them modally.
 - (void) beginWithCompletionHandler: (void (^)(NSModalResponse result)) handler {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     if (_runsAsSheet || _runsModeless)
         [NSException raise: NSInternalInconsistencyException
                     format: @"-[%@ %@]: the panel is already running",
@@ -539,6 +543,7 @@ static NSString *extensionForAllowedType(NSString *type) {
 - (void) beginSheetModalForWindow: (NSWindow *) window
                 completionHandler: (void (^)(NSModalResponse result)) handler
 {
+    _NSWindowReapTraceCall(self, _cmd, window, 10);
     if (_runsAsSheet || _runsModeless)
         [NSException raise: NSInternalInconsistencyException
                     format: @"-[%@ %@]: the panel is already running",
@@ -588,6 +593,7 @@ static NSString *extensionForAllowedType(NSString *type) {
 - (NSInteger) runModalForDirectory: (NSString *) directory
                               file: (NSString *) file
 {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     [self _setFilename: file];
     if (directory != nil)
         [self setDirectory: directory];
@@ -597,6 +603,7 @@ static NSString *extensionForAllowedType(NSString *type) {
 }
 
 - (NSInteger) runModal {
+    _NSWindowReapTraceCall(self, _cmd, nil, 10);
     NSInteger res;
     if ([[NSDisplay currentDisplay]
                 implementsCustomPanelForClass: [self class]]) {
