@@ -4,6 +4,7 @@
 #import <AppKit/NSLayoutGuide.h>
 #import <AppKit/NSWindow.h>
 #import "NSViewLayoutInternal.h"
+#import "NSLayoutConstraintInternal.h"
 #import <Foundation/NSException.h>
 #import <objc/runtime.h>
 #include "third_party/kiwi/kiwi.h"
@@ -202,7 +203,8 @@ private:
     std::map<id, Geometry> geometry;
     // The optional constraints of one priority, and what the solver holds for them once they are solved:
     // satisfied ones as required constraints, unsatisfied ones as equalities at the residual they were left with.
-    struct Soft { Key key; kiwi::Constraint constraint; };
+    // The weight scales the constraint's error against the others of its priority (NSLayoutConstraint -_tierWeight).
+    struct Soft { Key key; kiwi::Constraint constraint; double weight; };
     struct Tier { double priority; std::vector<Soft> items; std::vector<kiwi::Constraint> frozen; };
     // The solved priorities, highest first; the solver holds them on top of the last rebuild's required constraints.
     std::vector<Tier> tiers;
@@ -344,6 +346,15 @@ private:
         solved = false;
     }
 
+    void collectGuides(NSArray *viewGuides) {
+        for (NSUInteger i = 0; i < [viewGuides count]; i++) {
+            NSLayoutGuide *guide = [viewGuides objectAtIndex:i];
+            geometry.emplace(guide, Geometry());
+            seen.insert(guide);
+            guides.push_back(guide);
+        }
+    }
+
     void collect(NSView *view) {
         geometry.emplace(view, Geometry());
         seen.insert(view);
@@ -351,13 +362,9 @@ private:
         traversal.push_back(view);
         subtreeEnd.push_back(0);
         [constraints addObjectsFromArray:[view constraints]];
-        NSArray *viewGuides = [view layoutGuides];
-        for (NSUInteger i = 0; i < [viewGuides count]; i++) {
-            NSLayoutGuide *guide = [viewGuides objectAtIndex:i];
-            geometry.emplace(guide, Geometry());
-            seen.insert(guide);
-            guides.push_back(guide);
-        }
+        [constraints addObjectsFromArray:[view _layoutEngineConstraints]];
+        collectGuides([view layoutGuides]);
+        collectGuides([view _layoutEngineGuides]);
         NSArray *children = [view subviews];
         for (NSUInteger i = 0; i < [children count]; i++) collect([children objectAtIndex:i]);
         subtreeEnd[myIndex] = (int)traversal.size();
@@ -429,7 +436,7 @@ private:
         if (constraint.strength() == kiwi::strength::required) {
             required.push_back(Item{key, constraint, source});
         } else {
-            optional[constraint.strength()].push_back(Soft{key, constraint});
+            optional[constraint.strength()].push_back(Soft{key, constraint, source ? [source _tierWeight] : 1.0});
         }
     }
 
@@ -813,7 +820,7 @@ private:
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];
             double strength = priority == NSLayoutPriorityRequired ? kiwi::strength::required : priority;
-            kiwi::Expression expression = attribute([constraint firstItem], [constraint firstAttribute]);
+            kiwi::Expression expression = attribute([constraint _solverItem], [constraint _solverAttribute]);
             if ([constraint secondItem])
                 expression = expression - attribute([constraint secondItem], [constraint secondAttribute]) * [constraint multiplier];
             expression = expression - [constraint constant];
@@ -936,7 +943,7 @@ private:
         if (tier.priority != now.first || tier.items.size() != now.second.size()) return false;
         for (size_t i = 0; i < tier.items.size(); ++i)
             if (tier.items[i].key < now.second[i].key || now.second[i].key < tier.items[i].key ||
-                !sameConstraint(tier.items[i].constraint, now.second[i].constraint))
+                tier.items[i].weight != now.second[i].weight || !sameConstraint(tier.items[i].constraint, now.second[i].constraint))
                 return false;
         return true;
     }
@@ -1001,7 +1008,7 @@ private:
             std::vector<kiwi::Constraint> soft;
             soft.reserve(tier.items.size());
             for (const Soft &item : tier.items) {
-                soft.push_back(item.constraint | 1.0);
+                soft.push_back(item.constraint | item.weight);
                 solver.addConstraint(soft.back());
             }
             solver.updateVariables();
