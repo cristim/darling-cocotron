@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreText -framework CoreFoundation
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
@@ -28,5 +29,11 @@ int main(void)
 	check(kCTVerticalFormsAttributeName, "CTVerticalForms", "kCTVerticalFormsAttributeName");
 	check(kCTLanguageAttributeName, "NSLanguage", "kCTLanguageAttributeName");
 	check(kCTTypesetterOptionForcedEmbeddingLevel, "CTTypesetterOptionForcedEmbeddingLevel", "kCTTypesetterOptionForcedEmbeddingLevel");
+	check(kCTFrameProgressionAttributeName, "CTFrameProgression", "kCTFrameProgressionAttributeName");
+	check(kCTFramePathFillRuleAttributeName, "CTFramePathFillRule", "kCTFramePathFillRuleAttributeName");
+	check(kCTFramePathWidthAttributeName, "CTFramePathWidth", "kCTFramePathWidthAttributeName");
+	check(kCTFrameClippingPathsAttributeName, "CTFrameClippingPaths", "kCTFrameClippingPathsAttributeName");
+	check(kCTFramePathClippingPathAttributeName, "CTFramePathClippingPath", "kCTFramePathClippingPathAttributeName");
+	check(kCTSuperscriptAttributeName, "CTSuperscript", "kCTSuperscriptAttributeName");
 	return failures ? 1 : 0;
 }
