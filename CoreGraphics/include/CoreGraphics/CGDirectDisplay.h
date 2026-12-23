@@ -6,6 +6,7 @@
 #import <CoreGraphics/CGGeometry.h>
 #import <CoreGraphics/CoreGraphicsExport.h>
 #import <CoreGraphics/CGColorSpace.h>
+#import <CoreGraphics/CGContext.h>
 #import <CoreGraphics/CGImage.h>
 #import <CoreGraphics/CGWindowLevel.h>
 #import <mach/boolean.h>
@@ -15,6 +16,7 @@ typedef uint32_t CGDisplayCount;
 typedef uint32_t CGOpenGLDisplayMask;
 typedef double CGRefreshRate;
 typedef int32_t CGDisplayCoord;
+typedef float CGGammaValue;
 
 #import <CoreGraphics/CGDirectPalette.h>
 
@@ -153,5 +155,22 @@ COREGRAPHICS_EXPORT size_t CGDisplayModeGetHeight(CGDisplayModeRef mode);
 COREGRAPHICS_EXPORT CFStringRef
 CGDisplayModeCopyPixelEncoding(CGDisplayModeRef mode);
 COREGRAPHICS_EXPORT uint32_t CGDisplayGammaTableCapacity(CGDirectDisplayID display);
+// Darling cannot change the ramp: Set returns kCGErrorNotImplemented, and so does Get, after writing the
+// identity ramp that is in force.
+COREGRAPHICS_EXPORT CGError CGSetDisplayTransferByFormula(CGDirectDisplayID display, CGGammaValue redMin,
+        CGGammaValue redMax, CGGammaValue redGamma, CGGammaValue greenMin, CGGammaValue greenMax,
+        CGGammaValue greenGamma, CGGammaValue blueMin, CGGammaValue blueMax, CGGammaValue blueGamma);
+COREGRAPHICS_EXPORT CGError CGGetDisplayTransferByFormula(CGDirectDisplayID display, CGGammaValue *redMin,
+        CGGammaValue *redMax, CGGammaValue *redGamma, CGGammaValue *greenMin, CGGammaValue *greenMax,
+        CGGammaValue *greenGamma, CGGammaValue *blueMin, CGGammaValue *blueMax, CGGammaValue *blueGamma);
+COREGRAPHICS_EXPORT CGError CGSetDisplayTransferByTable(CGDirectDisplayID display, uint32_t tableSize,
+        const CGGammaValue *redTable, const CGGammaValue *greenTable, const CGGammaValue *blueTable);
+COREGRAPHICS_EXPORT CGError CGGetDisplayTransferByTable(CGDirectDisplayID display, uint32_t capacity,
+        CGGammaValue *redTable, CGGammaValue *greenTable, CGGammaValue *blueTable, uint32_t *sampleCount);
+COREGRAPHICS_EXPORT CGError CGSetDisplayTransferByByteTable(CGDirectDisplayID display, uint32_t tableSize,
+        const uint8_t *redTable, const uint8_t *greenTable, const uint8_t *blueTable);
+COREGRAPHICS_EXPORT void CGDisplayRestoreColorSyncSettings(void);
+// NULL when the display is not captured. In Darling it is always NULL.
+COREGRAPHICS_EXPORT CGContextRef CGDisplayGetDrawingContext(CGDirectDisplayID display);
 
 #endif /* CGDIRECTDISPLAY_H */
