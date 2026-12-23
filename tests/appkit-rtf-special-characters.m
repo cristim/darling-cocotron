@@ -46,7 +46,7 @@ int main(void) {
         expect(readBody("a;b; c"), @"a;b; c", "semicolons");
         expect(readBody("a{\\b \\{x;\\}}y"), @"a{x;}y", "in a group");
         expect(readBody("\\u233\\{b"), @"\u00e9b", "an escaped brace as the substitute of \\u");
-        expect(readBody("a\\u160\\~b\\u8209\\_c"), @"a\u00a0b\u2011c", "a symbol as the substitute of \\u");
+        expect(readBody("a\\u160\\~b\\u8209\\_c"), @"a\u00a0\u00a0b\u2011\u2011c", "a symbol after \\u is kept");
         expect(readBody("a\\~b\\_c"), @"a\u00a0b\u2011c", "no-break space and hyphen");
         expect(readBody("{\\*\\unknown x;\\{y\\}}z"), @"z", "in an ignored destination");
         expect(roundTrip(code), code, "writing and reading");

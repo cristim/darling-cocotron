@@ -749,8 +749,8 @@ static inline void flushPreviousString(NSRichTextReader *self) {
                 flushPreviousString(self);
                 _state = STATE_SKIPLAST;
                 if (_unicodeFallbackCount > 0)
-                    _unicodeFallbackCount--;
-                else if ([self currentDestination] == DESTINATION_STRING && !NSLocationInRange(position, _attachmentTail))
+                    _unicodeFallbackCount--; // but macOS keeps the symbol
+                if ([self currentDestination] == DESTINATION_STRING && !NSLocationInRange(position, _attachmentTail))
                     [self appendStringWithCurrentAttributes: code == '_' ? @"\u2011" : @"\u00a0"]; // no-break hyphen, space
                 break;
             } else if (code == '\r' || code == '\n') {
