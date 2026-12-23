@@ -152,6 +152,7 @@ set(AppKit_sources
 	NSPopover.m
 	NSKeyboardShortcut.m
 	NSTextPlaceholder.m
+	NSTextPreview.m
 	NSRunningApplication.m
 	NSAccessibilityCustomChooser.m
 
@@ -288,6 +289,7 @@ set(AppKit_sources
 
 	NSTableColumn.m
 	NSTextField.m
+	NSTextInsertionIndicator.m
 
 	NSEvent.subproj/NSEvent_periodic.m
 	NSEvent.subproj/NSEvent_mouse.m
@@ -486,6 +488,8 @@ set(AppKit_sources
 	NSDraggingSession.m
 	NSFilePromiseReceiver.m
 	NSGroupTouchBarItem.m
+	NSPDFInfo.m
+	NSPDFPanel.m
 	NSKeyBindingManager.m
 	NSMediaLibraryBrowserController.m
 	NSPasteboardItem.m
