@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The pages NSPrintOperation prints (pageOrder, pageRange, the selection of the print info), the delivery of
