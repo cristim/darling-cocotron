@@ -11,11 +11,11 @@ for header in Foundation/NSDebug Onyx2D/O2Decoder_TIFF Onyx2D/O2ImageSource Onyx
 	: > "$tmp/$header.h"
 done
 echo '#define LIBTIFF_PRESENT 1' > "$tmp/Onyx2D/O2Defines_libtiff.h"
-printf '#ifndef __linux__\n#error tiffio.h does not see __linux__\n#endif\n' > "$tmp/tiffio.h"
+printf '#ifndef __linux__\n#error tiffio.h does not see __linux__\n#endif\n#define TIFFIO_SEEN\n' > "$tmp/tiffio.h"
 {
 	sed '/^#undef uint64/q' "$root/Onyx2D/O2TIFFImageDirectory.m"
 	sed '1,/^#undef uint64/d;/^\/\/ TIFF Reader/,$d' "$root/Onyx2D/O2TIFFImageDirectory.m"
-	printf '#ifdef __linux__\n#error __linux__ stays defined after tiffio.h\n#endif\n#endif\n'
+	printf '#ifdef __linux__\n#error __linux__ stays defined after tiffio.h\n#endif\n#endif\n#ifndef TIFFIO_SEEN\n#error tiffio.h is not included\n#endif\n'
 } > "$tmp/test.m"
 clang -target x86_64-apple-darwin20 -DDARLING -nostdinc -I "$tmp" -E "$tmp/test.m" > /dev/null
 echo "PASS: only tiffio.h sees __linux__"
