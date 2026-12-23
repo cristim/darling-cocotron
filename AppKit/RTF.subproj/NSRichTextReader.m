@@ -744,7 +744,9 @@ static inline void flushPreviousString(NSRichTextReader *self) {
             } else if (code == '_') {
                 flushPreviousString(self);
                 _state = STATE_SKIPLAST;
-                if ([self currentDestination] == DESTINATION_STRING)
+                if (_unicodeFallbackCount > 0)
+                    _unicodeFallbackCount--;
+                else if ([self currentDestination] == DESTINATION_STRING)
                     [self appendStringWithCurrentAttributes: @"\u2011"]; // no-break hyphen
                 break;
             } else if (code == '|') {
@@ -754,7 +756,9 @@ static inline void flushPreviousString(NSRichTextReader *self) {
             } else if (code == '~') {
                 flushPreviousString(self);
                 _state = STATE_SKIPLAST;
-                if ([self currentDestination] == DESTINATION_STRING)
+                if (_unicodeFallbackCount > 0)
+                    _unicodeFallbackCount--;
+                else if ([self currentDestination] == DESTINATION_STRING)
                     [self appendStringWithCurrentAttributes: @"\u00a0"]; // no-break space
                 break;
             } else if (code == '\r' || code == '\n') {
