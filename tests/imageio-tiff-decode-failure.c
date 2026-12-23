@@ -1,3 +1,4 @@
+// CFLAGS: -framework ImageIO -framework CoreGraphics -framework CoreFoundation
 // A TIFF whose pixels cannot be decoded gives no image through ImageIO, instead of an image of whatever the
 // pixel buffer held: strip data that ends early, a compression libtiff does not know, dimensions that are zero,
 // negative as an int or too large, a width that the directory parser and libtiff read differently, and a second
