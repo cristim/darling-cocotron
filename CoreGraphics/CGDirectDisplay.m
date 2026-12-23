@@ -33,6 +33,7 @@
 #include <elfcalls.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #if defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
@@ -1603,9 +1604,135 @@ CGError CGDisplaySetDisplayMode(CGDirectDisplayID displayID, CGDisplayModeRef mo
     return changeBackendMode(displayID, [modes objectAtIndex: index], YES);
 }
 
+// QUIRK: an ID that is not a display has a capacity of 0. Not documented. Evidence: black-box observation on macOS
+// 26.7.3 (tier 2, https://github.com/cristim/darling/actions/runs/51370776872).
+// Test: coregraphics-display-gamma.
 uint32_t CGDisplayGammaTableCapacity(CGDirectDisplayID display) {
-    (void)display;
-    return 256;
+    return screenForDisplayID(activeScreens(NULL), display) ? 256 : 0;
+}
+
+#pragma mark - Gamma tables
+
+// Darling loads no gamma ramp into the display: it belongs to the whole Linux session, which would keep it after a
+// program that crashed. So the Set calls say that they failed, and the program can apply gamma itself. The Get calls
+// write the identity ramp, which is what Darling applies (a correction of the Linux desktop is not reported), for a
+// caller that ignores the result, and fail too, although macOS returns success from them: programs take a successful
+// read to mean that a ramp can be loaded.
+
+// QUIRK: an ID that is not a display is an illegal argument. Not documented. Evidence: black-box observation of
+// CGGetDisplayTransferByFormula and CGGetDisplayTransferByTable on macOS 26.7.3 (tier 2,
+// https://github.com/cristim/darling/actions/runs/51394448071). Test: coregraphics-display-gamma. GUESS: the calls that
+// set a transfer answer the same.
+static CGError gammaDisplayError(CGDirectDisplayID display) {
+    BOOL connected;
+    NSArray<CGSScreen *> *screens = activeScreens(&connected);
+    if (!connected)
+        return kCGErrorInvalidConnection;
+    return screenForDisplayID(screens, display) ? kCGErrorSuccess : kCGErrorIllegalArgument;
+}
+
+// GUESS: kCGErrorNotImplemented; the documentation names no result for a display whose gamma cannot be set.
+static CGError gammaNotSet(void) {
+    static BOOL logged;
+    if (!__atomic_test_and_set(&logged, __ATOMIC_RELAXED))
+        fprintf(stderr, "CoreGraphics: display gamma cannot be set, the CGSetDisplayTransfer calls fail\n");
+    return kCGErrorNotImplemented;
+}
+
+// The documented ranges: min in [0, max), max in (min, 1], a positive exponent.
+static BOOL validGammaFormula(CGGammaValue min, CGGammaValue max, CGGammaValue gamma) {
+    return min >= 0 && min < max && max <= 1 && gamma > 0;
+}
+
+CGError CGSetDisplayTransferByFormula(CGDirectDisplayID display, CGGammaValue redMin, CGGammaValue redMax,
+                                      CGGammaValue redGamma, CGGammaValue greenMin, CGGammaValue greenMax,
+                                      CGGammaValue greenGamma, CGGammaValue blueMin, CGGammaValue blueMax,
+                                      CGGammaValue blueGamma)
+{
+    CGError error = gammaDisplayError(display);
+    if (error != kCGErrorSuccess)
+        return error;
+    // GUESS: values outside the documented ranges are illegal arguments.
+    if (!validGammaFormula(redMin, redMax, redGamma) || !validGammaFormula(greenMin, greenMax, greenGamma) ||
+        !validGammaFormula(blueMin, blueMax, blueGamma))
+        return kCGErrorIllegalArgument;
+    return gammaNotSet();
+}
+
+// GUESS: an empty or missing table is an illegal argument. The entries are not looked at, as none is loaded.
+static CGError setGammaTables(CGDirectDisplayID display, uint32_t tableSize, const void *red, const void *green,
+                              const void *blue)
+{
+    CGError error = gammaDisplayError(display);
+    if (error != kCGErrorSuccess)
+        return error;
+    if (tableSize == 0 || red == NULL || green == NULL || blue == NULL)
+        return kCGErrorIllegalArgument;
+    return gammaNotSet();
+}
+
+CGError CGSetDisplayTransferByTable(CGDirectDisplayID display, uint32_t tableSize, const CGGammaValue *redTable,
+                                    const CGGammaValue *greenTable, const CGGammaValue *blueTable)
+{
+    return setGammaTables(display, tableSize, redTable, greenTable, blueTable);
+}
+
+CGError CGSetDisplayTransferByByteTable(CGDirectDisplayID display, uint32_t tableSize, const uint8_t *redTable,
+                                        const uint8_t *greenTable, const uint8_t *blueTable)
+{
+    return setGammaTables(display, tableSize, redTable, greenTable, blueTable);
+}
+
+// GUESS: every result pointer is required.
+CGError CGGetDisplayTransferByFormula(CGDirectDisplayID display, CGGammaValue *redMin, CGGammaValue *redMax,
+                                      CGGammaValue *redGamma, CGGammaValue *greenMin, CGGammaValue *greenMax,
+                                      CGGammaValue *greenGamma, CGGammaValue *blueMin, CGGammaValue *blueMax,
+                                      CGGammaValue *blueGamma)
+{
+    CGError error = gammaDisplayError(display);
+    if (error != kCGErrorSuccess)
+        return error;
+    if (redMin == NULL || redMax == NULL || redGamma == NULL || greenMin == NULL || greenMax == NULL ||
+        greenGamma == NULL || blueMin == NULL || blueMax == NULL || blueGamma == NULL)
+        return kCGErrorIllegalArgument;
+    *redMin = *greenMin = *blueMin = 0;
+    *redMax = *greenMax = *blueMax = 1;
+    *redGamma = *greenGamma = *blueGamma = 1;
+    return kCGErrorNotImplemented;
+}
+
+CGError CGGetDisplayTransferByTable(CGDirectDisplayID display, uint32_t capacity, CGGammaValue *redTable,
+                                    CGGammaValue *greenTable, CGGammaValue *blueTable, uint32_t *sampleCount)
+{
+    CGError error = gammaDisplayError(display);
+    if (error != kCGErrorSuccess)
+        return error;
+    // No room is an illegal argument (black-box observation as above). GUESS: a missing result pointer is one too.
+    if (capacity == 0 || redTable == NULL || greenTable == NULL || blueTable == NULL || sampleCount == NULL)
+        return kCGErrorIllegalArgument;
+    // QUIRK: with room for fewer entries than the display's table has, each table holds the whole ramp, interpolated:
+    // entry i of 100 is i/99. Not documented. Evidence: black-box observation on macOS 26.7.3 with room for 100, 16 and
+    // 2 (tier 2, https://github.com/cristim/darling/actions/runs/51424944108).
+    // Test: coregraphics-display-gamma. GUESS: other sizes too, and with 16 the green and blue tables, not printed
+    // there. Room for one entry crashed the observing program; here it gets 0.
+    uint32_t count = MIN(capacity, CGDisplayGammaTableCapacity(display));
+    for (uint32_t i = 0; i < count; i++)
+        redTable[i] = greenTable[i] = blueTable[i] = count > 1 ? (CGGammaValue) i / (count - 1) : 0;
+    *sampleCount = count;
+    return kCGErrorNotImplemented;
+}
+
+// No Set call changes a ramp, so there is nothing to put back.
+void CGDisplayRestoreColorSyncSettings(void) {
+}
+
+// NULL is the documented result for a display that is not captured. A captured display has no context here either:
+// nothing drawn into one would be shown.
+CGContextRef CGDisplayGetDrawingContext(CGDirectDisplayID display) {
+    static BOOL logged;
+    if (CGDisplayIsCaptured(display) && !__atomic_test_and_set(&logged, __ATOMIC_RELAXED))
+        fprintf(stderr, "CoreGraphics: CGDisplayGetDrawingContext: no context for a captured display\n");
+    return NULL;
 }
 
 // QUIRK: capturing a display ID that is not a display succeeds (and captures
