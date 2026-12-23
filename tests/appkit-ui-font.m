@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework AppKit -framework Foundation
 // Link with candidate AppKit; no windows are needed.
 #import <AppKit/AppKit.h>
 #include <stdlib.h>

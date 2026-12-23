@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics
 // Copyright (C) 2026 Lubos Dolezel
 //
 // One-bit-per-pixel DeviceGray images: 1 bit per component, rows packed from
