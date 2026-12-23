@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // +imageRepsWithData: of a TIFF with a page that cannot be decoded (a compression libtiff does not know)
 // still returns the pages after it, wherever the bad page is. The files are built here.
 #import <AppKit/AppKit.h>
