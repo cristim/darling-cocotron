@@ -1,3 +1,4 @@
+// CFLAGS: -DDARLING=1 -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Documented: -[NSBitmapImageRep initWithCIImage:] makes a rep of the Core Image object's picture,
