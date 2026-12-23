@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // SPDX-License-Identifier: GPL-3.0-only
 // Ancillary test tooling, GPL-3.0; the patched cocotron sources keep their own licence.
 /* Guest test: a PDF context with no clip has the media box of its page as its clip bounding box. */
