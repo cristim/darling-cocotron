@@ -94,7 +94,7 @@ ONYX2D_STATIC_INLINE int smallGrayAtColumn(O2Image *self, const uint8_t *row, NS
 }
 
 ONYX2D_STATIC O2argb8u *readSmallGray_argb8u(O2Image *self, int x, int y, O2argb8u *span, int length) {
-    const uint8_t *row = scanlineAtY(self, y);
+    const uint8_t *row = scanlineOrBlank(self, y, span, length * (NSInteger) sizeof(*span));
     int gray;
     for (NSInteger i = 0; row != NULL && i < length && (gray = smallGrayAtColumn(self, row, x + i)) >= 0; i++)
         span[i] = (O2argb8u) {.r = gray, .g = gray, .b = gray, .a = 255};
@@ -102,7 +102,7 @@ ONYX2D_STATIC O2argb8u *readSmallGray_argb8u(O2Image *self, int x, int y, O2argb
 }
 
 ONYX2D_STATIC uint8_t *readSmallGray_A8(O2Image *self, int x, int y, uint8_t *alpha, int length) {
-    const uint8_t *row = scanlineAtY(self, y);
+    const uint8_t *row = scanlineOrBlank(self, y, alpha, length * (NSInteger) sizeof(*alpha));
     int gray;
     for (NSInteger i = 0; row != NULL && i < length && (gray = smallGrayAtColumn(self, row, x + i)) >= 0; i++)
         alpha[i] = gray;
