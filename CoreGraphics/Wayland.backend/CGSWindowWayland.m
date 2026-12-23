@@ -847,6 +847,8 @@ static const CGFloat kTitleStripHeight = 22;
     [[_waylandConnection renderManager] observeSurface: _surface];
     _surfaceKind = 0;
     _unmappedToplevel = NO;
+    if (_uiAlphaSet)
+        [self applyUIAlpha];
     [_waylandConnection flush];
     return YES;
 }
@@ -1379,8 +1381,11 @@ static const CGFloat kTitleStripHeight = 22;
         return;
 
     if (opcode == WP_TOPLEVEL_EV_CONFIGURE) {
-        // A zero extent means "pick your own size", so the requested one stands.
-        if (args[0].i > 0 && args[1].i > 0) {
+        // A zero extent means "pick your own size", so the requested one stands. A window of a fixed size has told the
+        // compositor that its minimum and maximum size are the size it has (xdg_toplevel.set_min_size, set_max_size), so a
+        // configure for another size is one the compositor sent before it saw a size change of the window (a window that
+        // was made with one size and then resized): the size the window has stands.
+        if (args[0].i > 0 && args[1].i > 0 && !(_styleFlags & kCGSWindowStyleFixedSize)) {
             CGSize size = CGSizeMake(args[0].i, args[1].i);
             if (!CGSizeEqualToSize(size, _frame.size)) {
                 _frame.size = size;
@@ -1512,19 +1517,17 @@ static const CGFloat kTitleStripHeight = 22;
 // UINT32_MAX for fully opaque. Without the protocol the opacity is not applied (the compositor composites the window as
 // it is); the UI layer decides what to do with a window that must be invisible (see -toplevelWindowSystemComposites).
 - (CGError) setToplevelAlpha: (CGFloat) alpha {
-    if (!_ui)
-        return kCGErrorNotImplemented;
     _uiAlpha = alpha > 0 ? (alpha < 1 ? alpha : 1) : 0;
     [self applyUIAlpha];
     return kCGSErrorSuccess;
 }
 
 - (CGFloat) listedAlpha {
-    return _ui && _uiAlphaSet ? _uiAlpha : 1;
+    return _uiAlphaSet ? _uiAlpha : 1;
 }
 
 - (void) alphaModifierAvailable {
-    if (_ui && _uiAlphaSet)
+    if (_uiAlphaSet)
         [self applyUIAlpha];
 }
 
@@ -1559,7 +1562,7 @@ static const CGFloat kTitleStripHeight = 22;
     union wl_argument value[1] = {{.u = (uint32_t) ((double) _uiAlpha * (double) UINT32_MAX)}};
     WaylandMarshal(_alphaModifier, WP_ALPHA_MODIFIER_SURFACE_SET_MULTIPLIER, NULL, 0, value);
     // The multiplier is double-buffered: a surface that shows content takes it with its next commit.
-    if (_uiConfigured) {
+    if (_ui ? _uiConfigured : _shown) {
         [self commitUISurface];
         [_waylandConnection flush];
     }

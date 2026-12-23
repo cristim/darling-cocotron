@@ -20,6 +20,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSBezierPath.h>
 #import <AppKit/NSViewController-Private.h>
 #import <AppKit/NSClipView.h>
 #import <AppKit/NSColor.h>
@@ -2054,10 +2055,16 @@ static NSRect layerContextFrame(NSView *self) {
 }
 
 // The part of that native window that shows, in window coordinates: what the clip views above the view leave
-// of it. The window is cropped to the platform window by the backend, but knows nothing of the views.
-// Test: tests/appkit-layer-window-clipped-to-clip-view.m
+// of it, and the window's content area. The window is cropped to the platform window by the backend, but knows
+// nothing of the views, and the native window of a layer-backed view stacks above the title bar and the main menu
+// strip, which belong to the window frame, so a view that reaches past the content view would cover them.
+// Test: tests/appkit-layer-window-clipped-to-clip-view.m, tests/appkit-layer-window-clipped-to-content-view.m
 static NSRect layerContextClipRect(NSView *self) {
     NSRect clip = NSRectFromCGRect(CGRectInfinite);
+    NSView *content = [self->_window contentView];
+
+    if (content != nil && content != self && [self isDescendantOf: content])
+        clip = [content convertRect: [content bounds] toView: nil];
 
     for (NSView *view = self->_superview; view != nil; view = view->_superview) {
         if (![view isKindOfClass: [NSClipView class]])
@@ -3344,9 +3351,15 @@ static char inputContextKey;
     return DarlingLayoutFittingSize(self);
 }
 
+// The inset at the low-y edge follows the superview's flippedness, not the view's own (macOS 26.1 black-box
+// probe P10); a view without a superview, never added or removed again, maps as in an unflipped one (P12).
+static CGFloat alignmentOriginInset(NSView *view, NSEdgeInsets insets) {
+    return [[view superview] isFlipped] ? insets.top : insets.bottom;
+}
+
 - (NSRect) frameForAlignmentRect: (NSRect) alignmentRect {
     NSEdgeInsets insets = [self alignmentRectInsets];
-    CGFloat originInset = [self isFlipped] ? insets.top : insets.bottom;
+    CGFloat originInset = alignmentOriginInset(self, insets);
     return NSMakeRect(alignmentRect.origin.x - insets.left, alignmentRect.origin.y - originInset,
                       alignmentRect.size.width + insets.left + insets.right,
                       alignmentRect.size.height + insets.top + insets.bottom);
@@ -3354,7 +3367,7 @@ static char inputContextKey;
 
 - (NSRect) alignmentRectForFrame: (NSRect) frame {
     NSEdgeInsets insets = [self alignmentRectInsets];
-    CGFloat originInset = [self isFlipped] ? insets.top : insets.bottom;
+    CGFloat originInset = alignmentOriginInset(self, insets);
     return NSMakeRect(frame.origin.x + insets.left, frame.origin.y + originInset,
                       frame.size.width - insets.left - insets.right,
                       frame.size.height - insets.top - insets.bottom);
@@ -4379,6 +4392,23 @@ display_subviews:
     [self _displayIfNeededWithoutViewWillDraw];
 }
 
+// A pass that draws a view can dirty another one already passed over in the walk (and marks the ancestors again), and the
+// window's display must serve it in the same pass (macOS observation P58). A view's own request ends the loop because it
+// is erased twice: its invalid rects are removed after the recursion (removeRectFromInvalidInVisibleRect) and
+// clearNeedsDisplay runs after its display. Two views that dirty each other would keep the loop running, as P58 saw for
+// unshown and alpha-0 windows; visible windows are unobserved (P59). The bound exists so that a visible window never freezes
+// the main thread inside the pass (flush disabled, no events); 64 is far above what a backward chain needs (a 12-view one
+// takes about 6). What is still dirty after the bound stays marked: the one chained cycle after an outside request draws it, and after that it waits for the next outside request (an event), a bounded cost of about 2x64 walks per event.
+// Test: tests/appkit-window-display-request-in-pass.m
+- (void) _displayIfNeededUntilSettled {
+    static const int kMaxSettlingPasses = 64;
+    for (int pass = 0; pass < kMaxSettlingPasses; ++pass) {
+        [self displayIfNeeded];
+        if (![self needsDisplay] && !NS_EXTRA(NSView, self)->_hasDescendantNeedsDisplay)
+            break;
+    }
+}
+
 - (void) displayIfNeededInRect: (NSRect) rect {
     BOOL selfNeedsDisplay = [self needsDisplay];
     if (!selfNeedsDisplay && !NS_EXTRA(NSView, self)->_hasDescendantNeedsDisplay)
@@ -5357,6 +5387,14 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return guides;
+}
+
+- (NSArray *) _layoutEngineGuides {
+    return [NSArray array];
+}
+
+- (NSArray *) _layoutEngineConstraints {
+    return [NSArray array];
 }
 
 - (NSArray *) layoutGuides {
