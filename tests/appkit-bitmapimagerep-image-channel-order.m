@@ -1,3 +1,4 @@
+// CFLAGS: -DDARLING=1 -framework Foundation -framework AppKit -framework CoreGraphics
 // A bitmap rep made from a CGImage keeps its channels in place. In the default and the 32-bit big-endian
 // orders the bytes of a pixel are in component order for every alpha info, straight alpha and CMYK
 // included. Samples wider than 8 bits are copied as they are.
