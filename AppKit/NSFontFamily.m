@@ -480,7 +480,7 @@ static NSUInteger listedGeneration = 0;
 }
 
 - (NSString *) description {
-    return [NSString stringWithFormat: @"<%@ %p %@ %@>", [self class], self,
+    return [NSString stringWithFormat: @"<%@ 0x%x %@ %@>", [self class], self,
                                        _name, _typefaces];
 }
 @end
