@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreText -framework Foundation
 /* CTFontManagerUnregisterFontURLs removes fonts that CTFontManagerRegisterFontURLs added, so that they no longer
  * take part in descriptor matching. Its handler gets an empty array when every file was unregistered, else errors
  * whose kCTFontManagerErrorFontURLsKey names the files that were not (CTFontManager.h). A path through a symlinked

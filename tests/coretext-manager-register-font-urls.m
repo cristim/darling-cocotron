@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreText -framework Foundation
 /* Copyright (C) 2026 Lubos Dolezel */
 /* CTFontManagerRegisterFontURLs registers the fonts of files and hands the
  * errors of those that failed to its handler: once, before it returns, with

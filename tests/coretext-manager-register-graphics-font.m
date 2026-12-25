@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreText -framework Foundation -framework CoreGraphics
 /* CTFontManagerRegisterGraphicsFont and CTFontManagerRegisterFontDescriptors make a font made from font data
  * resolve by name for the rest of the process, as AoE2 DE needs for the fonts it ships. Registering the same font
  * again is kCTFontManagerErrorAlreadyRegistered, unregistering one that is not registered is
