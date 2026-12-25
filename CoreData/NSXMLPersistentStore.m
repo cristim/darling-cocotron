@@ -1,3 +1,4 @@
+#import "NSManagedObjectContext-Private.h"
 #import "NSXMLPersistentStore.h"
 #import "NSManagedObjectID-Private.h"
 #import "NSManagedObject-Private.h"
@@ -253,13 +254,17 @@
                     [NSNumber numberWithInteger: [stringValue integerValue]];
             break;
 
-        case NSDecimalAttributeType:
-            // decimal types not supported right now, use double
-            objectValue =
-                    [NSNumber numberWithDouble: [stringValue doubleValue]];
-            //      objectValue=[NSDecimalNumber
-            //      decimalNumberWithString:stringValue];
+        case NSDecimalAttributeType: {
+            NSDecimalNumber *exact = [NSDecimalNumber decimalNumberWithString: stringValue locale: nil];
+            NSDecimal decimal = [exact decimalValue];
+            NSDecimalCompact(&decimal);
+            // Text that a decimal does not give back, such as the "1e+200" of a plain number or more than 38 digits, is
+            // read as a double.
+            objectValue = [NSDecimalString(&decimal, nil) isEqualToString: stringValue]
+                    ? (id) exact
+                    : [NSNumber numberWithDouble: [stringValue doubleValue]];
             break;
+        }
 
         case NSDoubleAttributeType:
             objectValue =
@@ -438,6 +443,11 @@
         case NSDecimalAttributeType:
             type = @"decimal";
             stringValue = [value description];
+            if ([value isKindOfClass: [NSDecimalNumber class]]) {
+                NSDecimal decimal = [value decimalValue];
+                NSDecimalCompact(&decimal);
+                stringValue = NSDecimalString(&decimal, nil);
+            }
             break;
 
         case NSDoubleAttributeType:
@@ -501,7 +511,8 @@
                                   (unsigned long)[relationshipDescription maxCount]];
         NSEntityDescription *destinationEntity =
                 [relationshipDescription destinationEntity];
-        id value = [managedObject _primitiveIDsForKey: relationshipName];
+        id value = [[managedObject managedObjectContext]
+                _storableIDs: [managedObject _primitiveIDsForKey: relationshipName]];
         NSSet *valueSet;
         NSMutableSet *cacheNodeSet = [NSMutableSet set];
 

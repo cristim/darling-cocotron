@@ -4,11 +4,40 @@
 #import <CoreData/NSCoreDataAdditions.h>
 #import <CoreData/CoreData.h>
 
+// GUESS: the archive keys; macOS's are not documented.
 @implementation NSCompositeAttributeDescription
 @synthesize elements = _elements;
-- (void)_takeValuesFrom:(NSPropertyDescription *)property {
-    [super _takeValuesFrom: property];
-    self.elements = [(NSCompositeAttributeDescription *) property elements];
+- (id) copyWithZone: (NSZone *) zone {
+    NSCompositeAttributeDescription *copy = [super copyWithZone: zone];
+    if (_elements != nil)
+        copy->_elements = [[NSArray alloc] initWithArray: _elements copyItems: YES];
+    return copy;
+}
+// macOS 26.7.3 takes attributes only. The elements of a sub-entity's copy do not follow later changes of the source
+// there, so there is no -_takeValuesFrom: for them.
+- (void) setElements: (NSArray *) elements {
+    for (id element in elements)
+        if (![element isKindOfClass: [NSAttributeDescription class]])
+            [NSException raise: NSInvalidArgumentException format: @"Unsupported attribute type for composite."];
+    elements = [elements copy];
+    [_elements release];
+    _elements = elements;
+}
+- initWithCoder: (NSCoder *) coder {
+    if ((self = [super initWithCoder: coder]) != nil) {
+        id elements = [coder decodeObjectForKey: @"NSCompositeElements"];
+        BOOL attributes = [elements isKindOfClass: [NSArray class]];
+        if (attributes)
+            for (id element in elements)
+                attributes = attributes && [element isKindOfClass: [NSAttributeDescription class]];
+        if (attributes)
+            _elements = [elements copy];
+    }
+    return self;
+}
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [super encodeWithCoder: coder];
+    [coder encodeObject: _elements forKey: @"NSCompositeElements"];
 }
 - (void) dealloc {
     [_elements release];
@@ -18,9 +47,26 @@
 
 @implementation NSDerivedAttributeDescription
 @synthesize derivationExpression = _derivationExpression;
+- (id) copyWithZone: (NSZone *) zone {
+    NSDerivedAttributeDescription *copy = [super copyWithZone: zone];
+    copy.derivationExpression = _derivationExpression;
+    return copy;
+}
 - (void)_takeValuesFrom:(NSPropertyDescription *)property {
     [super _takeValuesFrom: property];
     self.derivationExpression = [(NSDerivedAttributeDescription *) property derivationExpression];
+}
+- initWithCoder: (NSCoder *) coder {
+    if ((self = [super initWithCoder: coder]) != nil) {
+        id expression = [coder decodeObjectForKey: @"NSDerivationExpression"];
+        if ([expression isKindOfClass: [NSExpression class]])
+            _derivationExpression = [expression retain];
+    }
+    return self;
+}
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [super encodeWithCoder: coder];
+    [coder encodeObject: _derivationExpression forKey: @"NSDerivationExpression"];
 }
 - (void) dealloc {
     [_derivationExpression release];

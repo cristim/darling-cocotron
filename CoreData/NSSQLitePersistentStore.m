@@ -1,3 +1,4 @@
+#import "NSManagedObjectContext-Private.h"
 #import "NSSQLitePersistentStore.h"
 #import "NSManagedObjectID-Private.h"
 #import "NSManagedObject-Private.h"
@@ -501,13 +502,18 @@ static BOOL resolveDestinationPath(const char *dstPath, char **outOwned, const c
                 switch (type) {
                     case NSStringAttributeType: case NSInteger16AttributeType: case NSInteger32AttributeType: case NSInteger64AttributeType:
                     case NSBooleanAttributeType: case NSFloatAttributeType: case NSDoubleAttributeType: case NSDateAttributeType:
-                    case NSBinaryDataAttributeType: case NSURIAttributeType: case NSTransformableAttributeType: break;
+                    case NSBinaryDataAttributeType: case NSURIAttributeType: case NSTransformableAttributeType: case NSDecimalAttributeType: break;
                     default: return storeError(error, NSPersistentStoreIncompatibleSchemaError);
                 }
                 [item addObject:@"attribute"];
                 [item addObject:[NSNumber numberWithUnsignedInteger:type]];
                 id defaultValue = [(NSAttributeDescription *)property defaultValue];
                 if ([defaultValue isKindOfClass:[NSURL class]]) defaultValue = [defaultValue absoluteString];
+                // A property list would hold a decimal as a double.
+                if (type == NSDecimalAttributeType && defaultValue) {
+                    NSDecimal decimal = [defaultValue decimalValue];
+                    defaultValue = NSDecimalString(&decimal, nil);
+                }
                 // The default of a transformable attribute need not be a property list: its transformer stands for it.
                 if (type == NSTransformableAttributeType) defaultValue = [(NSAttributeDescription *)property valueTransformerName];
                 [item addObject:defaultValue ?: [NSArray array]];
@@ -576,6 +582,13 @@ static BOOL resolveDestinationPath(const char *dstPath, char **outOwned, const c
             case NSDateAttributeType: value = [NSDate dateWithTimeIntervalSinceReferenceDate:sqlite3_column_double(statement, 4)]; break;
             case NSBinaryDataAttributeType: value = [NSData dataWithBytes:sqlite3_column_blob(statement, 5) length:sqlite3_column_bytes(statement, 5)]; break;
             case NSStringAttributeType: value = columnString(statement, 5); break;
+            case NSDecimalAttributeType: {
+                NSDecimal decimal;
+                if (sqlite3_column_bytes(statement, 5) != sizeof(decimal)) break;
+                memcpy(&decimal, sqlite3_column_blob(statement, 5), sizeof(decimal));
+                if (decimal._length <= NSDecimalMaxSize) value = [NSDecimalNumber decimalNumberWithDecimal:decimal];
+                break;
+            }
             case NSURIAttributeType: value = [NSURL URLWithString:columnString(statement, 5)]; break;
             case NSTransformableAttributeType:
                 value = transformedFromData(attribute, [NSData dataWithBytes:sqlite3_column_blob(statement, 5) length:sqlite3_column_bytes(statement, 5)]);
@@ -731,6 +744,19 @@ static BOOL resolveDestinationPath(const char *dstPath, char **outOwned, const c
         case NSStringAttributeType:
             if (![value isKindOfClass:[NSString class]]) return NO;
             bytes = [value dataUsingEncoding:NSUTF8StringEncoding]; break;
+        case NSDecimalAttributeType: {
+            // The NSDecimal itself: neither column type of a number holds all its digits.
+            if (![value isKindOfClass:[NSNumber class]]) return NO;
+            NSDecimal decimal = [value decimalValue];
+            if (NSDecimalIsNotANumber(&decimal)) return NO;
+            // -decimalValue of a plain number cuts what is beyond the range of a decimal.
+            if (![value isKindOfClass:[NSDecimalNumber class]]) {
+                real = [value doubleValue];
+                if (!isfinite(real) || !(fabs([[NSDecimalNumber decimalNumberWithDecimal:decimal] doubleValue] - real) <= fabs(real) * 1e-12)) return NO;
+            }
+            decimal._reserved = 0;
+            bytes = [NSData dataWithBytes:&decimal length:sizeof(decimal)]; break;
+        }
         case NSURIAttributeType:
             if (![value isKindOfClass:[NSURL class]] || ![[value scheme] length]) return NO;
             bytes = [[value absoluteString] dataUsingEncoding:NSUTF8StringEncoding]; break;
@@ -795,6 +821,7 @@ static BOOL mergePolicyTypeForPolicy(id policy, NSMergePolicyType *outType) {
                 value = ids;
             } else value = [cacheValue objectID];
         }
+        value = [[object managedObjectContext] _storableIDs:value];
         NSSet *targets = [relationship isToMany] ? value : (value ? [NSSet setWithObject:value] : [NSSet set]);
         for (NSManagedObjectID *target in targets) {
             if ([target isTemporaryID] || [target persistentStore] != self || ![[target entity] _isKindOfEntity:[relationship destinationEntity]]) return NO;
