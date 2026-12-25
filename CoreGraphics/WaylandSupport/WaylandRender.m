@@ -396,10 +396,6 @@ static BOOL CreateTimeline(int *deviceFD, int *timelineFD, uint32_t *handle) {
     _syncobjManagerName = name;
 }
 
-- (BOOL) hasFifoManager {
-    return _fifoManager != NULL;
-}
-
 - (void) bindFifoManager: (struct wl_proxy *) proxy name: (uint32_t) name {
     _fifoManager = proxy;
     _fifoManagerName = name;

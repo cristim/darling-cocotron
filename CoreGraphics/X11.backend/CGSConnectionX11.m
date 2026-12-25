@@ -68,7 +68,7 @@
 	CGKeyCode virtualKey;
 	CGEventFlags flags;
 	int keycode;
-	unsigned modifiers; // as X11ModifierMap.h names them
+	unsigned modifiers;
 	BOOL enabled;
 }
 @end
@@ -76,16 +76,9 @@
 @implementation X11HotKeyEntry
 @end
 
-// The grabs that make up a hot key under the server's modifier mapping: key code, state bits and lock bits
-static NSArray* grabKeys(int keycode, unsigned modifiers, const X11ModifierMap* map)
+static NSNumber* grabKey(int keycode, unsigned modifiers)
 {
-	unsigned char masks[256];
-	int count = X11HotKeyGrabMasks(map, modifiers, masks);
-	unsigned long long locks = X11HotKeyLockMask(map);
-	NSMutableArray* keys = [NSMutableArray arrayWithCapacity: count];
-	for (int i = 0; i < count; i++)
-		[keys addObject: [NSNumber numberWithUnsignedLongLong: ((unsigned long long) keycode << 32) | (locks << 8) | masks[i]]];
-	return keys;
+	return [NSNumber numberWithUnsignedLongLong: ((unsigned long long) keycode << 32) | modifiers];
 }
 
 // The connection of this process, for the class methods that act on its behalf (not retained: it is
@@ -115,8 +108,7 @@ static int errorHandler(Display* display, XErrorEvent* errorEvent)
 // then fails with BadWindow, which is no error there. The same holds for a window of another client that the server
 // named a moment ago, such as the focused one. Any other error goes to the handler that was installed
 // before. The handler is swapped through the process-wide XSetErrorHandler and a file-scope variable, which is
-// safe only while the connection and these methods are used from the main thread alone; nothing enforces that for
-// CGWindowListCopyWindowInfo, which runs on its caller's thread.
+// safe only because the connection and these methods are used from the main thread alone.
 static XErrorHandler previousOrderingErrorHandler;
 
 static int ignoreBadWindowWhileOrdering(Display* display, XErrorEvent* errorEvent)
@@ -128,16 +120,14 @@ static int ignoreBadWindowWhileOrdering(Display* display, XErrorEvent* errorEven
 
 // Runs requests about a window that can be destroyed at any moment. A request that has no reply (XSelectInput) is
 // answered by an error only when the server gets to it, so those are followed by a round trip before the handler is
-// put back; the requests that have a reply (property reads) get their error back as they return. Calls can be nested.
+// put back; the requests that have a reply (property reads) get their error back as they return.
 static void withBadWindowIgnored(Display* display, BOOL requestsWithoutReply, void (*requests)(void* context),
 	void* context)
 {
 	if (requestsWithoutReply)
 		XSync(display, False);
 	XErrorHandler previousHandler = XSetErrorHandler(ignoreBadWindowWhileOrdering);
-	XErrorHandler outerOrderingErrorHandler = previousOrderingErrorHandler;
-	if (previousHandler != ignoreBadWindowWhileOrdering)
-		previousOrderingErrorHandler = previousHandler;
+	previousOrderingErrorHandler = previousHandler;
 	@try
 	{
 		requests(context);
@@ -147,7 +137,7 @@ static void withBadWindowIgnored(Display* display, BOOL requestsWithoutReply, vo
 	@finally
 	{
 		XSetErrorHandler(previousHandler);
-		previousOrderingErrorHandler = outerOrderingErrorHandler;
+		previousOrderingErrorHandler = NULL;
 	}
 }
 
@@ -296,11 +286,7 @@ static void beforeWaitingCallback(CFRunLoopObserverRef observer, CFRunLoopActivi
 
 	if (XkbLibraryVersion(&major, &minor) && XkbQueryExtension(_display, NULL, &_xkbEventBase, &major, &minor, NULL))
 	{
-		// The last argument says which of the events named before it to select, not whether to select them.
-		const unsigned keymapEvents = XkbMapNotifyMask | XkbNewKeyboardNotifyMask;
-		XkbSelectEvents(_display, XkbUseCoreKbd, keymapEvents, keymapEvents);
-		// Of the state, the layout group only: the whole event also reports every modifier and button change.
-		XkbSelectEventDetails(_display, XkbUseCoreKbd, XkbStateNotify, XkbGroupStateMask, XkbGroupStateMask);
+		XkbSelectEvents(_display, XkbUseCoreKbd, XkbMapNotifyMask | XkbNewKeyboardNotifyMask | XkbStateNotifyMask, 1);
 
 		// A held key reports its repeats as key presses without a release in between, which is what
 		// tells the keyboard a press is a repeat (without it, every repeat is a release and a press).
@@ -431,31 +417,6 @@ static void beforeWaitingCallback(CFRunLoopObserverRef observer, CFRunLoopActivi
 	[_dragSupport release];
 
 	[super dealloc];
-}
-
-// Drops the layout of the previous keymap or layout group; it is rebuilt when next asked for.
--(void) _keyboardLayoutChanged
-{
-	// TODO: Emit kTISNotifySelectedKeyboardInputSourceChanged via NSDistributedNotificationCenter
-
-	@synchronized (self)
-	{
-		[_keyboardLayout release];
-		_keyboardLayout = nil;
-	}
-}
-
--(void) _keyboardMappingChanged
-{
-	// A sequence in progress ends with the keymap that started it. A change of the group does not end it:
-	// the key that selects the other group may be released between a dead key and its letter.
-	[_keyboard keymapChanged];
-	[self _keyboardLayoutChanged];
-	// The hot keys' state bits may have moved: the old grabs are released and the new ones made.
-	@synchronized (self)
-	{
-		[self _updateHotKeyGrabs];
-	}
 }
 
 -(CGSKeyboardLayout*) createKeyboardLayout
@@ -741,31 +702,14 @@ static double windowOpacity(Display* display, Window window)
 	return opacity;
 }
 
-struct WindowListQuery {
-	CGSConnectionX11* connection;
-	NSMutableArray<NSDictionary*>* descriptions;
-};
-
-static void queryWindowList(void* context)
-{
-	struct WindowListQuery* query = (struct WindowListQuery*) context;
-	[query->connection _addWindowDescriptionsTo: query->descriptions];
-}
-
 -(NSArray<NSDictionary*>*) copyWindowDescriptions
 {
-	struct WindowListQuery query = { self, [[NSMutableArray alloc] init] };
-	withBadWindowIgnored(_display, YES, queryWindowList, &query); // YES: errors of earlier requests are still reported
-	return query.descriptions;
-}
-
--(void) _addWindowDescriptionsTo:(NSMutableArray<NSDictionary*>*) result
-{
+	NSMutableArray<NSDictionary*>* result = [[NSMutableArray alloc] init];
 	Window root = DefaultRootWindow(_display), rootReturn, parentReturn, *children = NULL;
 	unsigned int count = 0;
 
 	if (!XQueryTree(_display, root, &rootReturn, &parentReturn, &children, &count))
-		return;
+		return result;
 
 	Atom wmState = XInternAtom(_display, "WM_STATE", True);
 	Atom netWmPid = XInternAtom(_display, "_NET_WM_PID", True);
@@ -848,6 +792,7 @@ static void queryWindowList(void* context)
 
 	if (children != NULL)
 		XFree(children);
+	return result;
 }
 
 +(CGSX11Pointer*) _processPointer
@@ -878,18 +823,6 @@ static void queryWindowList(void* context)
 // to whoever asked for them (_CGSSetWindowEventProc). A toplevel window of the UI layer draws itself and
 // has its own handler for the repaints, the close request and the changes of its frame (see
 // -[CGSWindow setToplevelEventProc:info:]); its focus is the UI layer's.
-// A FocusIn is read some time after the focus moved. If the focus has moved on to another of the process's windows since
-// (the program raised it, which a window manager may answer with the focus), the event is out of date: reporting it would
-// have the program activate the first window again, raise it and so send the focus back and forth without end.
--(BOOL) _focusMovedToAnotherWindow:(Window) window
-{
-	Window focused;
-	int revert;
-
-	XGetInputFocus(_display, &focused, &revert);
-	return focused != window && [self _cgsWindowForNativeWindow: focused] != nil;
-}
-
 -(void) _windowSystemEvent:(XEvent*) event
 {
 	switch (event->type)
@@ -922,12 +855,12 @@ static void queryWindowList(void* context)
 			[window windowSystemDidExpose: &event->xexpose];
 			break;
 		case ConfigureNotify:
-			[window windowSystemDidConfigure: event->xconfigure.serial];
+			[window windowSystemDidConfigure];
 			break;
 		case FocusIn:
 			if (!toplevel && event->xfocus.mode != NotifyGrab && event->xfocus.mode != NotifyUngrab &&
 				event->xfocus.detail != NotifyPointer && event->xfocus.detail != NotifyPointerRoot &&
-				event->xfocus.detail != NotifyInferior && ![self _focusMovedToAnotherWindow: event->xfocus.window])
+				event->xfocus.detail != NotifyInferior)
 				_CGSPostWindowEvent(kCGSWindowEventActivated, window.windowId, CGRectNull);
 			break;
 		case FocusOut:
@@ -1059,7 +992,7 @@ static void queryWindowList(void* context)
 	XkbStateRec state;
 	if (XkbGetState(_display, XkbUseCoreKbd, &state) != Success)
 		return decoded;
-	uint64_t flags = [_keyboard flagsForState: state.mods];
+	uint64_t flags = [CGSX11Keyboard flagsForState: state.mods];
 	const uint64_t modifiers = kCGEventFlagMaskShift | kCGEventFlagMaskControl | kCGEventFlagMaskAlphaShift |
 		kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate | kCGEventFlagMaskSecondaryFn;
 	return (decoded & modifiers) == flags ? decoded : flags;
@@ -1295,11 +1228,6 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 				// The manager hid, restored or fullscreened the window, whoever asked.
 				[[self _toplevelForNativeWindow: event->xproperty.window] windowSystemStateChanged];
 			}
-			else if (event->xproperty.atom == XInternAtom(_display, "_NET_FRAME_EXTENTS", False))
-			{
-				[[self _toplevelForNativeWindow: event->xproperty.window]
-					windowSystemDidSetFrameExtents: event->xproperty.serial];
-			}
 			break;
 		case MapNotify:
 			// The manager has framed and stacked the window by now.
@@ -1311,14 +1239,6 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 			break;
 		case KeymapNotify:
 			break;
-		case MappingNotify:
-			// The core protocol's keymap change: all a server without XKB sends, and also sent for xmodmap's.
-			if (event->xmapping.request != MappingPointer)
-			{
-				XRefreshKeyboardMapping(&event->xmapping);
-				[self _keyboardMappingChanged];
-			}
-			return YES;
 		case Expose:
 			break;
 		case ConfigureNotify:
@@ -1347,17 +1267,20 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 			BOOL keymapChanged = xkbevt->any.xkb_type == XkbMapNotify || xkbevt->any.xkb_type == XkbNewKeyboardNotify;
 			BOOL groupChanged = xkbevt->any.xkb_type == XkbStateNotify && _keyboardLayoutGroup != xkbevt->state.group;
 
-			// Before anything is rebuilt from Xlib's copy of the map (XLookupString, XkbKeycodeToKeysym).
-			if (xkbevt->any.xkb_type == XkbMapNotify)
-				XkbRefreshKeyboardMapping(&xkbevt->map);
-
 			// Invalidate cached keyboard layout information
-			if (keymapChanged)
-				[self _keyboardMappingChanged];
-			else if (groupChanged)
+			if (keymapChanged || groupChanged)
 			{
-				[self _keyboardLayoutChanged];
-				_keyboardLayoutGroup = xkbevt->state.group;
+				// A sequence in progress ends with the keymap that started it.
+				[_keyboard resetComposition];
+				// TODO: Emit kTISNotifySelectedKeyboardInputSourceChanged via NSDistributedNotificationCenter
+
+				@synchronized (self)
+				{
+					[_keyboardLayout release];
+					_keyboardLayout = nil;
+				}
+				if (groupChanged)
+					_keyboardLayoutGroup = xkbevt->state.group;
 			}
 
 			return YES;
@@ -1520,16 +1443,6 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 			Window managedTop = anchorUnmanaged ? otherTop : anchorTop;
 			if (unmanagedTop == None || managedTop == None)
 				continue;
-			// A window that belongs to another one (a child window, a pop-up of a window) stays in front of it,
-			// whatever their levels, as a window manager keeps a managed transient window in front of its
-			// parent: a managed window ordered in front, or framed and raised by the window manager, takes the
-			// unmanaged windows transient for it along.
-			if (unmanaged->_transientForWindow != None && unmanaged->_transientForWindow == managed->_window)
-			{
-				if (!anchorUnmanaged)
-					X11StackAboveIfBelow(_display, unmanagedTop, managedTop);
-				continue;
-			}
 			if (X11UnmanagedBelowManaged(anchorUnmanaged, [unmanaged stackingLevel], [managed stackingLevel]))
 				X11StackBelowIfAbove(_display, unmanagedTop, managedTop);
 			else if (!anchorUnmanaged && X11UnmanagedAboveManaged([unmanaged stackingLevel], [managed stackingLevel]))
@@ -1716,24 +1629,17 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 	return entry->enabled && atomic_load(&_hotKeyOperatingMode) == 0;
 }
 
-// Makes the grabs on the X server those of the active hot keys. Called with the lock held.
--(void) _updateHotKeyGrabs
-{
-	// Without hot keys a keymap change costs no round trip
-	if ([_hotKeys count] == 0 && [_grabbedHotKeys count] == 0)
-		return;
-	X11ModifierMap map = [_keyboard modifierMap];
-	[self _updateHotKeyGrabsWithMap: &map];
-}
-
--(void) _updateHotKeyGrabsWithMap:(const X11ModifierMap*) map
+// Makes the grabs on the X server those of the active hot keys. Returns NO if a grab was
+// refused. Called with the lock held.
+-(BOOL) _updateHotKeyGrabs
 {
 	NSMutableSet* wanted = [NSMutableSet set];
+	BOOL allGrabbed = YES;
 
 	for (X11HotKeyEntry* entry in _hotKeys)
 	{
 		if (entry->keycode != 0 && [self _hotKeyIsActive: entry])
-			[wanted addObjectsFromArray: grabKeys(entry->keycode, entry->modifiers, map)];
+			[wanted addObject: grabKey(entry->keycode, entry->modifiers)];
 	}
 	if (!_grabbedHotKeys)
 		_grabbedHotKeys = [[NSMutableSet alloc] init];
@@ -1743,7 +1649,7 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 		if (![wanted containsObject: key])
 		{
 			unsigned long long v = [key unsignedLongLongValue];
-			X11HotKeyUngrab(_display, (int) (v >> 32), (unsigned) v & 0xFF, (unsigned) (v >> 8) & 0xFF);
+			X11HotKeyUngrab(_display, (int) (v >> 32), (unsigned) v);
 			[_grabbedHotKeys removeObject: key];
 		}
 	}
@@ -1760,9 +1666,12 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 			_detectableAutoRepeat = supported;
 		}
 		unsigned long long v = [key unsignedLongLongValue];
-		if (X11HotKeyGrab(_display, (int) (v >> 32), (unsigned) v & 0xFF, (unsigned) (v >> 8) & 0xFF) == X11HotKeyGrabbed)
+		if (X11HotKeyGrab(_display, (int) (v >> 32), (unsigned) v) == X11HotKeyGrabbed)
 			[_grabbedHotKeys addObject: key];
+		else
+			allGrabbed = NO;
 	}
+	return allGrabbed;
 }
 
 // The hot keys a grabbed key event selects are reported outside the lock, because the procs
@@ -1775,7 +1684,6 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 
 	@synchronized (self)
 	{
-		X11ModifierMap map = [_keyboard modifierMap];
 		for (X11HotKeyEntry* entry in _hotKeys)
 		{
 			if (entry->keycode == 0 || entry->keycode != (int) event->keycode)
@@ -1783,7 +1691,7 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 
 			NSNumber* uid = [NSNumber numberWithInt: entry->uid];
 			// A press of a key already held down is its autorepeat (the detectable form), which is no new press
-			if (pressed ? ([self _hotKeyIsActive: entry] && X11HotKeyMatches(&map, event->state, entry->modifiers)
+			if (pressed ? ([self _hotKeyIsActive: entry] && X11HotKeyMatches(event->state, entry->modifiers)
 					&& ![_pressedHotKeys containsObject: uid])
 				: [_pressedHotKeys containsObject: uid])
 			{
@@ -1802,8 +1710,17 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 		}
 	}
 
-	// The flags of key events, without the third level's
-	CGEventFlags flags = [_keyboard flagsForState: event->state] & ~(uint64_t) kCGEventFlagMaskSecondaryFn;
+	CGEventFlags flags = 0;
+	if (event->state & ShiftMask)
+		flags |= kCGEventFlagMaskShift;
+	if (event->state & LockMask)
+		flags |= kCGEventFlagMaskAlphaShift;
+	if (event->state & ControlMask)
+		flags |= kCGEventFlagMaskControl;
+	if (event->state & Mod1Mask)
+		flags |= kCGEventFlagMaskAlternate;
+	if (event->state & Mod4Mask)
+		flags |= kCGEventFlagMaskCommand;
 
 	CGPoint point = [self _cgPointFromRoot: CGPointMake(event->x_root, event->y_root)];
 	for (NSNumber* uid in uids)
@@ -1843,15 +1760,11 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 		if (!_hotKeys)
 			_hotKeys = [[NSMutableArray alloc] init];
 		[_hotKeys addObject: entry];
-		// One reading of the mapping for the grabs and for the check of them below
-		X11ModifierMap map = [_keyboard modifierMap];
-		[self _updateHotKeyGrabsWithMap: &map];
+		[self _updateHotKeyGrabs];
 
 		// A combination the server refused (another client holds it) is not kept. With hot
-		// keys switched off, or no key for one of its modifiers, nothing is grabbed and the
-		// hot key is kept.
-		if (entry->keycode != 0 && [self _hotKeyIsActive: entry]
-				&& ![[NSSet setWithArray: grabKeys(entry->keycode, entry->modifiers, &map)] isSubsetOfSet: _grabbedHotKeys])
+		// keys switched off nothing is grabbed, and the hot key is kept.
+		if (entry->keycode != 0 && [self _hotKeyIsActive: entry] && ![_grabbedHotKeys containsObject: grabKey(entry->keycode, entry->modifiers)])
 		{
 			[_hotKeys removeObject: entry];
 			[self _updateHotKeyGrabs];
@@ -1926,6 +1839,9 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 -(void) processPendingEvents
 {
 	id observer = [CGSConnection nativeObserver];
+	SEL eventSelector = @selector(nativeConnectionEvent:);
+	BOOL observesEvents = [observer respondsToSelector: eventSelector];
+
 	BOOL wasProcessing = _processingEvents;
 	_processingEvents = YES;
 	while (XPending(_display) > 0)
@@ -1934,7 +1850,14 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 
 		if (XNextEvent(_display, &event) != Success)
 			continue;
-		[self _dispatchEvent: &event observer: observer];
+		if ([self processXEvent: &event])
+			continue;
+		// An input method's reply (Xlib: every event goes through XFilterEvent()); key events are filtered by
+		// the keyboard, where the input method's decision is used.
+		if (event.type != KeyPress && event.type != KeyRelease && XFilterEvent(&event, None))
+			continue;
+		if (observesEvents)
+			[observer nativeConnectionEvent: &event];
 	}
 
 	if (_layoutChanged)
@@ -1959,57 +1882,16 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 	_processingEvents = wasProcessing;
 }
 
-// What a state query takes from the queue: the events that change the state of the keys, the buttons and the pointer.
-static Bool isInputEvent(Display* display, XEvent* event, XPointer argument)
-{
-	int xkbEventBase = *(int*) argument;
-	switch (event->type)
-	{
-		case KeyPress:
-		case KeyRelease:
-		case ButtonPress:
-		case ButtonRelease:
-		case MotionNotify:
-		case MappingNotify:
-		case GenericEvent:
-			return True;
-		default:
-			return event->type == xkbEventBase;
-	}
-}
-
-// Hands one event to whoever it is for: the ones that are this connection's own (hot keys, keymap, display layout) are
-// handled here, the others by the observer, which is AppKit's X11 backend for the windows it creates on this display.
--(void) _dispatchEvent:(XEvent*) event observer:(id) observer
-{
-	if ([self processXEvent: event])
-		return;
-	// An input method's reply (Xlib: every event goes through XFilterEvent()); key events are filtered by
-	// the keyboard, where the input method's decision is used.
-	if (event->type != KeyPress && event->type != KeyRelease && XFilterEvent(event, None))
-		return;
-	if ([observer respondsToSelector: @selector(nativeConnectionEvent:)])
-		[observer nativeConnectionEvent: event];
-}
-
 // The state of the keys and buttons the process has heard of is what its events have told it (the posted events decide
 // first, see CGEventSourceKeyState), and the events are taken by the run loop. A program that polls the state in a loop of
 // its own and never turns the run loop (a wait for a key to be released) would see a press and never the release; the
-// input events the server has sent so far are taken when the state is asked for, on the main thread and not from inside
-// the handling of events. Only those: the rest (expose, configure, focus and the like) calls into the layer above, which
-// a program in the middle of anything, drawing a window for one, must not run into. They stay in the queue, in order,
-// for the run loop.
-// Test: tests/appkit-first-frame.m
+// events the server has sent so far are taken when the state is asked for, on the main thread and not from inside the
+// handling of events.
 -(void) refreshHardwareState
 {
 	if (_processingEvents || !pthread_main_np())
 		return;
-	id observer = [CGSConnection nativeObserver];
-	XEvent event;
-	_processingEvents = YES;
-	while (XCheckIfEvent(_display, &event, isInputEvent, (XPointer) &_xkbEventBase))
-		[self _dispatchEvent: &event observer: observer];
-	_processingEvents = NO;
+	[self processPendingEvents];
 	// The server sends key releases to the window with the keyboard focus only: a key let go while another
 	// program had the focus is still down for the events the process has seen. The keyboard map is the truth.
 	uint8_t down[32] = { 0 };
@@ -2478,19 +2360,6 @@ static BOOL windowBelongsToProcess(Display* display, Window window, int depth)
 	return found;
 }
 
-struct CursorUnderPointer {
-	Display* display;
-	Window window;
-	Cursor cursor;
-};
-
-static void defineCursorIfOwnWindow(void* context)
-{
-	struct CursorUnderPointer* pointer = (struct CursorUnderPointer*) context;
-	if (windowBelongsToProcess(pointer->display, pointer->window, 2))
-		XDefineCursor(pointer->display, pointer->window, pointer->cursor);
-}
-
 // The windows the connection made show the cursor; so does the process' window under the pointer that is not one of
 // them (a framework above that made its own X windows; it asks again as the pointer enters one), and the cursor
 // stays the process' while the pointer is over it. A window of another process is left alone.
@@ -2535,8 +2404,9 @@ static void defineCursorIfOwnWindow(void* context)
 	{
 		// The window under the pointer is checked once, until the cursor or that window changes.
 		_appliedUnderPointer = child;
-		struct CursorUnderPointer pointer = { _display, child, cursor };
-		withBadWindowIgnored(_display, YES, defineCursorIfOwnWindow, &pointer);
+		_appliedUnderPointerBelongs = windowBelongsToProcess(_display, child, 2);
+		if (_appliedUnderPointerBelongs)
+			XDefineCursor(_display, child, cursor);
 	}
 	XFlush(_display);
 }
