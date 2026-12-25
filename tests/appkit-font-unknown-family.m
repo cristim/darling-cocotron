@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework CoreText -framework Foundation
 // The system font is named "San Francisco", which no installed family lists. Its family name used to come out as "San": looking
 // the name up word by word asked for a family called "San", and fontFamilyWithName: invents any family it is asked for, so the
 // first word won and also became a family in the font manager. Its display name was nil. The family of a name no installed family

@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework CoreText -framework Foundation
 // +[NSFontFamily fontFamilyWithTypefaceName:] finds the family that lists a typeface name. A name that no
 // family lists, such as the system font's, used to be compared with the name of every installed typeface on
 // every lookup, which made each change of the system font's traits (bold, italic) slower the more fonts were
