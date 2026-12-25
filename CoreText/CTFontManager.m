@@ -2,6 +2,7 @@
 #import "KTFontDescriptor.h"
 #import "KTFontSuitcase.h"
 #import <Foundation/Foundation.h>
+#import "CTFontSPI.h"
 #import <Onyx2D/O2Font_freetype.h>
 #include <errno.h>
 #include <pthread.h>
@@ -86,14 +87,21 @@ CFArrayRef CTFontManagerCopyAvailableFontURLs(void)
     return (CFArrayRef) urls;
 }
 
-// The registration lasts for the process whatever the scope asked for.
+// The registration lasts for the process whatever the scope asked for; CTFontManagerGetScopeForURL reports the scope.
 bool CTFontManagerRegisterFontsForURL(CFURLRef fontURL, CTFontManagerScope scope, CFErrorRef * error)
 {
     NSURL *url = (NSURL *) fontURL;
     O2FontRegistrationResult result = O2FontRegistrationNotFound;
 
+    // Scope none is refused with paramErr, as on macOS 26.7.3 and 15.8.3.
+    if (scope == kCTFontManagerScopeNone) {
+        if (error != NULL)
+            *error = CFErrorCreate(kCFAllocatorDefault, (CFStringRef) NSOSStatusErrorDomain, -50, NULL);
+        return false;
+    }
+
     if (url != nil && [url isFileURL])
-        result = O2FontRegisterFontFile([url path]);
+        result = O2FontRegisterFontFile([url path], scope);
     if (result == O2FontRegistrationSucceeded) {
         if (error != NULL)
             *error = NULL;
@@ -348,23 +356,47 @@ bool CTFontManagerIsSupportedFont(CFURLRef fontURL)
     return [attributes fileSize] >= 4;
 }
 
-// Documented functions (macOS 10.6) that Font Book imports. Not probed or not reproducible without a registry of
-// the installed font files, so each prints its name and aborts instead of answering with an invented value.
-static void notImplemented(const char *name)
-{
-    fprintf(stderr, "CoreText: %s is not implemented\n", name);
-    abort();
-}
-
 CTFontManagerScope CTFontManagerGetScopeForURL(CFURLRef fontURL)
 {
-    notImplemented(__func__);
-    return kCTFontManagerScopeNone;
+    NSURL *url = (NSURL *) fontURL;
+    if (![url isFileURL])
+        return kCTFontManagerScopeNone;
+    return O2FontScopeOfFontFile([url path]);
 }
 
+// Only files registered for the process change: disabling an installed font does nothing visible on macOS 26.7.3.
 void CTFontManagerEnableFontDescriptors(CFArrayRef descriptors, bool enable)
 {
-    notImplemented(__func__);
+    NSMutableArray *paths = [NSMutableArray array];
+    for (id descriptor in (NSArray *) descriptors) {
+        NSDictionary *attributes = (NSDictionary *) CTFontDescriptorCopyAttributes((CTFontDescriptorRef) descriptor);
+        id url = [attributes objectForKey: (NSString *) kCTFontURLAttribute];
+        id name = [attributes objectForKey: (NSString *) kCTFontNameAttribute];
+        if (![name isKindOfClass: [NSString class]])
+            name = [attributes objectForKey: (NSString *) kCTFontPostScriptNameAttribute];
+        // Without a URL or font data, a descriptor stands for every file of its PostScript name.
+        if (url == nil && [name isKindOfClass: [NSString class]]
+                && KTFontDescriptorGetFontData((CTFontDescriptorRef) descriptor) == NULL) {
+            if (enable) {
+                // A disabled file is not among the installed faces.
+                NSArray *disabled = O2FontCopyDisabledFontFilesNamed(name);
+                [paths addObjectsFromArray: disabled];
+                [disabled release];
+            } else {
+                NSArray *faces = O2FontCopyInstalledFaces(nil, name, nil, nil);
+                for (NSDictionary *face in faces) {
+                    NSString *path = [face objectForKey: @"path"];
+                    if (path != nil)
+                        [paths addObject: path];
+                }
+                [faces release];
+            }
+        }
+        if ([url isKindOfClass: [NSURL class]] && [url isFileURL] && [url path] != nil)
+            [paths addObject: [url path]];
+        [attributes release];
+    }
+    O2FontSetFontFilesEnabled(paths, enable);
 }
 
 // GUESS (rung 6): no public header or documentation gives the signature of CTFontManagerEnableSystemVisibleFonts, and the name
