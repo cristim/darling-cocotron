@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework CoreData
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // NSDetailedErrorsKey is exported by CoreData (Mac OS X 10.14.4: value "NSDetailedErrors") and by Foundation (macOS 26.7.3: value
