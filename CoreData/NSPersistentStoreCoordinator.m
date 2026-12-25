@@ -30,8 +30,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <dispatch/dispatch.h>
 #endif
 
-NSString *const NSStoreTypeKey = @"NSStoreTypeKey";
-NSString *const NSStoreUUIDKey = @"NSStoreUUIDKey";
+NSString *const NSStoreTypeKey = @"NSStoreType";
+NSString *const NSStoreUUIDKey = @"NSStoreUUID";
 
 NSString *const NSXMLStoreType = @"XML";
 NSString *const NSInMemoryStoreType = @"InMemory";
@@ -149,7 +149,8 @@ static char CoordinatorQueueKey;
             NSDictionary *metadata =
                     [class metadataForPersistentStoreWithURL: storeURL
                                                        error: nil];
-            if ((storeType = [metadata objectForKey: NSStoreTypeKey]) != nil)
+            // Read only: metadata written by earlier Darling builds used the constants' names as the keys.
+            if ((storeType = [metadata objectForKey: NSStoreTypeKey] ?: [metadata objectForKey: @"NSStoreTypeKey"]) != nil)
                 break;
         }
     }
