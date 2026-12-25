@@ -1,17 +1,18 @@
 // CFLAGS: -framework Foundation -framework CoreData
 // SPDX-License-Identifier: MIT
 //
-// The delete rules of a relationship (NSDeleteRule, from the public documentation), applied by -deleteObject: and
-// checked by -save:. Owner.items has the rule under test and Item.owner is its inverse: no action leaves the
+// The delete rules of a relationship (NSDeleteRule, from the public documentation), applied to what -deleteObject:
+// deletes (at once in Darling, at -processPendingChanges on macOS) and checked by -save:. Owner.items has the rule under test and Item.owner is its inverse: no action leaves the
 // items alone, nullify clears Item.owner, cascade deletes the items, deny makes the save fail with
 // NSValidationRelationshipDeniedDeleteError while an item that stays is left. Also: a save validates the inserted
-// objects (a required attribute that is missing fails it), after awakeFromInsert and willSave have had their say and
-// through the overridable validateFor... methods; a batch delete runs none of this. Prints PASS when everything holds; the exit code is the
+// objects (a required attribute that is missing fails it, also one that only willSave would set), after
+// awakeFromInsert and before willSave (macOS 26.7.3), through the overridable validateFor... methods; a batch delete runs none of this. Prints PASS when everything holds; the exit code is the
 // number of failed checks.
 
 #import <Foundation/Foundation.h>
 #import <CoreData/CoreData.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <dlfcn.h>
 #import <objc/runtime.h>
 
@@ -21,6 +22,16 @@ static int failures;
 static BOOL veto;
 static NSManagedObject *bystander; // changed by the validator of a Stamped object
 static int awakes;
+
+// sets its required attribute too late: validation comes before willSave
+@interface Late : NSManagedObject
+@end
+@implementation Late
+- (void) willSave {
+    if ([self valueForKey: @"required"] == nil)
+        [self setValue: @"late" forKey: @"required"];
+}
+@end
 
 @interface Stamped : NSManagedObject
 @end
@@ -35,7 +46,8 @@ static int awakes;
         [self setValue: @"saving" forKey: @"saved"];
 }
 - (BOOL) validateForInsert: (NSError **) error {
-    [bystander setValue: @"seen" forKey: @"label"];
+    if (![[bystander valueForKey: @"label"] isEqual: @"seen"])   // setting the same value again is a change too
+        [bystander setValue: @"seen" forKey: @"label"];
     return [super validateForInsert: error];
 }
 - (BOOL) validateForDelete: (NSError **) error {
@@ -65,12 +77,13 @@ static NSManagedObjectContext *makeContext(NSDeleteRule rule) {
     [item setProperties: @[itemLabel, itemOwner]];
     NSEntityDescription *strict = [[[NSEntityDescription alloc] init] autorelease];
     [strict setName: @"Strict"];
+    [strict setManagedObjectClassName: @"Late"];
     [strict setProperties: @[required]];
     NSManagedObjectModel *model = [[[NSManagedObjectModel alloc] init] autorelease];
     NSAttributeDescription *born = [[[NSAttributeDescription alloc] init] autorelease];
     [born setName: @"born"]; [born setAttributeType: NSStringAttributeType]; [born setOptional: NO];
     NSAttributeDescription *saved = [[[NSAttributeDescription alloc] init] autorelease];
-    [saved setName: @"saved"]; [saved setAttributeType: NSStringAttributeType]; [saved setOptional: NO];
+    [saved setName: @"saved"]; [saved setAttributeType: NSStringAttributeType];
     NSEntityDescription *stamped = [[[NSEntityDescription alloc] init] autorelease];
     [stamped setName: @"Stamped"];
     [stamped setManagedObjectClassName: @"Stamped"];
@@ -136,6 +149,7 @@ int main(void) {
         context = makeContext(NSCascadeDeleteRule);
         owner = seed(context, &items);
         [context deleteObject: owner];
+        [context processPendingChanges];
         for (NSManagedObject *item in items) CHECK([item isDeleted]);
         CHECK([context save: &error]);
         CHECK(countOf(context, @"Owner") == 0 && countOf(context, @"Item") == 0);
@@ -169,7 +183,7 @@ int main(void) {
         [strict setValue: @"now" forKey: @"required"];
         CHECK([context save: &error]);
 
-        // required values set in awakeFromInsert and willSave; a validator that changes another object
+        // a required value set in awakeFromInsert, an optional one in willSave; a validator that changes another object
         context = makeContext(NSNullifyDeleteRule);
         bystander = seed(context, &items);
         awakes = 0;
@@ -185,11 +199,11 @@ int main(void) {
         veto = YES;
         [context deleteObject: stamp];
         error = nil;
-        CHECK(![context save: &error] && [error code] == NSManagedObjectValidationError);
+        CHECK(![context save: &error] && error == nil);
         veto = NO;
         CHECK([context save: &error]);
 
-        // an object made without a context is sent awakeFromInsert when it is inserted, once
+        // an object made without a context is sent awakeFromInsert each time it is inserted
         context = makeContext(NSNullifyDeleteRule);
         NSEntityDescription *stampedEntity = [[[[context persistentStoreCoordinator] managedObjectModel] entitiesByName]
                 objectForKey: @"Stamped"];
@@ -199,10 +213,31 @@ int main(void) {
         [context insertObject: loose];
         CHECK(awakes == 1 && [loose managedObjectContext] == context && [[loose valueForKey: @"born"] isEqual: @"awake"]);
         [context insertObject: loose];
-        CHECK(awakes == 1);
+        CHECK(awakes == 2);
 
-        // a batch delete is not stopped by a deny rule
-        context = makeContext(NSDenyDeleteRule);
+        // undo and redo of the insertion send no awakeFromInsert
+        NSUndoManager *undo = [[[NSUndoManager alloc] init] autorelease];
+        [undo setGroupsByEvent: NO];
+        [context processPendingChanges];
+        [context setUndoManager: undo];
+        NSManagedObject *again = [[[NSManagedObject alloc] initWithEntity: stampedEntity insertIntoManagedObjectContext: nil] autorelease];
+        [undo beginUndoGrouping];
+        [context insertObject: again];
+        [context processPendingChanges];
+        [undo endUndoGrouping];
+        CHECK(awakes == 3);
+        [context undo];
+        [context redo];
+        CHECK(awakes == 3 && [[context insertedObjects] containsObject: again]);
+
+        // a batch delete is not stopped by a deny rule; it needs a SQLite store
+        NSURL *url = [NSURL fileURLWithPath: [NSTemporaryDirectory() stringByAppendingPathComponent:
+                [NSString stringWithFormat: @"cd-delete-rules-%d.sqlite", getpid()]]];
+        NSPersistentStoreCoordinator *sqlite = [[[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:
+                [[makeContext(NSDenyDeleteRule) persistentStoreCoordinator] managedObjectModel]] autorelease];
+        CHECK([sqlite addPersistentStoreWithType: NSSQLiteStoreType configuration: nil URL: url options: nil error: &error] != nil);
+        context = [[[NSManagedObjectContext alloc] init] autorelease];
+        [context setPersistentStoreCoordinator: sqlite];
         seed(context, &items);
         NSBatchDeleteRequest *batch = [[[NSBatchDeleteRequest alloc] initWithFetchRequest:
                 [NSFetchRequest fetchRequestWithEntityName: @"Owner"]] autorelease];
@@ -212,6 +247,7 @@ int main(void) {
         NSManagedObjectContext *fresh = [[[NSManagedObjectContext alloc] init] autorelease];
         [fresh setPersistentStoreCoordinator: [context persistentStoreCoordinator]];
         CHECK(countOf(fresh, @"Owner") == 0);
+        [[NSFileManager defaultManager] removeItemAtURL: url error: NULL];
     }
     if (failures == 0) puts("PASS");
     return failures;

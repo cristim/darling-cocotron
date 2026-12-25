@@ -198,6 +198,7 @@ static DarlingPredicateResult _DarlingPredicateMatches(NSPredicate *predicate, N
 - (void) _registerUndoWithSelector: (SEL) selector object: (id) object;
 - (void) _undoInsertOfObject: (NSManagedObject *) object;
 - (void) _redoInsertOfObject: (NSManagedObject *) object;
+- (void) _insertObject: (NSManagedObject *) object;
 - (void) _undoDeleteOfObject: (NSManagedObject *) object;
 - (void) _redoDeleteOfObject: (NSManagedObject *) object;
 - (void) _objectDidChangeThroughUndo: (NSManagedObject *) object;
@@ -288,13 +289,6 @@ struct ChildSave {
 static void adoptChildSave(void *argument) {
     struct ChildSave *save = argument;
     [save->parent _adoptChangesInserted: save->inserted updated: save->updated deleted: save->deleted];
-}
-
-// A validateFor... that says NO without an error still counts: a generic validation error stands for it.
-static void addFailure(NSMutableArray *errors, NSManagedObject *object, NSError *failure) {
-    [errors addObject: failure != nil ? failure
-                                      : [NSError errorWithDomain: NSCocoaErrorDomain code: NSManagedObjectValidationError
-                                                        userInfo: [NSDictionary dictionaryWithObject: object forKey: NSValidationObjectErrorKey]]];
 }
 
 static BOOL sameChanges(NSMapTable *before, NSMapTable *after) {
@@ -698,7 +692,7 @@ static void takeSnapshot(void *argument) {
             object = [context objectWithID: objectID];
         if (object != nil) {
             NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: [object _committedValues]];
-            NSDictionary *changed = [object changedValues];
+            NSDictionary *changed = [object _changedIDs];
 
             for (NSString *key in changed) {
                 id value = [changed objectForKey: key];
@@ -1399,6 +1393,12 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
 }
 
 - (void) insertObject: (NSManagedObject *) object {
+    [self _insertObject: object];
+    // only a direct insertion: undo and redo send no awakeFromInsert, which may make objects of its own
+    [object _wasInsertedInto: self];
+}
+
+- (void) _insertObject: (NSManagedObject *) object {
     NSPersistentStore *store =
             [[self _coordinator] _persistentStoreForObject: object];
 
@@ -1412,7 +1412,6 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
     [self _registerObject:object];
     [self _registerUndoWithSelector: @selector(undoInsert:) object: object];
     [self _requestProcessPendingChanges];
-    [object _wasInsertedInto: self];
 }
 
 - (void) deleteObject: (NSManagedObject *) object {
@@ -1486,7 +1485,7 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
 - (void) _redoInsertOfObject: (NSManagedObject *) object {
     if ([_registeredObjects containsObject: object])
         return;
-    [self insertObject: object];
+    [self _insertObject: object];
 }
 
 - (void) _undoDeleteOfObject: (NSManagedObject *) object {
@@ -1515,7 +1514,7 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
 // An object whose values were all set back to the committed ones by an undo is not updated any more.
 - (void) _objectDidChangeThroughUndo: (NSManagedObject *) object {
     [object _dropChangedValuesEqualToCommitted];
-    if ([_insertedObjects containsObject: object] || [_deletedObjects containsObject: object] || [[object changedValues] count] > 0)
+    if ([_insertedObjects containsObject: object] || [_deletedObjects containsObject: object] || [[object _changedIDs] count] > 0)
         return;
     [_updatedObjects removeObject: object];
     [_pendingUpdated removeObject: object];
@@ -1725,10 +1724,10 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
             object = [[[NSManagedObject alloc] initWithObjectID: [child objectID]
                                            managedObjectContext: self] autorelease];
 
-        NSDictionary *values = [child changedValues];
+        NSDictionary *values = [child _changedIDs];
 
         for (NSString *key in values)
-            [object setPrimitiveValue: [values objectForKey: key] forKey: key];
+            [object _setPrimitiveIDs: [values objectForKey: key] forKey: key];
         [_insertedObjects addObject: object];
         [object _setInserted: YES updated: NO deleted: NO];
         _hasChanges = YES;
@@ -1739,11 +1738,11 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
     }
     for (NSManagedObject *child in updated) {
         NSManagedObject *object = [self objectWithID: [child objectID]];
-        NSDictionary *values = [[[child changedValues] copy] autorelease];
+        NSDictionary *values = [[[child _changedIDs] copy] autorelease];
 
         for (NSString *key in values) {
             [object willChangeValueForKey: key];
-            [object setPrimitiveValue: [values objectForKey: key] forKey: key];
+            [object _setPrimitiveIDs: [values objectForKey: key] forKey: key];
             [object didChangeValueForKey: key];
         }
     }
@@ -1751,10 +1750,10 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
         NSManagedObject *object = [self objectWithID: [child objectID]];
 
         // The child's delete rules cleared relationships of the object; validation here has to see that.
-        NSDictionary *values = [child changedValues];
+        NSDictionary *values = [child _changedIDs];
 
         for (NSString *key in values)
-            [object setPrimitiveValue: [values objectForKey: key] forKey: key];
+            [object _setPrimitiveIDs: [values objectForKey: key] forKey: key];
         if (![_deletedObjects containsObject: object])
             [self _markDeleted: object];
     }
@@ -1821,13 +1820,13 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
     [pending unionSet: _deletedObjects];
     for (NSManagedObject *object in pending)
         [state setObject: [NSArray arrayWithObjects: [NSNumber numberWithBool: [object isDeleted]],
-                                                     [NSDictionary dictionaryWithDictionary: [object changedValues]], nil]
+                                                     [NSDictionary dictionaryWithDictionary: [object _changedIDs]], nil]
                   forKey: object];
     return state;
 }
 
-// willSave goes to every pending object, again as long as it changes something. GUESS: at most 100 rounds, so a
-// willSave that sets a new value every time ends.
+// willSave goes to every pending object, again as long as it changes something. macOS 26.7.3 fails a save that is
+// still dirty after 1000 rounds; here the rounds end silently after 100.
 - (void) _sendWillSave {
     NSMapTable *state = [self _pendingState];
 
@@ -1846,12 +1845,14 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
 }
 
 // validateForInsert:, validateForUpdate: and validateForDelete: of what is inserted, updated and deleted. One failure
-// is the error, several are an NSValidationMultipleErrorsError that lists them under NSDetailedErrorsKey.
+// is the error, several are an NSValidationMultipleErrorsError that lists them under NSDetailedErrorsKey. A NO without
+// an error fails too and reports none (macOS 26.7.3).
 - (BOOL) _validateForSave: (NSError **) error {
     NSMutableSet *inserted = [NSMutableSet setWithSet: _insertedObjects];
     NSMutableSet *updated = [NSMutableSet setWithSet: _updatedObjects];
     NSMutableSet *deleted = [NSMutableSet setWithSet: _deletedObjects];
     NSMutableArray *errors = [NSMutableArray array];
+    BOOL valid = YES;
 
     // Copies: a validator may change other objects.
     [inserted minusSet: _deletedObjects];
@@ -1862,25 +1863,34 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
     @try {
         for (NSManagedObject *object in inserted) {
             NSError *failure = nil;
-            if (![object validateForInsert: &failure])
-                addFailure(errors, object, failure);
+            if (![object validateForInsert: &failure]) {
+                valid = NO;
+                if (failure != nil)
+                    [errors addObject: failure];
+            }
         }
         for (NSManagedObject *object in updated) {
             NSError *failure = nil;
-            if (![object validateForUpdate: &failure])
-                addFailure(errors, object, failure);
+            if (![object validateForUpdate: &failure]) {
+                valid = NO;
+                if (failure != nil)
+                    [errors addObject: failure];
+            }
         }
         for (NSManagedObject *object in deleted) {
             NSError *failure = nil;
-            if (![object validateForDelete: &failure])
-                addFailure(errors, object, failure);
+            if (![object validateForDelete: &failure]) {
+                valid = NO;
+                if (failure != nil)
+                    [errors addObject: failure];
+            }
         }
     } @finally {
         _validatingSave = NO;
     }
-    if ([errors count] == 0)
+    if (valid)
         return YES;
-    if (error != NULL) {
+    if (error != NULL && [errors count] > 0) {
         if ([errors count] == 1)
             *error = [errors objectAtIndex: 0];
         else
@@ -1894,8 +1904,13 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
 - (BOOL) _prepareSave: (NSError **) error {
     if (_bypassesSaveHooks)
         return YES;
+    // Validation comes first, then willSave (macOS 26.7.3).
+    NSMapTable *validated = [self _pendingState];
+    if (![self _validateForSave: error])
+        return NO;
     [self _sendWillSave];
-    return [self _validateForSave: error];
+    // What validators and willSave changed, inserted or deleted is validated before it is written (macOS 26.7.3).
+    return sameChanges(validated, [self _pendingState]) || [self _validateForSave: error];
 }
 
 - (BOOL)save:(NSError **)error {
