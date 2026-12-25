@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework CoreData
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // NSManagedObjectContext refreshObject:mergeChanges:, from the documented contract:
