@@ -43,6 +43,7 @@ set(QuartzCore_sources
 	CALayerPlane.m
 	CAKeyedCoding.m
 	CALayer.m
+	CALayerRender.m
 	CALayerHost.m
 	CARemoteLayer.m
 	CATextLayer.m
@@ -83,6 +84,7 @@ set(QuartzCore_sources
 	CAMetalLayer.mm
 	CAEAGLLayer.m
 	CAMetalDrawable.mm
+	CAMetalDisplayLink.mm
 	CAMetalZeroCopy.mm
 	CAMetalZeroCopyEGL.mm
 	CAMetalZeroCopySelfTest.mm
