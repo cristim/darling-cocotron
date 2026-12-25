@@ -22,6 +22,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSPropertyDescription-Private.h"
 
+// The bits of NSFlagsKey in compiled models.
+enum {
+    NSAttributeExternalStorageFlag = 4,
+    NSAttributePreservesValueFlag = 16,
+};
+
 @implementation NSAttributeDescription
 
 - init {
@@ -45,10 +51,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _defaultValue = [[coder decodeObjectForKey: @"NSDefaultValue"] retain];
     _valueTransformerName =
             [[coder decodeObjectForKey: @"NSValueTransformerName"] retain];
-    // The keys compiled models use for these are not known: these are Darling's own.
-    _allowsExternalBinaryDataStorage = [coder decodeBoolForKey: @"DarlingAllowsExternalBinaryDataStorage"];
-    _allowsCloudEncryption = [coder decodeBoolForKey: @"DarlingAllowsCloudEncryption"];
-    _preservesValueInHistoryOnDeletion = [coder decodeBoolForKey: @"DarlingPreservesValueInHistoryOnDeletion"];
+    NSInteger flags = [coder decodeIntegerForKey: @"NSFlagsKey"];
+    _allowsExternalBinaryDataStorage = (flags & NSAttributeExternalStorageFlag) != 0;
+    _preservesValueInHistoryOnDeletion = (flags & NSAttributePreservesValueFlag) != 0;
+    _allowsCloudEncryption = [coder decodeBoolForKey: @"NSAllowsCloudEncryption"];
 
     return self;
 }
@@ -59,9 +65,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [coder encodeObject: _valueClassName forKey: @"NSAttributeValueClassName"];
     [coder encodeObject: _defaultValue forKey: @"NSDefaultValue"];
     [coder encodeObject: _valueTransformerName forKey: @"NSValueTransformerName"];
-    [coder encodeBool: _allowsExternalBinaryDataStorage forKey: @"DarlingAllowsExternalBinaryDataStorage"];
-    [coder encodeBool: _allowsCloudEncryption forKey: @"DarlingAllowsCloudEncryption"];
-    [coder encodeBool: _preservesValueInHistoryOnDeletion forKey: @"DarlingPreservesValueInHistoryOnDeletion"];
+    [coder encodeInteger: (_allowsExternalBinaryDataStorage ? NSAttributeExternalStorageFlag : 0)
+            | (_preservesValueInHistoryOnDeletion ? NSAttributePreservesValueFlag : 0) forKey: @"NSFlagsKey"];
+    if (_allowsCloudEncryption)
+        [coder encodeBool: YES forKey: @"NSAllowsCloudEncryption"];
 }
 
 - copyWithZone: (NSZone *) zone {
@@ -94,9 +101,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [source->_valueTransformerName retain];
     [_valueTransformerName release];
     _valueTransformerName = source->_valueTransformerName;
-    _allowsExternalBinaryDataStorage = ((NSAttributeDescription *) property)->_allowsExternalBinaryDataStorage;
-    _allowsCloudEncryption = ((NSAttributeDescription *) property)->_allowsCloudEncryption;
-    _preservesValueInHistoryOnDeletion = ((NSAttributeDescription *) property)->_preservesValueInHistoryOnDeletion;
+    _allowsExternalBinaryDataStorage = source->_allowsExternalBinaryDataStorage;
+    _allowsCloudEncryption = source->_allowsCloudEncryption;
+    _preservesValueInHistoryOnDeletion = source->_preservesValueInHistoryOnDeletion;
 }
 
 - (void) dealloc {

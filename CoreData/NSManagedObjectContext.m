@@ -79,6 +79,8 @@ NSString *const NSInvalidatedObjectIDsKey = @"invalidated_objectIDs";
 
 @interface NSAtomicStore (private)
 - (void) _uniqueObjectID: (NSManagedObjectID *) objectID;
+- (id) _stateOfObjectID: (NSManagedObjectID *) objectID;
+- (void) _restoreState: (id) state ofObjectID: (NSManagedObjectID *) objectID;
 @end
 
 // The queues of the queue-based contexts (NSPrivateQueueConcurrencyType and NSMainQueueConcurrencyType) are
@@ -205,6 +207,7 @@ static DarlingPredicateResult _DarlingPredicateMatches(NSPredicate *predicate, N
 - (void) _prepareDeletionOf: (NSManagedObject *) object;
 - (void) _deleteObject: (NSManagedObject *) object;
 - (void) _prepareDeletionsFromElsewhere: (NSArray *) objects;
+- (void) _takeBackDeletionOf: (NSManagedObject *) object;
 - (void) _redoInsertOfObject: (NSManagedObject *) object;
 - (void) _giveBack: (NSManagedObject *) object to: (NSManagedObject *) referrer forKey: (NSString *) key;
 - (void) _insertObject: (NSManagedObject *) object;
@@ -453,7 +456,7 @@ static NSDictionary *batchDeleteRefusal(NSEntityDescription *entity, BOOL subent
     [_name release];
     [_pendingRefreshed release];
     [_snapshotObjects release];
-    [_mergedDeletions release];
+    [_deletedByMerge release];
     [_undoManager removeAllActionsWithTarget: _undoTarget];
     [_undoManager release];
     [_undoTarget release];
@@ -556,9 +559,21 @@ static NSDictionary *batchDeleteRefusal(NSEntityDescription *entity, BOOL subent
                 [_pendingRefreshed addObject:object];
             }
         }
+        // An object held here that another context inserted into the store again (an undone deletion) has a new row.
+        NSManagedObjectContext *source = [notification object];
+        BOOL stored = [source parentContext] == nil || source == _parentContext;
         for (NSManagedObjectID *objectID in [identifiers objectForKey:NSInsertedObjectsKey]) {
-            NSManagedObject *object = [self objectWithID:objectID];
-            [_pendingInserted addObject:object];
+            NSManagedObject *held = [self objectRegisteredForID:objectID];
+            NSManagedObject *object = held ?: [self objectWithID:objectID];
+            if (held && stored && ![_insertedObjects containsObject:held]) {
+                // Only a deletion a merge told of is taken back. One of this context's own stays, and is of the new row.
+                if ([_deletedObjects containsObject:held] && [_deletedByMerge containsObject:held])
+                    [self _takeBackDeletionOf:held];
+                else
+                    [held _mergeCommittedValues];
+            }
+            if (![_deletedObjects containsObject:object])
+                [_pendingInserted addObject:object];
         }
     } @finally { _mergingChanges = NO; }
     NSMutableArray *deleted = [NSMutableArray array];
@@ -568,22 +583,29 @@ static NSDictionary *batchDeleteRefusal(NSEntityDescription *entity, BOOL subent
             [deleted addObject:object];
     }
     [self _prepareDeletionsFromElsewhere: deleted];
-    // The save of a child reaches no store. One this context had deleted itself is still its own deletion.
-    BOOL stored = [(NSManagedObjectContext *) [notification object] parentContext] == nil;
-    if (stored && _mergedDeletions == nil)
-        _mergedDeletions = [[NSMutableSet alloc] init];
     _mergingChanges = YES;
     @try {
         for (NSManagedObjectID *objectID in [identifiers objectForKey:NSDeletedObjectsKey]) {
             NSManagedObject *object = [self objectRegisteredForID:objectID];
             if (object && ![_deletedObjects containsObject:object]) {
                 [self _markDeleted:object];
-                if (stored)
-                    [_mergedDeletions addObject:object];
+                if (_deletedByMerge == nil)
+                    _deletedByMerge = [[NSMutableSet alloc] init];
+                [_deletedByMerge addObject:object];
             }
         }
     } @finally { _mergingChanges = NO; }
     [self processPendingChanges];
+}
+
+// The pending deletion goes. Runs while merging: none of this is a change of this context. What this context changed
+// itself stays on top of the new row.
+- (void) _takeBackDeletionOf: (NSManagedObject *) object {
+    [_deletedObjects removeObject: object];
+    [_pendingDeleted removeObject: object];
+    [object _mergeCommittedValues];
+    [object _setInserted: NO updated: [_updatedObjects containsObject: object] deleted: NO];
+    [self _recomputeHasChanges];
 }
 
 // -prepareForDeletion for objects another context deleted, before any of them changes. It runs as an ordinary change,
@@ -1012,7 +1034,7 @@ static void takeSnapshot(void *argument) {
     for (NSManagedObject *object in _snapshotObjects)
         [object _takeSnapshotEvents];
     [_snapshotObjects removeAllObjects];
-    [_mergedDeletions removeAllObjects];
+    [_deletedByMerge removeAllObjects];
     _hasChanges = NO;
     [_undoManager removeAllActions];
 
@@ -1763,6 +1785,7 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
 
 - (void) _markDeleted: (NSManagedObject *) object {
     [_deletedObjects addObject:object];
+    [_deletedByMerge removeObject:object];
     [_pendingDeleted addObject:object];
     [_pendingUpdated removeObject:object];
     [object _setInserted:[_insertedObjects containsObject:object] updated:NO deleted:YES];
@@ -2138,6 +2161,7 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
     }
     [_insertedObjects removeAllObjects];
     [_updatedObjects removeAllObjects];
+    [_deletedByMerge minusSet:_deletedObjects];
     [_deletedObjects removeAllObjects];
     _hasChanges = NO;
     [[NSNotificationCenter defaultCenter] postNotificationName: NSManagedObjectContextDidSaveNotification
@@ -2336,7 +2360,36 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
     BOOL success = YES;
     [_storeCoordinator lock];
     @try {
-        for (NSAtomicStore *store in [_storeCoordinator persistentStores]) {
+        // An update of an object whose row is gone is a conflict, as SQLite finds by itself; the overwrite policy writes
+        // the object again. Looked for before any store is written.
+        NSMutableSet *rewritten = [NSMutableSet set];
+        for (NSManagedObject *object in _updatedObjects) {
+            NSAtomicStore *store = (NSAtomicStore *) [[object objectID] persistentStore];
+            if ([store isKindOfClass:[NSSQLitePersistentStore class]] || [inserted containsObject:object]
+                    || [_deletedObjects containsObject:object])
+                continue;
+            NSAtomicStoreCacheNode *node = [store cacheNodeForObjectID:[object objectID]];
+            // a removed node can still be found by its ID, but is no longer one of the store's
+            if (node != nil && [[store cacheNodes] containsObject:node])
+                continue;
+            if ([_mergePolicy isMemberOfClass:[NSMergePolicy class]] && [(NSMergePolicy *) _mergePolicy mergeType] == NSOverwriteMergePolicyType)
+                [rewritten addObject:object];
+            else {
+                if (error != NULL)
+                    *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSPersistentStoreSaveError userInfo:nil];
+                success = NO;
+            }
+        }
+        // what the atomic stores had of the objects written, to put back if the save fails, and the stores that wrote
+        NSMutableArray *journal = [NSMutableArray array], *written = [NSMutableArray array];
+        // SQLite stores last: each is all or nothing by itself, and an atomic store can be put back. Of two SQLite
+        // stores the first stays written when the second refuses.
+        NSMutableArray *stores = [NSMutableArray array];
+        NSUInteger atomicStores = 0;
+        for (NSPersistentStore *store in [_storeCoordinator persistentStores])
+            if ([store isKindOfClass:[NSSQLitePersistentStore class]]) [stores addObject:store];
+            else [stores insertObject:store atIndex:atomicStores++];
+        if (success) for (NSAtomicStore *store in stores) {
             NSMutableSet *storeInserted = [NSMutableSet set], *storeUpdated = [NSMutableSet set], *storeDeleted = [NSMutableSet set];
             for (NSManagedObject *object in inserted) if ([[object objectID] persistentStore] == store) [storeInserted addObject:object];
             for (NSManagedObject *object in _updatedObjects) if ([[object objectID] persistentStore] == store) [storeUpdated addObject:object];
@@ -2347,19 +2400,26 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
             if (![store isKindOfClass:[NSSQLitePersistentStore class]])
                 for (NSManagedObject *object in referrers)
                     if ([[object objectID] persistentStore] == store && ![inserted containsObject:object]) [storeUpdated addObject:object];
+            for (NSManagedObject *object in rewritten)
+                if ([[object objectID] persistentStore] == store) {
+                    [storeUpdated removeObject:object];
+                    [storeInserted addObject:object];
+                }
             if (![storeInserted count] && ![storeUpdated count] && ![storeDeleted count]) continue;
             if ([store isKindOfClass:[NSSQLitePersistentStore class]]) {
-                // SQLite has one row per object, which the merged save removed. An atomic store writes all it caches,
-                // and its deletion above is harmless when the node is gone.
-                for (NSManagedObject *object in _mergedDeletions) {
-                    [storeUpdated removeObject:object];
-                    [storeDeleted removeObject:object];
-                }
                 success = [(NSSQLitePersistentStore *)store _commitInserted:storeInserted updated:storeUpdated deleted:storeDeleted error:error];
             } else {
+                NSMutableSet *touched = [NSMutableSet setWithSet:storeInserted];
+                [touched unionSet:storeUpdated];
+                [touched unionSet:storeDeleted];
+                for (NSManagedObject *object in touched) {
+                    NSManagedObjectID *objectID = [object objectID];
+                    [journal addObject:[NSArray arrayWithObjects:store, objectID, [store _stateOfObjectID:objectID], nil]];
+                }
                 for (NSManagedObject *object in storeDeleted) {
                     NSAtomicStoreCacheNode *node = [store cacheNodeForObjectID:[object objectID]];
-                    if (node) [store willRemoveCacheNodes:[NSSet setWithObject:node]];
+                    // one that another context removed is deleted already
+                    if (node && [[store cacheNodes] containsObject:node]) [store willRemoveCacheNodes:[NSSet setWithObject:node]];
                 }
                 for (NSManagedObject *object in storeInserted) {
                     NSAtomicStoreCacheNode *node = [store newCacheNodeForManagedObject:object];
@@ -2372,8 +2432,16 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
                     [store updateCacheNode:[store cacheNodeForObjectID:[object objectID]] fromManagedObject:object];
                 for (NSManagedObject *object in storeUpdated) if (![storeDeleted containsObject:object]) [store updateCacheNode:[store cacheNodeForObjectID:[object objectID]] fromManagedObject:object];
                 success = [store save:error];
+                if (success) [written addObject:store];
             }
             if (!success) break;
+        }
+        if (!success) {
+            for (NSArray *entry in [journal reverseObjectEnumerator])
+                [[entry objectAtIndex:0] _restoreState:[entry objectAtIndex:2] ofObjectID:[entry objectAtIndex:1]];
+            // a store that wrote before another one refused writes what it had again
+            for (NSAtomicStore *store in written)
+                [store save:NULL];
         }
         if (success) {
             for (NSManagedObject *object in _registeredObjects) {
@@ -2389,8 +2457,8 @@ static BOOL fetchCovers(NSFetchRequest *request, NSEntityDescription *requested,
                 NSMapRemove(_objectIdToObject, [object objectID]);
                 [_registeredObjects removeObject:object];
             }
+            [_deletedByMerge minusSet:_deletedObjects];
             [_insertedObjects removeAllObjects]; [_updatedObjects removeAllObjects]; [_deletedObjects removeAllObjects];
-            [_mergedDeletions removeAllObjects];
             _hasChanges = NO;
         }
     } @finally { [_storeCoordinator unlock]; }
