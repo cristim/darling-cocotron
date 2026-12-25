@@ -1,14 +1,29 @@
+#import <CoreData/NSFetchRequest.h>
 #import <CoreData/NSManagedObjectContext.h>
 
 @class NSAtomicStoreCacheNode, NSPersistentStoreCoordinator;
 
+@interface NSFetchRequest (DarlingRows)
+- (NSArray *) _dictionaryRowsForObjects: (NSArray *) objects;
+@end
+
 @interface NSManagedObjectContext (private)
+// the context whose performBlock: or performBlockAndWait: block this thread is running
++ (NSManagedObjectContext *) _contextOfCurrentBlock;
 - (NSAtomicStoreCacheNode *) _cacheNodeForObjectID:
         (NSManagedObjectID *) objectID;
 - (void) _registerObject: (NSManagedObject *) object;
 - (NSPersistentStoreCoordinator *) _coordinator;
+- (id) _storableIDs: (id) value;
+- (NSUInteger) _eventGeneration;
+// YES while the observers of an event's changes run: what they change belongs to the next event
+- (BOOL) _isReportingChanges;
+// an unmodeled property of object changed, and its class wants that to count
+- (void) _noteUnmodeledChange: (NSManagedObject *) object;
+- (NSDictionary *) _storableChangesOf: (NSManagedObject *) object;
 - (void) _performSync: (void (*)(void *context)) function context: (void *) context;
 - (NSDictionary *) _snapshotForObjectID: (NSManagedObjectID *) objectID;
 - (void) _markDeleted: (NSManagedObject *) object;
 - (void) _adoptChangesInserted: (NSSet *) inserted updated: (NSSet *) updated deleted: (NSSet *) deleted;
+- (NSArray *) _executeObjectFetchRequest: (NSFetchRequest *) fetchRequest error: (NSError **) error;
 @end
