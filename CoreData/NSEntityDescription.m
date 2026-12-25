@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSEntityDescription-Private.h"
 #import <CoreData/NSAttributeDescription.h>
+#import <CoreData/NSFetchIndexDescription.h>
 #import <CoreData/NSManagedObject.h>
 #import <CoreData/NSManagedObjectContext.h>
 #import <CoreData/NSManagedObjectModel.h>
@@ -33,6 +34,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <objc/objc-class.h>
 #import <stdint.h>
 #import <string.h>
+
+@interface NSFetchIndexElementDescription (EntityOwner)
+- (void) _setProperty: (NSPropertyDescription *) property;
+@end
 
 @implementation NSEntityDescription
 
@@ -118,7 +123,7 @@ static void appendMethodToList(Class class, NSString *selectorName, IMP imp,
     SEL selector = NSSelectorFromString(selectorName);
 
     Method existing = class_getInstanceMethod(class, selector);
-    if (!existing || isGeneratedManagedAccessor(method_getImplementation(existing)))
+    if (imp != NULL && (!existing || isGeneratedManagedAccessor(method_getImplementation(existing))))
         class_addMethod(class, selector, imp, types);
 
     *selectorp = selector;
@@ -133,6 +138,11 @@ SCALAR_ACCESSORS(Short, short, shortValue, numberWithShort)
 SCALAR_ACCESSORS(Int, int, intValue, numberWithInt)
 SCALAR_ACCESSORS(Long, long, longValue, numberWithLong)
 SCALAR_ACCESSORS(LongLong, long long, longLongValue, numberWithLongLong)
+SCALAR_ACCESSORS(UnsignedChar, unsigned char, unsignedCharValue, numberWithUnsignedChar)
+SCALAR_ACCESSORS(UnsignedShort, unsigned short, unsignedShortValue, numberWithUnsignedShort)
+SCALAR_ACCESSORS(UnsignedInt, unsigned int, unsignedIntValue, numberWithUnsignedInt)
+SCALAR_ACCESSORS(UnsignedLong, unsigned long, unsignedLongValue, numberWithUnsignedLong)
+SCALAR_ACCESSORS(UnsignedLongLong, unsigned long long, unsignedLongLongValue, numberWithUnsignedLongLong)
 SCALAR_ACCESSORS(Float, float, floatValue, numberWithFloat)
 SCALAR_ACCESSORS(Double, double, doubleValue, numberWithDouble)
 #undef SCALAR_ACCESSORS
@@ -144,7 +154,10 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
         (IMP)getChar, (IMP)setChar, (IMP)getBool, (IMP)setBool,
         (IMP)getShort, (IMP)setShort, (IMP)getInt, (IMP)setInt,
         (IMP)getLong, (IMP)setLong, (IMP)getLongLong, (IMP)setLongLong,
-        (IMP)getFloat, (IMP)setFloat, (IMP)getDouble, (IMP)setDouble
+        (IMP)getFloat, (IMP)setFloat, (IMP)getDouble, (IMP)setDouble,
+        (IMP)getUnsignedChar, (IMP)setUnsignedChar, (IMP)getUnsignedShort, (IMP)setUnsignedShort,
+        (IMP)getUnsignedInt, (IMP)setUnsignedInt, (IMP)getUnsignedLong, (IMP)setUnsignedLong,
+        (IMP)getUnsignedLongLong, (IMP)setUnsignedLongLong
     };
     for (NSUInteger index = 0; index < sizeof(generated) / sizeof(generated[0]); index++)
         if (implementation == generated[index]) return YES;
@@ -153,7 +166,11 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
 
 - (void)_prepareAccessors {
     Class managedClass = NSClassFromString([self managedObjectClassName]);
-    if (!managedClass || ![managedClass isSubclassOfClass:[NSManagedObject class]])
+    // A class that is not there (a model compiled for Swift names its classes by module) gets plain
+    // NSManagedObjects, as -[NSManagedObject initWithObjectID:managedObjectContext:] makes them.
+    if (!managedClass)
+        managedClass = [NSManagedObject class];
+    if (![managedClass isSubclassOfClass:[NSManagedObject class]])
         [NSException raise:NSInvalidArgumentException format:@"The managed class must exist and inherit NSManagedObject."];
     @synchronized(managedClass) {
         for (NSPropertyDescription *property in [self properties]) {
@@ -163,18 +180,22 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
             NSString *setter = [NSString stringWithFormat:@"set%@:", upper];
             BOOL readonly = NO;
             char type = '@';
+            NSString *typeEncoding = nil;
             objc_property_t declaration = class_getProperty(managedClass, [name UTF8String]);
             if (declaration) {
                 NSString *attributes = [NSString stringWithUTF8String:property_getAttributes(declaration)];
                 for (NSString *attribute in [attributes componentsSeparatedByString:@","]) {
-                    if ([attribute hasPrefix:@"T"] && [attribute length] > 1) type = [attribute characterAtIndex:1];
+                    if ([attribute hasPrefix:@"T"] && [attribute length] > 1) {
+                        type = [attribute characterAtIndex:1];
+                        typeEncoding = [attribute substringFromIndex:1];
+                    }
                     else if ([attribute hasPrefix:@"G"]) getter = [attribute substringFromIndex:1];
                     else if ([attribute hasPrefix:@"S"]) setter = [attribute substringFromIndex:1];
                     else if ([attribute isEqual:@"R"]) readonly = YES;
                 }
             }
             IMP get = NULL, set = NULL;
-            const char *encoding = NULL;
+            const char *encoding = "";
 #define ACCESSOR_CASE(CODE, SUFFIX, TYPE) case CODE: get = (IMP)get##SUFFIX; set = (IMP)set##SUFFIX; encoding = @encode(TYPE); break
             switch (type) {
                 case '@': get = (IMP)getValue; set = (IMP)setValue; encoding = @encode(id); break;
@@ -184,13 +205,26 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
                 ACCESSOR_CASE('i', Int, int);
                 ACCESSOR_CASE('l', Long, long);
                 ACCESSOR_CASE('q', LongLong, long long);
+                ACCESSOR_CASE('C', UnsignedChar, unsigned char);
+                ACCESSOR_CASE('S', UnsignedShort, unsigned short);
+                ACCESSOR_CASE('I', UnsignedInt, unsigned int);
+                ACCESSOR_CASE('L', UnsignedLong, unsigned long);
+                ACCESSOR_CASE('Q', UnsignedLongLong, unsigned long long);
                 ACCESSOR_CASE('f', Float, float);
                 ACCESSOR_CASE('d', Double, double);
-                default: [NSException raise:NSInvalidArgumentException format:@"Unsupported managed property ABI."];
+                // A struct, pointer or class: accessors the class has are used as they are, and none is made up.
+                // GUESS: where it has none, only a call of the accessor fails and the rest of the entity works.
+                default: break;
             }
 #undef ACCESSOR_CASE
             NSString *getTypes = [NSString stringWithFormat:@"%s@:", encoding];
             NSString *setTypes = [NSString stringWithFormat:@"v@:%s", encoding];
+            // Said at the first preparation only, before the property is recorded: every new object prepares again.
+            if (get == NULL && [_selectorPropertyMap objectForKey:keyObjectForSelector(NSSelectorFromString(getter))] == nil &&
+                (!class_getInstanceMethod(managedClass, NSSelectorFromString(getter)) ||
+                 (!readonly && !class_getInstanceMethod(managedClass, NSSelectorFromString(setter)))))
+                NSLog(@"CoreData: no accessor is made for %@.%@ of class %@ (type %@) and the class has none.",
+                      [self name], name, NSStringFromClass(managedClass), typeEncoding);
             SEL selector;
             appendMethodToList(managedClass, getter, get, [getTypes UTF8String], &selector);
             [_selectorPropertyMap setObject:property forKey:keyObjectForSelector(selector)];
@@ -208,6 +242,21 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
             }
         }
     }
+}
+
+- (NSArray *) indexes {
+    // a decoded element names its property; bound here, when the whole model graph exists
+    for (NSFetchIndexDescription *index in _indexes)
+        for (NSFetchIndexElementDescription *element in [index elements])
+            if ([element property] == nil)
+                [element _setProperty: [[self propertiesByName] objectForKey: [element propertyName]]];
+    return _indexes != nil ? _indexes : [NSArray array];
+}
+
+- (void) setIndexes: (NSArray *) value {
+    value = [value copy];
+    [_indexes release];
+    _indexes = value;
 }
 
 - initWithCoder: (NSCoder *) coder {
@@ -229,6 +278,8 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
             [[coder decodeObjectForKey: @"NSVersionHashModifier"] retain];
     _isAbstract = [coder decodeBoolForKey: @"NSIsAbstract"];
 
+    _indexes = [[coder decodeObjectForKey: @"NSFetchIndexDescriptions"] retain];
+
     _selectorPropertyMap = [[NSMutableDictionary alloc] init];
 
     _hasBeenInstantiated = NO;
@@ -242,6 +293,7 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
     [_properties release];
     [_subentities release];
     [_subentityOrder release];
+    [_indexes release];
     [_userInfo release];
     [_versionHashModifier release];
     [_selectorPropertyMap release];
@@ -261,6 +313,7 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
     [coder encodeObject: _userInfo forKey: @"NSUserInfo"];
     [coder encodeObject: _versionHashModifier forKey: @"NSVersionHashModifier"];
     [coder encodeBool: _isAbstract forKey: @"NSIsAbstract"];
+    [coder encodeObject: _indexes forKey: @"NSFetchIndexDescriptions"];
 }
 
 - copyWithZone: (NSZone *) zone {
@@ -283,6 +336,24 @@ static BOOL isGeneratedManagedAccessor(IMP implementation) {
             [copy->_properties setObject: propCopy forKey: key];
             [propCopy release];
         }
+    }
+    if (_indexes != nil) { // nil stays nil: an archive tells an entity without indexes from one with an empty list
+        NSMutableArray *indexes = [NSMutableArray array];
+        for (NSFetchIndexDescription *index in _indexes) {
+            NSFetchIndexDescription *indexCopy = [[index copy] autorelease];
+            NSMutableArray *elements = [NSMutableArray array];
+            for (NSFetchIndexElementDescription *element in [index elements]) {
+                NSFetchIndexElementDescription *elementCopy = [[element copy] autorelease];
+                // an inherited property is not in _properties: the element keeps it
+                NSPropertyDescription *property = [copy->_properties objectForKey: [element propertyName]];
+                if (property != nil)
+                    [elementCopy _setProperty: property];
+                [elements addObject: elementCopy];
+            }
+            [indexCopy setElements: elements];
+            [indexes addObject: indexCopy];
+        }
+        [copy setIndexes: indexes];
     }
     return copy;
 }

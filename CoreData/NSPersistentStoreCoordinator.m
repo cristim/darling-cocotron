@@ -26,9 +26,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <CoreData/NSManagedObjectModel.h>
 #import <CoreData/NSPersistentStoreCoordinator.h>
 #import <Foundation/NSRaise.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#if __BLOCKS__
+#include <dispatch/dispatch.h>
+#endif
 
-NSString *const NSStoreTypeKey = @"NSStoreTypeKey";
-NSString *const NSStoreUUIDKey = @"NSStoreUUIDKey";
+NSString *const NSStoreTypeKey = @"NSStoreType";
+NSString *const NSStoreUUIDKey = @"NSStoreUUID";
 
 NSString *const NSXMLStoreType = @"XML";
 NSString *const NSInMemoryStoreType = @"InMemory";
@@ -53,8 +62,9 @@ NSString *const NSReadOnlyPersistentStoreOption =
 NSString *const NSSQLiteManualVacuumOption = @"NSSQLiteManualVacuumOption";
 NSString *const NSSQLitePragmasOption = @"NSSQLitePragmasOption";
 NSString *const NSPersistentStoreTimeoutOption = @"NSPersistentStoreTimeoutOption";
-NSString *const NSStoreModelVersionHashesKey =
-        @"NSStoreModelVersionHashesKey";
+NSString *const NSStoreModelVersionHashesKey = @"NSStoreModelVersionHashes";
+NSString *const NSStoreModelVersionIdentifiersKey = @"NSStoreModelVersionIdentifiers";
+NSString *const NSPersistentStoreConnectionPoolMaxSizeKey = @"NSPersistentStoreConnectionPoolMaxSize";
 
 @implementation NSPersistentStoreCoordinator
 
@@ -81,8 +91,17 @@ static NSMutableDictionary *_storeTypes = nil;
     [_storeTypes setObject: storeClass forKey: storeType];
 }
 
+#if __BLOCKS__
+static char CoordinatorQueueKey;
+#endif
+
 - initWithManagedObjectModel: (NSManagedObjectModel *) model {
     _lock = [[NSLock alloc] init];
+#if __BLOCKS__
+    dispatch_queue_t queue = dispatch_queue_create("NSPersistentStoreCoordinator", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_set_specific(queue, &CoordinatorQueueKey, self, NULL);
+    _queue = queue;
+#endif
     _model = [model retain];
     [_model _setInUse];
     _stores = [[NSMutableArray alloc] init];
@@ -90,10 +109,33 @@ static NSMutableDictionary *_storeTypes = nil;
 }
 
 - (void) dealloc {
+#if __BLOCKS__
+    if (_queue)
+        dispatch_release((dispatch_queue_t) _queue);
+#endif
     [_lock release];
     [_model release];
     [_stores release];
+    [_name release];
     [super dealloc];
+}
+
+- (NSString *) name {
+    NSString *result;
+    @synchronized (self) {
+        result = [_name retain];
+    }
+    return [result autorelease];
+}
+
+- (void) setName: (NSString *) value {
+    NSString *copied = [value copy];
+    NSString *old;
+    @synchronized (self) {
+        old = _name;
+        _name = copied;
+    }
+    [old release];
 }
 
 - (NSManagedObjectModel *) managedObjectModel {
@@ -215,6 +257,30 @@ static NSMutableDictionary *_storeTypes = nil;
     return [store URL];
 }
 
+#if __BLOCKS__
+// Blocks run one at a time on the coordinator's own serial queue. As documented, performBlockAndWait: may be
+// called again from a block that is running on that queue: the inner block then runs at once.
+- (void) performBlock: (void (^)(void)) block {
+    dispatch_async((dispatch_queue_t) _queue, ^{
+        @autoreleasepool {
+            block();
+        }
+    });
+}
+
+- (void) performBlockAndWait: (void (^)(void)) block {
+    void (^work)(void) = ^{
+        @autoreleasepool {
+            block();
+        }
+    };
+    if (dispatch_get_specific(&CoordinatorQueueKey) == self)
+        work();
+    else
+        dispatch_sync((dispatch_queue_t) _queue, work);
+}
+#endif /* __BLOCKS__ */
+
 - (void) lock {
     [_lock lock];
 }
@@ -256,6 +322,94 @@ static NSMutableDictionary *_storeTypes = nil;
     Class check = [[self registeredStoreTypes] objectForKey: storeType];
 
     return [check metadataForPersistentStoreWithURL: url error: error];
+}
+
+// The forms with options (macOS 10.9) are the same as those without: no option changes how metadata is read or
+// written. A store type that is not registered fails with NSPersistentStoreInvalidTypeError.
+static Class storeClassOfType(NSString *storeType, NSError **error) {
+    Class storeClass = storeType ? [[NSPersistentStoreCoordinator registeredStoreTypes] objectForKey: storeType] : Nil;
+    if (storeClass == Nil && error != NULL)
+        *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSPersistentStoreInvalidTypeError userInfo: nil];
+    return storeClass;
+}
+
++ (NSDictionary *) metadataForPersistentStoreOfType: (NSString *) storeType
+                                                URL: (NSURL *) url
+                                            options: (NSDictionary *) options
+                                              error: (NSError **) error
+{
+    Class storeClass = storeClassOfType(storeType, error);
+    return [storeClass metadataForPersistentStoreWithURL: url error: error];
+}
+
++ (BOOL) setMetadata: (NSDictionary *) metadata
+        forPersistentStoreOfType: (NSString *) storeType
+                             URL: (NSURL *) url
+                         options: (NSDictionary *) options
+                           error: (NSError **) error
+{
+    Class storeClass = storeClassOfType(storeType, error);
+    if (storeClass == Nil)
+        return NO;
+    return [storeClass setMetadata: metadata forPersistentStoreWithURL: url error: error];
+}
+
+static BOOL storeFailure(NSError **error, NSInteger code, NSString *message) {
+    if (error != NULL)
+        *error = [NSError errorWithDomain: NSCocoaErrorDomain code: code
+                                 userInfo: [NSDictionary dictionaryWithObject: message forKey: NSLocalizedDescriptionKey]];
+    return NO;
+}
+
+// Whether two paths lead to one file, however they are spelled.
+static BOOL sameFile(NSString *path, NSString *other) {
+    struct stat first, second;
+
+    return [path isEqualToString: other] ||
+           (stat([path fileSystemRepresentation], &first) == 0 && stat([other fileSystemRepresentation], &second) == 0 &&
+            first.st_dev == second.st_dev && first.st_ino == second.st_ino);
+}
+
+- (BOOL) destroyPersistentStoreAtURL: (NSURL *) url
+                            withType: (NSString *) storeType
+                             options: (NSDictionary *) options
+                               error: (NSError **) error
+{
+    if ([storeType isEqualToString: NSInMemoryStoreType])
+        return YES;
+    NSString *path = [url path];
+    if (![url isFileURL] || [path length] == 0)
+        return storeFailure(error, NSFileWriteInvalidFileNameError, @"A persistent store to destroy needs a file URL.");
+
+    // Through a symbolic link the store is the file it leads to, and SQLite keeps its other files beside that one.
+    char resolved[PATH_MAX];
+    NSString *real = realpath([path fileSystemRepresentation], resolved) != NULL ? [NSString stringWithUTF8String: resolved] : path;
+    NSArray *suffixes = [storeType isEqualToString: NSSQLiteStoreType]
+            ? [NSArray arrayWithObjects: @"", @"-journal", @"-wal", @"-shm", nil]
+            : [NSArray arrayWithObject: @""];
+    // None of the store types is directory based: a directory here is not the store's file.
+    for (NSString *suffix in suffixes) {
+        struct stat status;
+        if (stat([[real stringByAppendingString: suffix] fileSystemRepresentation], &status) == 0 && S_ISDIR(status.st_mode))
+            return storeFailure(error, NSFileWriteUnknownError,
+                    [NSString stringWithFormat: @"%@ is a directory, not the file of a %@ store.", path, storeType]);
+    }
+
+    for (NSPersistentStore *store in [[_stores copy] autorelease])
+        if ([[store URL] isFileURL] && sameFile([[store URL] path], path) && ![self removePersistentStore: store error: error])
+            return NO;
+
+    NSMutableArray *files = [NSMutableArray array];
+    for (NSString *suffix in suffixes)
+        [files addObject: [real stringByAppendingString: suffix]];
+    struct stat status;
+    if (lstat([path fileSystemRepresentation], &status) == 0 && S_ISLNK(status.st_mode))
+        [files addObject: path];
+    for (NSString *file in files)
+        if (unlink([file fileSystemRepresentation]) != 0 && errno != ENOENT)
+            return storeFailure(error, NSFileWriteUnknownError,
+                    [NSString stringWithFormat: @"Could not remove %@: %s.", file, strerror(errno)]);
+    return YES;
 }
 
 - (NSPersistentStore *) _persistentStoreWithIdentifier: (NSString *) identifier
