@@ -197,7 +197,7 @@ CFArrayRef CTFontCollectionCreateMatchingFontDescriptorsForFamily(CTFontCollecti
 {
     if (collection == NULL || familyName == NULL)
         return NULL;
-    CFArrayRef all = CTFontCollectionCreateMatchingFontDescriptors(collection);
+    CFArrayRef all = CTFontCollectionCreateMatchingFontDescriptorsWithOptions(collection, options);
     if (all == NULL)
         return NULL;
 
