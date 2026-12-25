@@ -25,6 +25,7 @@
 #import <CoreGraphics/CGError.h>
 #import <CoreGraphics/CGGeometry.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <IOSurface/IOSurfaceRef.h>
 #include <dispatch/dispatch.h>
 
 COREGRAPHICS_EXPORT const CFStringRef kCGDisplayStreamSourceRect;
