@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework CoreData
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
