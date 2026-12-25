@@ -112,6 +112,19 @@ COREDATA_EXPORT NSString *const NSStoreModelVersionIdentifiersKey;
                          options: (NSDictionary *) options
                            error: (NSError **) error;
 
+// Removes the files of a store (an SQLite one with its -wal and -shm); an in-memory store has none.
+- (BOOL) destroyPersistentStoreAtURL: (NSURL *) url
+                            withType: (NSString *) storeType
+                             options: (NSDictionary *) options
+                               error: (NSError **) error;
+// Replaces the store at url with a copy of the store at sourceURL (files copied, as for destroy).
+- (BOOL) replacePersistentStoreAtURL: (NSURL *) destinationURL
+                  destinationOptions: (NSDictionary *) destinationOptions
+          withPersistentStoreFromURL: (NSURL *) sourceURL
+                       sourceOptions: (NSDictionary *) sourceOptions
+                           storeType: (NSString *) storeType
+                               error: (NSError **) error;
+
 #if __BLOCKS__
 - (void) performBlock: (void (^)(void)) block;
 - (void) performBlockAndWait: (void (^)(void)) block;
