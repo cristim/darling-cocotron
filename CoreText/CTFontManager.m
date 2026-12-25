@@ -55,14 +55,52 @@ CFArrayRef CTFontManagerCopyAvailableFontFamilyNames(void)
     return (CFArrayRef) [sorted copy];
 }
 
-// The registration lasts for the process whatever the scope asked for.
+// One file URL per installed face, the face named by a "#postscript-name=" fragment (the form macOS 10.14.4 returns,
+// observed through this function). Fonts registered from data (CTFontManagerRegisterGraphicsFont) have no file and are
+// not listed.
+CFArrayRef CTFontManagerCopyAvailableFontURLs(void)
+{
+    NSArray *faces = O2FontCopyInstalledFaces(nil, nil, nil, nil);
+    NSMutableArray *urls = [[NSMutableArray alloc] init];
+    NSMutableSet *seen = [NSMutableSet set];
+    // PostScript names are printable ASCII; everything but the URI unreserved characters is escaped.
+    NSCharacterSet *unreserved = [NSCharacterSet characterSetWithCharactersInString:
+            @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+    for (NSDictionary *face in faces) {
+        NSString *path = [face objectForKey: @"path"];
+        NSString *name = [face objectForKey: @"postScriptName"];
+        if (path == nil)
+            continue;
+        NSString *string = [[NSURL fileURLWithPath: path] absoluteString];
+        if (name != nil) {
+            string = [string stringByAppendingFormat: @"#postscript-name=%@",
+                    [name stringByAddingPercentEncodingWithAllowedCharacters: unreserved]];
+        }
+        NSURL *url = [NSURL URLWithString: string];
+        if (url != nil && ![seen containsObject: url]) {
+            [seen addObject: url];
+            [urls addObject: url];
+        }
+    }
+    [faces release];
+    return (CFArrayRef) urls;
+}
+
+// The registration lasts for the process whatever the scope asked for; CTFontManagerGetScopeForURL reports the scope.
 bool CTFontManagerRegisterFontsForURL(CFURLRef fontURL, CTFontManagerScope scope, CFErrorRef * error)
 {
     NSURL *url = (NSURL *) fontURL;
     O2FontRegistrationResult result = O2FontRegistrationNotFound;
 
+    // Scope none is refused with paramErr, as on macOS 26.7.3. GUESS: the error domain.
+    if (scope == kCTFontManagerScopeNone) {
+        if (error != NULL)
+            *error = CFErrorCreate(kCFAllocatorDefault, (CFStringRef) NSOSStatusErrorDomain, -50, NULL);
+        return false;
+    }
+
     if (url != nil && [url isFileURL])
-        result = O2FontRegisterFontFile([url path]);
+        result = O2FontRegisterFontFile([url path], scope);
     if (result == O2FontRegistrationSucceeded) {
         if (error != NULL)
             *error = NULL;
@@ -77,6 +115,30 @@ bool CTFontManagerRegisterFontsForURL(CFURLRef fontURL, CTFontManagerScope scope
         NSDictionary *userInfo = url == nil ? nil
             : [NSDictionary dictionaryWithObject: [NSArray arrayWithObject: url]
                                           forKey: (NSString *) kCTFontManagerErrorFontURLsKey];
+        *error = CFErrorCreate(kCFAllocatorDefault, kCTFontManagerErrorDomain, code,
+                               (CFDictionaryRef) userInfo);
+    }
+    return false;
+}
+
+// The codes are those of macOS 26.7.3, except that macOS also answers NotRegistered for a scope other than that of the
+// registration (ignored here, as CTFontManagerRegisterFontsForURL does) and for a registered file that was deleted,
+// and another code for a NULL URL.
+bool CTFontManagerUnregisterFontsForURL(CFURLRef fontURL, CTFontManagerScope scope, CFErrorRef * error)
+{
+    NSURL *url = (NSURL *) fontURL;
+    NSString *path = [url isFileURL] ? [url path] : nil;
+
+    if (path != nil && [O2FontUnregisterFontFiles([NSArray arrayWithObject: path]) count] == 0) {
+        if (error != NULL)
+            *error = NULL;
+        return true;
+    }
+    if (error != NULL) {
+        NSDictionary *userInfo = url == nil ? nil
+            : [NSDictionary dictionaryWithObject: [NSArray arrayWithObject: url]
+                                          forKey: (NSString *) kCTFontManagerErrorFontURLsKey];
+        CFIndex code = url != nil && ![url isFileURL] ? kCTFontManagerErrorInvalidFontData : kCTFontManagerErrorNotRegistered;
         *error = CFErrorCreate(kCFAllocatorDefault, kCTFontManagerErrorDomain, code,
                                (CFDictionaryRef) userInfo);
     }
@@ -102,6 +164,35 @@ void CTFontManagerRegisterFontURLs(CFArrayRef fontURLs, CTFontManagerScope scope
             [errors addObject: (id) error];
             CFRelease(error);
         }
+    }
+    if (registrationHandler != NULL)
+        registrationHandler((CFArrayRef) errors, true);
+}
+
+// The handler is called once, before the function returns, with one error for each URL that was not registered and
+// done set. The scope is ignored, as registrations are for the process whatever it was.
+// GUESS (MC02 pending): a NULL or empty array gives no errors, a URL that is not a file URL is not registered, and the
+// handler is called only once.
+void CTFontManagerUnregisterFontURLs(CFArrayRef fontURLs, CTFontManagerScope scope,
+                                     bool (^registrationHandler)(CFArrayRef errors, bool done))
+{
+    NSMutableArray *paths = [NSMutableArray array];
+    for (NSURL *url in (NSArray *) fontURLs) {
+        if ([url isFileURL] && [url path] != nil)
+            [paths addObject: [url path]];
+    }
+    NSIndexSet *notRegistered = O2FontUnregisterFontFiles(paths);
+
+    NSMutableArray *errors = [NSMutableArray array];
+    NSUInteger pathIndex = 0;
+    for (NSURL *url in (NSArray *) fontURLs) {
+        if ([url isFileURL] && [url path] != nil && ![notRegistered containsIndex: pathIndex++])
+            continue;
+        NSDictionary *userInfo = [NSDictionary dictionaryWithObject: [NSArray arrayWithObject: url]
+                                                             forKey: (NSString *) kCTFontManagerErrorFontURLsKey];
+        [errors addObject: [NSError errorWithDomain: (NSString *) kCTFontManagerErrorDomain
+                                               code: kCTFontManagerErrorNotRegistered
+                                           userInfo: userInfo]];
     }
     if (registrationHandler != NULL)
         registrationHandler((CFArrayRef) errors, true);
@@ -288,23 +379,27 @@ bool CTFontManagerIsSupportedFont(CFURLRef fontURL)
     return [attributes fileSize] >= 4;
 }
 
-// Documented functions (macOS 10.6) that Font Book imports. Not probed or not reproducible without a registry of
-// the installed font files, so each prints its name and aborts instead of answering with an invented value.
-static void notImplemented(const char *name)
-{
-    fprintf(stderr, "CoreText: %s is not implemented\n", name);
-    abort();
-}
-
 CTFontManagerScope CTFontManagerGetScopeForURL(CFURLRef fontURL)
 {
-    notImplemented(__func__);
-    return kCTFontManagerScopeNone;
+    NSURL *url = (NSURL *) fontURL;
+    if (![url isFileURL])
+        return kCTFontManagerScopeNone;
+    return O2FontScopeOfFontFile([url path]);
 }
 
+// Only files registered for the process change: disabling an installed font does nothing visible on macOS 26.7.3.
 void CTFontManagerEnableFontDescriptors(CFArrayRef descriptors, bool enable)
 {
-    notImplemented(__func__);
+    NSMutableArray *paths = [NSMutableArray array];
+    for (id descriptor in (NSArray *) descriptors) {
+        // Only a URL the descriptor carries: one looked up by name need not be the same file when enabling again.
+        NSDictionary *attributes = (NSDictionary *) CTFontDescriptorCopyAttributes((CTFontDescriptorRef) descriptor);
+        id url = [attributes objectForKey: (NSString *) kCTFontURLAttribute];
+        if ([url isKindOfClass: [NSURL class]] && [url isFileURL] && [url path] != nil)
+            [paths addObject: [url path]];
+        [attributes release];
+    }
+    O2FontSetFontFilesEnabled(paths, enable);
 }
 
 // GUESS (rung 6): no public header or documentation gives the signature of CTFontManagerEnableSystemVisibleFonts, and the name
