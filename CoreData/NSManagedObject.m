@@ -520,12 +520,8 @@ static BOOL DarlingValidateAllProperties(NSManagedObject *object, NSError **erro
 - (void) willSave {
 }
 
-- valueForKey: (NSString *) key {
-    if (!key)
-        return [self valueForUndefinedKey: nil];
-
-    NSPropertyDescription *property =
-            [[self entity] _propertyForSelector: NSSelectorFromString(key)];
+// The stored value of a modeled property, as key-value coding and the generated accessors reach it.
+- (id) _valueForProperty: (NSPropertyDescription *) property {
     NSString *propertyName = [property name];
 
     if ([property isKindOfClass: [NSAttributeDescription class]]) {
@@ -560,12 +556,23 @@ static BOOL DarlingValidateAllProperties(NSManagedObject *object, NSError **erro
         return result;
     }
 
-    return [super valueForKey: key];
+    return [super valueForKey: propertyName];
 }
 
-- (void) setValue: value forKey: (NSString *) key {
-    NSPropertyDescription *property =
-            [[self entity] _propertyForSelector: NSSelectorFromString(key)];
+- valueForKey: (NSString *) key {
+    if (!key)
+        return [self valueForUndefinedKey: nil];
+
+    NSPropertyDescription *property = [[self entity] _propertyForKey: key];
+
+    if (![property isKindOfClass: [NSAttributeDescription class]] &&
+        ![property isKindOfClass: [NSRelationshipDescription class]])
+        return [super valueForKey: key];
+    NSString *classKey = [[self entity] _classGetterKeyForProperty: property ofClass: [self class]];
+    return classKey != nil ? [super valueForKey: classKey] : [self _valueForProperty: property];
+}
+
+- (void) _setValue: value forProperty: (NSPropertyDescription *) property {
     NSString *propertyName = [property name];
 
     if ([property isKindOfClass: [NSAttributeDescription class]]) {
@@ -579,7 +586,7 @@ static BOOL DarlingValidateAllProperties(NSManagedObject *object, NSError **erro
         NSMutableSet *newIDs = [NSMutableSet set];
         NSSet *newObjects = [relationship isToMany] ? value : (value ? [NSSet setWithObject:value] : [NSSet set]);
         for (NSManagedObject *target in newObjects) {
-            if (![target isKindOfClass:[NSManagedObject class]] || [target managedObjectContext] != _context || [target entity] != [relationship destinationEntity])
+            if (![target isKindOfClass:[NSManagedObject class]] || [target managedObjectContext] != _context || ![[target entity] _isKindOfEntity:[relationship destinationEntity]])
                 [NSException raise:NSInvalidArgumentException format:@"A relationship requires objects in this context with the declared entity."];
             [newIDs addObject:[target objectID]];
         }
@@ -622,7 +629,22 @@ static BOOL DarlingValidateAllProperties(NSManagedObject *object, NSError **erro
         return;
     }
 
-    [super setValue: value forKey: key];
+    [super setValue: value forKey: propertyName];
+}
+
+- (void) setValue: value forKey: (NSString *) key {
+    NSPropertyDescription *property = [[self entity] _propertyForKey: key];
+
+    if (![property isKindOfClass: [NSAttributeDescription class]] &&
+        ![property isKindOfClass: [NSRelationshipDescription class]]) {
+        [super setValue: value forKey: key];
+        return;
+    }
+    NSString *classKey = [[self entity] _classSetterKeyForProperty: property ofClass: [self class]];
+    if (classKey != nil)
+        [super setValue: value forKey: classKey];
+    else
+        [self _setValue: value forProperty: property];
 }
 
 - (NSMutableSet *) mutableSetValueForKey: (NSString *) key {
@@ -744,7 +766,7 @@ static BOOL DarlingValidateAllProperties(NSManagedObject *object, NSError **erro
     [values addEntriesFromDictionary: _changedValues];
 
     return [NSString
-            stringWithFormat: @"<%@ %x:objectID=%@ entity name=%@, values=%@>",
+            stringWithFormat: @"<%@ %p:objectID=%@ entity name=%@, values=%@>",
                               [self class], self, _objectID, [self entity],
                               values];
 }
