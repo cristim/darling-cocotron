@@ -101,17 +101,40 @@
     [self->_selectedWindow _updateOcclusionState];
 }
 
+// Laying a window out runs application code, so the walk is over a copy and
+// skips a window that has left the group meanwhile.
+- (void) _layoutTabBars {
+    [[self retain] autorelease];
+    for (NSWindow *window in [self windows]) {
+        if ([self _hasWindow: window])
+            [window _layoutTabBar];
+    }
+}
+
+- (void) _redrawTabBars {
+    CFArrayRef windows = (CFArrayRef) self->_windows;
+
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++)
+        [(NSWindow *) CFArrayGetValueAtIndex(windows, i) _redrawTabBar];
+}
+
 // There is no tab overview to show; the value is kept for callers to read.
 - (void) setOverviewVisible: (BOOL) visible {
     self->_overviewVisible = visible;
 }
 
-// Deliberate divergence from macOS: there it is YES while the group holds two
-// or more windows (evidence: black-box observation on macOS 26.1 (tier 2),
-// tabs-04-group-api-out.txt:10 and :103 for the NO case). Darling draws no tab
-// bar yet, so it stays NO.
+// YES while the group holds two or more windows. Evidence: black-box
+// observation on macOS 26.1 (tier 2), tabs-04-group-api-out.txt:10 and :103.
+// Also for a window alone whose bar was toggled on (macOS 15.8.3).
 - (BOOL) isTabBarVisible {
-    return NO;
+    NSUInteger count = [self _windowCount];
+
+    return count > 1 || (count == 1 && self->_shownAlone);
+}
+
+- (void) _toggleShownAlone {
+    self->_shownAlone = !self->_shownAlone;
+    [self _layoutTabBars];
 }
 
 - (NSWindow *) selectedWindow {
@@ -144,6 +167,7 @@
     self->_selectedWindow = window;
     [self didChangeValueForKey: @"selectedWindow"];
     [self didChangeValueForKey: @"selectedWindow"];
+    [self _layoutTabBars];
     [self _showSelectedWindowInPlaceOf: previous restack: restack];
 }
 
@@ -195,6 +219,9 @@
     if (moves)
         [self->_windows removeObjectAtIndex: current];
     [self->_windows insertObject: window atIndex: index];
+    // A new tab ends what was toggled: back at one window the bar is gone.
+    if (!moves)
+        self->_shownAlone = NO;
 
     NSWindow *previous = [[self->_selectedWindow retain] autorelease];
     NSWindow *selected = previous;
@@ -210,6 +237,7 @@
     // -addTabbedWindow:ordered:, which takes the receiver's.
     if (!moves && [self _hasWindow: window] && window != self->_selectedWindow)
         [window setFrame: [self->_selectedWindow frame] display: YES];
+    [self _layoutTabBars];
     [self _showSelectedWindowInPlaceOf: previous restack: YES];
 }
 
@@ -222,6 +250,9 @@
     if ([self->_windows indexOfObjectIdenticalTo: window] == NSNotFound)
         [NSException raise: NSInternalInconsistencyException
                     format: @"-[NSWindowTabGroup removeWindow:]: the window is not in the group"];
+
+    // Laying the window out runs application code, which may release it.
+    [[window retain] autorelease];
 
     BOOL wasSelected = (self->_selectedWindow == window);
 
@@ -256,6 +287,8 @@
         [next _takeScreenPlaceOfWindowNumber: [window windowNumber] mapped: [window _isMapped]];
         [next _updateOcclusionState];
     }
+    // The dying window is off the list, so it is not laid out.
+    [self _layoutTabBars];
 }
 
 - (BOOL) _hasWindow: (NSWindow *) window {
@@ -318,8 +351,16 @@
         [own release];
     }
     [self didChangeValueForKey: @"windows"];
+    // Laying out runs application code. Not autoreleased: this may run from the
+    // window's own -dealloc.
+    [window retain];
+    [self _layoutTabBars];
+    // Without a group of its own it joins another, which lays it out.
+    if (leaves)
+        [window _layoutTabBar];
     if (wasSelected)
         [self _showSelectedWindowInPlaceOf: window restack: YES];
+    [window release];
 }
 
 @end
