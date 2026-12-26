@@ -3,7 +3,7 @@
  *
  * The window tabbing API of NSWindow (macOS 10.12, 10.13): -addTabbedWindow:ordered:,
  * -tabbedWindows, -selectNextTab:, -selectPreviousTab:, -moveTabToNewWindow:,
- * -mergeAllWindows: and -toggleTabOverview:. Only the public API is used, so the
+ * -mergeAllWindows: and -toggleTabOverview:, and -tab (10.13). Only the public API is used, so the
  * program builds and runs on macOS too. No tab bar is drawn here. Evidence:
  * black-box observation on macOS 26.1 (tier 2); each case names the probe output
  * line it pins (T1 = tabs-01-baseline-out.txt, T2 = tabs-02-add-out.txt, T3 = tabs-03-twice-out.txt, T5 =
@@ -422,12 +422,101 @@ int main(void)
         [NSApp arrangeInFront:nil];
         expect([[f1 tabGroup] selectedWindow] == f1, "guess: arrangeInFront: does not change the selected tab");
 
+        // Tab objects (macOS 15.8.3, tabs-09). The toolTip following a custom title, the nil
+        // resets and the autoresizing flag are from the public header NSWindowTab.h instead.
+        NSWindow *named = makeWindow(@"Tab");
+        [named setTitle:@"X"];
+        NSWindowTab *tab = [named tab];
+        expect([[tab title] isEqual:@"X"] && [[tab toolTip] isEqual:@"X"] && [tab attributedTitle] == nil && [tab accessoryView] == nil,
+               "a lone window has a tab: its title as title and toolTip, no attributed title or accessory view");
+        [named setTitle:@"X renamed"];
+        expect([[tab title] isEqual:@"X renamed"], "the tab title follows the window's");
+        [tab setTitle:@"Tab title set"];
+        expect([[tab title] isEqual:@"Tab title set"] && [[named title] isEqual:@"X renamed"] && [[tab toolTip] isEqual:@"Tab title set"],
+               "a title set on the tab is its own, and the toolTip follows it");
+        [tab setTitle:nil];
+        expect([[tab title] isEqual:@"X renamed"], "a nil tab title follows the window's again");
+        [tab setToolTip:@"tip"];
+        expect([[tab toolTip] isEqual:@"tip"] && [[tab title] isEqual:@"X renamed"], "the toolTip can be set");
+        [tab setToolTip:nil];
+        expect([[tab toolTip] isEqual:@"X renamed"], "a nil toolTip follows the tab title again");
+        NSView *accessory = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)] autorelease];
+        [tab setAccessoryView:accessory];
+        expect([tab accessoryView] == accessory && ![accessory translatesAutoresizingMaskIntoConstraints],
+               "setting the accessory view turns its autoresizing mask translation off");
+        // guess: not measured, only that a tab kept past its window can be read.
+        NSWindowTab *orphan;
+        @autoreleasepool {
+            NSWindow *gone = makeWindow(@"Gone");
+            orphan = [[gone tab] retain];
+            [gone release];
+        }
+        spin();
+        expect([orphan title] != nil && [orphan toolTip] != nil, "guess: a tab outliving its window can be read");
+        [orphan release];
+
+        // Occlusion changes of tabs (macOS 15.8.3, tabs-09), on windows nothing covers.
+        NSWindow *oa = makeWindow(@"Occlusion"), *ob = makeWindow(@"Occlusion"), *oc = makeWindow(@"Occlusion");
+        [oa setFrameOrigin:NSMakePoint(500, 400)];
+        [oa orderFront:nil];
+        [oa addTabbedWindow:ob ordered:NSWindowAbove];
+        [oa addTabbedWindow:oc ordered:NSWindowAbove];
+        spin();
+        NSMutableArray *seen = [NSMutableArray array];
+        for (NSNotificationName name in @[ NSWindowDidChangeOcclusionStateNotification, NSWindowWillCloseNotification ]) {
+            [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                if ([@[ oa, ob, oc ] containsObject:[note object]])
+                    [seen addObject:@[ [note name], [note object] ]];
+            }];
+        }
+        NSString *occlusion = NSWindowDidChangeOcclusionStateNotification;
+        [[oa tabGroup] setSelectedWindow:ob];
+        spin();
+        expect([seen isEqualToArray:(@[ @[ occlusion, oa ], @[ occlusion, ob ] ])], "selecting a tab reports the one leaving, then the one shown");
+        [oc makeKeyAndOrderFront:nil];
+        spin();
+        [seen removeAllObjects];
+        [oc close];
+        spin();
+        expect([seen isEqualToArray:(@[ @[ NSWindowWillCloseNotification, oc ], @[ occlusion, oc ], @[ occlusion, ob ] ])],
+               "closing the selected tab: will close, its occlusion, then the next one's");
+        // guess: removeWindow: of an unselected tab was not measured. oa was shown before.
+        BOOL covered = !([oa occlusionState] & NSWindowOcclusionStateVisible);
+        [seen removeAllObjects];
+        [[ob tabGroup] removeWindow:oa];
+        spin();
+        expect(covered && [seen isEqualToArray:(@[ @[ occlusion, oa ] ])], "guess: a removed unselected tab reports visible again");
+
         // The overview has no UI, the flag flips (T8).
         expect(![group isOverviewVisible], "the tab overview starts hidden");
         [a toggleTabOverview:nil];
         expect([[a tabGroup] isOverviewVisible], "toggleTabOverview: shows the overview");
         [a toggleTabOverview:nil];
         expect(![[a tabGroup] isOverviewVisible], "toggleTabOverview: hides it again");
+
+        // guess (not measured): the application stays visible as a selected tab closes.
+        // Last, as it orders every window out; a tab shown in turn needs another pass.
+        for (int pass = 0; pass < 10 && ([NSApp occlusionState] & NSApplicationOcclusionStateVisible); pass++) {
+            for (NSWindow *window in [[[NSApp windows] copy] autorelease])
+                [window orderOut:nil];
+            spin();
+        }
+        BOOL wasHidden = !([NSApp occlusionState] & NSApplicationOcclusionStateVisible);
+        NSWindow *only = makeWindow(@"Only"), *next = makeWindow(@"Only");
+        [only orderFront:nil];
+        [only addTabbedWindow:next ordered:NSWindowAbove];
+        spin();
+        BOOL wasVisible = ([NSApp occlusionState] & NSApplicationOcclusionStateVisible) != 0;
+        __block int appChanges = 0;
+        [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidChangeOcclusionStateNotification
+                                                          object:nil
+                                                           queue:nil
+                                                      usingBlock:^(NSNotification *note) {
+            appChanges++;
+        }];
+        [only close];
+        spin();
+        expect(wasHidden && wasVisible && [next isVisible] && appChanges == 0, "guess: closing the only shown tab posts no application occlusion change");
     }
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

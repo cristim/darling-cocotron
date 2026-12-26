@@ -1295,6 +1295,10 @@ static NSArray *onScreenWindowDescriptions(void) {
     [tabGroup _windowWillDeallocate: self];
     NS_EXTRA(NSWindow, self)->_tabGroup = nil;
     [tabGroup release];
+    NSWindowTab *tab = NS_EXTRA(NSWindow, self)->_tab;
+    NS_EXTRA(NSWindow, self)->_tab = nil;
+    [tab _windowWillDeallocate];
+    [tab release];
     for (NSUInteger i = 0; i < 3; i++)
         [NS_EXTRA(NSWindow, self)->_standardWindowButtons[i] release];
     [NS_EXTRA(NSWindow, self)->_animations release];
@@ -2435,10 +2439,12 @@ static NSArray *onScreenWindowDescriptions(void) {
     // A tab never shown has nothing to take off the screen.
     if (NS_EXTRA(NSWindow, self)->_isVisible)
         [_platformWindow hideWindow];
+    [self _updateOcclusionState];
 }
 
 - (void) _unhideTab {
     [_platformWindow showWindowWithoutActivation];
+    [self _updateOcclusionState];
 }
 
 // That a tab that was key or main hands this on is a guess.
@@ -2494,9 +2500,10 @@ static NSArray *onScreenWindowDescriptions(void) {
            mode == NSWindowTabbingModePreferred;
 }
 
-- (id) tab {
-    // A window without a tab group has no tab object.
-    return nil;
+- (NSWindowTab *) tab {
+    if (NS_EXTRA(NSWindow, self)->_tab == nil && !NS_EXTRA(NSWindow, self)->_isDeallocating)
+        NS_EXTRA(NSWindow, self)->_tab = [[NSWindowTab alloc] _initWithWindow: self];
+    return NS_EXTRA(NSWindow, self)->_tab;
 }
 
 - (void) setBottomCornerRounded: (BOOL) rounded {
@@ -2844,7 +2851,12 @@ static NSArray *onScreenWindowDescriptions(void) {
 // Visible while the window is ordered in, not miniaturized, and the window system does not
 // report it as unseen (suspended or covered, see -[CGWindow isOccluded]).
 - (NSWindowOcclusionState) occlusionState {
-    if (![self isVisible] || [self isMiniaturized] || [_platformWindow isOccluded])
+    if (![self isVisible] || [self isMiniaturized] || [_platformWindow isOccluded] ||
+        NS_EXTRA(NSWindow, self)->_isClosingTab)
+        return 0;
+    // An unselected tab stays -isVisible off screen (a shown one added to a hidden group stays on).
+    // Gap: after setIsVisible:NO on the selected tab, tabs shown earlier report visible.
+    if ([self _isUnselectedTab] && [[[self _tabGroupIfMade] selectedWindow] isVisible])
         return 0;
     return NSWindowOcclusionStateVisible;
 }
@@ -4287,17 +4299,37 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
       which causes some platformWindow messages to be ignored. Ones that would
       crash the app.
     */
-    // Closing a tab takes it out of its group.
-    if ([self tabbedWindows] != nil)
-        [[self tabGroup] _removeWindowFromList: self givingItAGroup: YES];
-    [self orderOut: nil];
+    // Measured only for a selected tab (macOS 15.8.3): WillClose and its occlusion
+    // change come before that of the tab shown next.
+    BOOL closesShownTab = [self tabbedWindows] != nil && ![self _isUnselectedTab] && [self isVisible];
 
-    [NS_EXTRA(NSWindow, self)->_childWindows makeObjectsPerformSelector: @selector(_parentWindowDidClose:)
-                                   withObject: self];
-    [NS_EXTRA(NSWindow, self)->_drawers makeObjectsPerformSelector: @selector(parentWindowDidClose:)
-                              withObject: self];
+    @try {
+        if (closesShownTab) {
+            [[self retain] autorelease];
+            [self postNotificationName: NSWindowWillCloseNotification];
+            NS_EXTRA(NSWindow, self)->_isClosingTab = YES;
+            [self _updateOcclusionState];
+        }
+    } @finally {
+        // An observer that raised must not leave the closed tab or its child windows on screen.
+        @try {
+            // Closing a tab takes it out of its group.
+            if ([self tabbedWindows] != nil)
+                [[self tabGroup] _removeWindowFromList: self givingItAGroup: YES];
+            [self orderOut: nil];
+            [NS_EXTRA(NSWindow, self)->_childWindows makeObjectsPerformSelector: @selector(_parentWindowDidClose:)
+                                                                     withObject: self];
+            [NS_EXTRA(NSWindow, self)->_drawers makeObjectsPerformSelector: @selector(parentWindowDidClose:)
+                                                                withObject: self];
+        } @finally {
+            NS_EXTRA(NSWindow, self)->_isClosingTab = NO;
+            if (closesShownTab)
+                [NSApp _updateOcclusionState];
+        }
+    }
 
-    [self postNotificationName: NSWindowWillCloseNotification];
+    if (!closesShownTab)
+        [self postNotificationName: NSWindowWillCloseNotification];
 
     if (NS_EXTRA(NSWindow, self)->_releaseWhenClosed)
         [self autorelease];
@@ -5887,8 +5919,10 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
         return;
     NS_EXTRA(NSWindow, self)->_occlusionState = state;
     [self postNotificationName: NSWindowDidChangeOcclusionStateNotification];
-    // The application is visible while any of its windows is.
-    [NSApp _updateOcclusionState];
+    // The application is visible while any of its windows is. A closing tab
+    // waits for the next one to show (guess: macOS not measured).
+    if (!NS_EXTRA(NSWindow, self)->_isClosingTab)
+        [NSApp _updateOcclusionState];
 }
 
 - (void) platformWindowOcclusionChanged: (CGWindow *) window {
@@ -7087,6 +7121,8 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
     BOOL wasKey = [self isKeyWindow];
 
     [[self retain] autorelease];
+    // Gap: for the selected tab macOS 15.8.3 posts its occlusion change twice after
+    // DidMove, then the next tab's; here only the next tab's, and before DidMove.
     [group _removeWindowFromList: self givingItAGroup: YES];
 
     // macOS 15.8.3 showed the window near the top left of the screen (T6). The
