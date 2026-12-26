@@ -4,9 +4,9 @@
 // The accessors generated for @dynamic scalar properties, unsigned types included, through an in-memory and a SQLite
 // store; a block property works as an object, and properties of other types keep the class's accessors or get none.
 // A class-written getter with a name of its own is the one key-value coding calls; generated accessors with getter=
-// and setter= names work directly and through key-value coding, also when two getters have each other's names. set<Key>: exists for
-// readonly properties too, and not for fetched ones. An unsigned value needs an attribute type wide enough for it, and a
-// 64-bit one above INT64_MAX is kept as its bit pattern in an Integer 64 attribute. Prints
+// and setter= names work directly and through key-value coding, also when two getters have each other's names.
+// set<Key>: exists for readonly properties too, and not for fetched ones. An unsigned value needs an attribute type wide
+// enough for it, and a 64-bit one above INT64_MAX is kept as its bit pattern in an Integer 64 attribute. Prints
 // PASS when everything holds; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
@@ -93,7 +93,7 @@ typedef struct { int x, y; } Spot;
 }
 @end
 
-// macOS makes set<Key>: for attributes and relationships whatever the class declares, and never for fetched properties.
+// macOS makes set<Key>: for object and number properties also if they are declared readonly, and never for fetched ones.
 @interface Scalars (Setters)
 - (void) setFixed: (int) value;
 @end
@@ -242,6 +242,8 @@ static void checkLinked(void) {
         [first setNext: second];
     CHECK([first next] == second && [second valueForKey: @"previous"] == first);
     CHECK(![first respondsToSelector: @selector(setRecent:)] && ![first respondsToSelector: @selector(setLatest:)]);
+    [first setValue: @[] forKey: @"recent"]; // no exception, as on macOS
+    [first setValue: @[] forKey: @"latest"];
 }
 
 static NSEntityDescription *entity(NSString *name) {
