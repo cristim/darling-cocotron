@@ -18,12 +18,28 @@
 */
 
 #import <CoreData/NSExpressionDescription.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSExpression.h>
+#import "NSPropertyDescription-Private.h"
 
 @implementation NSExpressionDescription
 
 @synthesize expression = _expression;
 @synthesize expressionResultType = _expressionResultType;
+
+- initWithCoder: (NSCoder *) coder {
+    if ((self = [super initWithCoder: coder])) {
+        _expression = [[coder decodeObjectForKey: @"DarlingExpression"] retain];
+        _expressionResultType = [coder decodeIntegerForKey: @"DarlingExpressionResultType"];
+    }
+    return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [self _encodePropertyWithCoder: coder];
+    [coder encodeObject: _expression forKey: @"DarlingExpression"];
+    [coder encodeInteger: _expressionResultType forKey: @"DarlingExpressionResultType"];
+}
 
 - (id) copyWithZone: (NSZone *) zone {
     NSExpressionDescription *copy = [[[self class] allocWithZone: zone] init];
@@ -36,6 +52,13 @@
     copy->_expression = [_expression retain];
     copy->_expressionResultType = _expressionResultType;
     return copy;
+}
+
+- (void)_takeValuesFrom:(NSPropertyDescription *)property {
+    [super _takeValuesFrom: property];
+    NSExpressionDescription *source = (NSExpressionDescription *) property;
+    self.expression = source.expression;
+    _expressionResultType = source->_expressionResultType;
 }
 
 - (void) dealloc {

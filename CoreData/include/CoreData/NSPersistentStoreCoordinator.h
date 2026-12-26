@@ -82,6 +82,12 @@ COREDATA_EXPORT NSString *const NSStoreModelVersionIdentifiersKey;
                                        options: (NSDictionary *) options
                                       withType: (NSString *) storeType
                                          error: (NSError **) error;
+- (BOOL) replacePersistentStoreAtURL: (NSURL *) destinationURL
+                  destinationOptions: (NSDictionary *) destinationOptions
+          withPersistentStoreFromURL: (NSURL *) sourceURL
+                       sourceOptions: (NSDictionary *) sourceOptions
+                           storeType: (NSString *) storeType
+                               error: (NSError **) error;
 - (NSArray *) persistentStores;
 - (NSPersistentStore *) persistentStoreForURL: (NSURL *) URL;
 - (NSURL *) URLForPersistentStore: (NSPersistentStore *) store;
@@ -111,6 +117,12 @@ COREDATA_EXPORT NSString *const NSStoreModelVersionIdentifiersKey;
                              URL: (NSURL *) url
                          options: (NSDictionary *) options
                            error: (NSError **) error;
+
+// Removes the store's file, through a symbolic link if the URL is one, with SQLite's -journal, -wal and -shm.
+- (BOOL) destroyPersistentStoreAtURL: (NSURL *) url
+                            withType: (NSString *) storeType
+                             options: (NSDictionary *) options
+                               error: (NSError **) error;
 
 #if __BLOCKS__
 - (void) performBlock: (void (^)(void)) block;
