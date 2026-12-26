@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // NSWorkspace.accessibilityDisplayShouldShowToolbarButtonShapes: NO unless the showToolbarButtonShapes preference of
 // com.apple.universalaccess is set. Built without ARC.
 #import <AppKit/AppKit.h>

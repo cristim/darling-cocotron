@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit -Wl,-sdk_version,15.0
 // Link with candidate AppKit; no windows are needed.
 // https://developer.apple.com/documentation/appkit/nsdocumentcontroller/opendocument(withcontentsof:display:completionhandler:)
 // The default implementation makes the document itself. It calls -openDocumentWithContentsOfURL:display:error: only "for backward

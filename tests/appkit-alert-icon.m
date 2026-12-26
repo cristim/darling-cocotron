@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // An alert without an icon of its own shows the application icon, not a caution sign: -[NSAlert icon] answers it for
