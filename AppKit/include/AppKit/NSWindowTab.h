@@ -18,7 +18,7 @@
 */
 
 #import <Foundation/NSObject.h>
-#import <Foundation/NSLegacyIvarLayout.h>
+#import <AppKit/AppKitIvarLayout.h>
 
 @class NSAttributedString, NSString, NSView, NSWindow;
 

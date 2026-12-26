@@ -21,7 +21,6 @@
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSWindowTabGroup+Private.h>
 #import <Foundation/NSAttributedString.h>
-#import <Foundation/NSLegacyIvarAccess.h>
 
 @implementation NSWindowTab
 

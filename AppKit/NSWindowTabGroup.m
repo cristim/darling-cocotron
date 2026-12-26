@@ -98,7 +98,7 @@
             [window _hideTab];
     }
     // After the others, as macOS 15.8.3 reports the tab leaving first.
-    [NS_EXTRA(NSWindowTabGroup, self)->_selectedWindow _updateOcclusionState];
+    [self->_selectedWindow _updateOcclusionState];
 }
 
 // There is no tab overview to show; the value is kept for callers to read.
