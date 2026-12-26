@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit -framework CoreGraphics
 // Copyright (C) 2026 Darling contributors
 //
 // KVO notifications for NSWindow.firstResponder, NSApplication.keyWindow/mainWindow,

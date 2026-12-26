@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit -framework CoreGraphics
 // Copyright (C) 2026 Lubos Dolezel
 //
 // An NSWindow subclass that defines a method named -platformWindow for a purpose of its own (it is not part of
