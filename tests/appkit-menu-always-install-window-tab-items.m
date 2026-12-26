@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit -framework CoreGraphics
 // Link with candidate AppKit; no windows are needed.
 #import <AppKit/AppKit.h>
 #include <stdlib.h>
