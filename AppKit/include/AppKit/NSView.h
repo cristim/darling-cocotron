@@ -706,6 +706,7 @@ APPKIT_EXPORT NSDefinitionPresentationType const NSDefinitionPresentationTypeDic
 @property(readonly) NSEdgeInsets safeAreaInsets;
 @property NSEdgeInsets additionalSafeAreaInsets;
 @property(readonly) NSRect safeAreaRect;
+@property(readonly, strong) NSLayoutGuide *safeAreaLayoutGuide;
 @property BOOL prefersCompactControlSizeMetrics;
 
 @end

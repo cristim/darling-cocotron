@@ -911,7 +911,13 @@ typedef struct __VFlags {
     return self;
 }
 
+static void detachSafeAreaLayoutGuide(NSView *self);
+static void refreshSubtreeSafeAreaLayoutGuides(NSView *view);
+static NSArray *safeAreaLayoutEngineGuides(NSView *self);
+static NSArray *safeAreaLayoutEngineConstraints(NSView *self);
+
 - (void) dealloc {
+    detachSafeAreaLayoutGuide(self);
     [NSLayoutConstraint deactivateConstraints:[self constraints]];
 
     // Do this first?
@@ -2250,6 +2256,7 @@ static BOOL applyFrame(NSView *self, NSRect frame) {
     updateLayerContextFrames(self);
 
     invalidateTransform(self);
+    refreshSubtreeSafeAreaLayoutGuides(self);
 
     // QUIRK: a frame change marks both the view and its superview as needing display; a call that
     // leaves the frame as it is marks neither. Not documented. Evidence: black-box observation on
@@ -2343,6 +2350,7 @@ static void postFrameChange(NSView *self) {
             layoutInputsChanged(self);
         _bounds = bounds;
         invalidateTransform(self);
+        refreshSubtreeSafeAreaLayoutGuides(self);
         configureLayerGeometry(self);
         // The native windows of the root layers below this view are placed in window coordinates, so
         // they move with its contents when it scrolls.
@@ -2470,6 +2478,7 @@ static int setWindowDepth;
     // of root layers from them (layerContextFrame).
     // Test: tests/appkit-layer-backed-subtree-origin.m
     invalidateTransform(self);
+    refreshSubtreeSafeAreaLayoutGuides(self);
     [self _updateLayerVisibility];
     if (_layer != nil && _superview != nil)
         [self _addLayerToSuperlayer];
@@ -5506,11 +5515,11 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 }
 
 - (NSArray *) _layoutEngineGuides {
-    return [NSArray array];
+    return safeAreaLayoutEngineGuides(self);
 }
 
 - (NSArray *) _layoutEngineConstraints {
-    return [NSArray array];
+    return safeAreaLayoutEngineConstraints(self);
 }
 
 - (NSArray *) layoutGuides {
@@ -5675,6 +5684,100 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 
 @end
 
+static char safeAreaLayoutGuideKey;
+
+@interface _NSViewSafeAreaLayoutGuideState : NSObject {
+@public
+    NSLayoutGuide *_guide;
+    NSLayoutConstraint *_left;
+    NSLayoutConstraint *_right;
+    NSLayoutConstraint *_top;
+    NSLayoutConstraint *_bottom;
+    BOOL _deallocating;
+}
+@end
+
+@implementation _NSViewSafeAreaLayoutGuideState
+
+- (void) dealloc {
+    [_left release];
+    [_right release];
+    [_top release];
+    [_bottom release];
+    [_guide setOwningView: nil];
+    [_guide release];
+    [super dealloc];
+}
+
+@end
+
+static void detachSafeAreaLayoutGuide(NSView *self) {
+    _NSViewSafeAreaLayoutGuideState *state = objc_getAssociatedObject(self, &safeAreaLayoutGuideKey);
+    if (state == nil)
+        return;
+    state->_deallocating = YES;
+    [state->_left _detachFromOwner: self];
+    [state->_right _detachFromOwner: self];
+    [state->_top _detachFromOwner: self];
+    [state->_bottom _detachFromOwner: self];
+    if ([state->_guide owningView] == self)
+        [state->_guide setOwningView: nil];
+    objc_setAssociatedObject(self, &safeAreaLayoutGuideKey, nil, OBJC_ASSOCIATION_ASSIGN);
+}
+
+static NSArray *safeAreaLayoutEngineGuides(NSView *self) {
+    _NSViewSafeAreaLayoutGuideState *state = objc_getAssociatedObject(self, &safeAreaLayoutGuideKey);
+    if (state == nil || state->_deallocating || state->_guide == nil)
+        return [NSArray array];
+    return [NSArray arrayWithObject: state->_guide];
+}
+
+static NSArray *safeAreaLayoutEngineConstraints(NSView *self) {
+    _NSViewSafeAreaLayoutGuideState *state = objc_getAssociatedObject(self, &safeAreaLayoutGuideKey);
+    if (state == nil || state->_deallocating || state->_left == nil)
+        return [NSArray array];
+    return [NSArray arrayWithObjects: state->_left, state->_right, state->_top, state->_bottom, nil];
+}
+
+static BOOL updateSafeAreaConstraintConstant(NSLayoutConstraint *constraint, CGFloat value) {
+    if (constraint != nil && fabs([constraint constant] - value) > 1e-6) {
+        [constraint setConstant: value];
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL updateSafeAreaLayoutGuide(NSView *self) {
+    _NSViewSafeAreaLayoutGuideState *state = objc_getAssociatedObject(self, &safeAreaLayoutGuideKey);
+    if (state == nil || state->_deallocating)
+        return NO;
+
+    if (state->_left != nil) {
+        NSEdgeInsets insets = [self safeAreaInsets];
+        NSEdgeInsets align = [self alignmentRectInsets];
+        BOOL changed = NO;
+        changed |= updateSafeAreaConstraintConstant(state->_left, insets.left - align.left);
+        changed |= updateSafeAreaConstraintConstant(state->_right, align.right - insets.right);
+        changed |= updateSafeAreaConstraintConstant(state->_top, insets.top - align.top);
+        changed |= updateSafeAreaConstraintConstant(state->_bottom, align.bottom - insets.bottom);
+        return changed;
+    } else {
+        NSRect next = [self safeAreaRect];
+        if (!NSEqualRects([state->_guide frame], next)) {
+            [state->_guide setFrame: next];
+            return YES;
+        }
+        return NO;
+    }
+}
+
+static void refreshSubtreeSafeAreaLayoutGuides(NSView *view) {
+    if (updateSafeAreaLayoutGuide(view))
+        [view setNeedsUpdateConstraints: YES];
+    for (NSView *subview in view->_subviews)
+        refreshSubtreeSafeAreaLayoutGuides(subview);
+}
+
 @implementation NSView (NSViewSafeAreas)
 
 - (BOOL) prefersCompactControlSizeMetrics {
@@ -5690,7 +5793,53 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 }
 
 - (void) setAdditionalSafeAreaInsets: (NSEdgeInsets) insets {
+    NSEdgeInsets prev = NS_EXTRA(NSView, self)->_additionalSafeAreaInsets;
     NS_EXTRA(NSView, self)->_additionalSafeAreaInsets = insets;
+    if (prev.top != insets.top || prev.left != insets.left ||
+        prev.bottom != insets.bottom || prev.right != insets.right) {
+        [self setNeedsLayout: YES];
+        refreshSubtreeSafeAreaLayoutGuides(self);
+    }
+}
+
+- (NSLayoutGuide *) safeAreaLayoutGuide {
+    _NSViewSafeAreaLayoutGuideState *state = objc_getAssociatedObject(self, &safeAreaLayoutGuideKey);
+    if (state == nil) {
+        state = [[[_NSViewSafeAreaLayoutGuideState alloc] init] autorelease];
+        NSLayoutGuide *guide = [[NSLayoutGuide alloc] init];
+        [guide setIdentifier: @"NSViewSafeAreaLayoutGuide"];
+        [guide setOwningView: self];
+        [guide setFrame: [self safeAreaRect]];
+        state->_guide = guide;
+        objc_setAssociatedObject(self, &safeAreaLayoutGuideKey, state,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // Apple's CoreAutoLayout in split-cache mode (NSISEngine) calls nsli_layoutEngine on layout items;
+        // only activate constraints when Cocotron's CoreAutoLayout (or nsli_layoutEngine) is present.
+        if (NSClassFromString(@"NSISEngine") == Nil ||
+            ([guide respondsToSelector: @selector(nsli_layoutEngine)] &&
+             [self respondsToSelector: @selector(nsli_layoutEngine)])) {
+            NSEdgeInsets insets = [self safeAreaInsets];
+            NSEdgeInsets align = [self alignmentRectInsets];
+            state->_left = [[[guide leftAnchor] constraintEqualToAnchor: [self leftAnchor] constant: insets.left - align.left] retain];
+            state->_right = [[[guide rightAnchor] constraintEqualToAnchor: [self rightAnchor] constant: align.right - insets.right] retain];
+            state->_top = [[[guide topAnchor] constraintEqualToAnchor: [self topAnchor] constant: insets.top - align.top] retain];
+            state->_bottom = [[[guide bottomAnchor] constraintEqualToAnchor: [self bottomAnchor] constant: align.bottom - insets.bottom] retain];
+            // Priority 999 beats standard priorities while yielding to required width/height >= 0 on 0x0 views without clamping.
+            NSLayoutPriority p = NSLayoutPriorityRequired - 1;
+            [state->_left setPriority: p];
+            [state->_right setPriority: p];
+            [state->_top setPriority: p];
+            [state->_bottom setPriority: p];
+            [state->_left _attachToOwner: self];
+            [state->_right _attachToOwner: self];
+            [state->_top _attachToOwner: self];
+            [state->_bottom _attachToOwner: self];
+        }
+        layoutInputsChanged(self);
+    } else {
+        updateSafeAreaLayoutGuide(self);
+    }
+    return state->_guide;
 }
 
 // The part of this view that the superview's safe area leaves out, as insets from the visual edges of the view.
@@ -5797,6 +5946,7 @@ static CGFloat inheritedSafeAreaInset(CGFloat parentInset, CGFloat distanceInsid
 
 - (void) updateConstraints {
     NS_EXTRA(NSView, self)->_needsUpdateConstraints = NO;
+    updateSafeAreaLayoutGuide(self);
 }
 
 - (void) updateConstraintsForSubtreeIfNeeded {
@@ -6011,8 +6161,11 @@ static id anchorForView(NSView *view, Class anchorClass, NSLayoutAttribute attri
 }
 
 - (void) setFlipped: (BOOL) flipped {
+    BOOL wasFlipped = [self isFlipped];
     NS_EXTRA(NSView, self)->_hasFlippedOverride = YES;
     NS_EXTRA(NSView, self)->_flippedOverride = flipped;
+    if ([self isFlipped] != wasFlipped)
+        refreshSubtreeSafeAreaLayoutGuides(self);
 }
 
 // The sizes a hosted view is measured with (a method that is not in the public headers; type v40@0:8^{CGSize=dd}16^{CGSize=dd}24
