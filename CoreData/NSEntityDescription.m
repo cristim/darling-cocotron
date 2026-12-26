@@ -300,7 +300,8 @@ static BOOL isClassWritten(Class managedClass, NSString *selectorName) {
             NSString *name = [property name];
             NSString *upper = [[[name substringToIndex:1] uppercaseString] stringByAppendingString:[name substringFromIndex:1]];
             NSString *getter = name;
-            NSString *setter = defaultSetter(name);
+            NSString *plainSetter = defaultSetter(name);
+            NSString *setter = plainSetter;
             BOOL readonly = NO;
             NSString *typeEncoding = nil;
             declaredAccessors(managedClass, name, &getter, &setter, &readonly, &typeEncoding);
@@ -353,13 +354,15 @@ static BOOL isClassWritten(Class managedClass, NSString *selectorName) {
             }
             appendMethodToList(managedClass, getter, get, [getTypes UTF8String], &selector);
             [self _mapSelector:selector toProperty:property];
-            // As on macOS, also for a property the class declares readonly or with another setter name.
-            NSString *plainSetter = defaultSetter(name);
-            appendMethodToList(managedClass, plainSetter, set, [setTypes UTF8String], &selector);
-            [self _mapSelector:selector toProperty:property];
-            if (![plainSetters containsObject:setter]) {
-                appendMethodToList(managedClass, setter, set, [setTypes UTF8String], &selector);
+            // As on macOS, also for a property the class declares readonly or with another setter name, and never for a
+            // fetched property.
+            if (![property isKindOfClass:[NSFetchedPropertyDescription class]]) {
+                appendMethodToList(managedClass, plainSetter, set, [setTypes UTF8String], &selector);
                 [self _mapSelector:selector toProperty:property];
+                if (![plainSetters containsObject:setter]) {
+                    appendMethodToList(managedClass, setter, set, [setTypes UTF8String], &selector);
+                    [self _mapSelector:selector toProperty:property];
+                }
             }
             if ([property isKindOfClass:[NSRelationshipDescription class]] && [(NSRelationshipDescription *)property isToMany]) {
                 NSArray *selectors = [NSArray arrayWithObjects: [NSString stringWithFormat:@"add%@Object:", upper], [NSString stringWithFormat:@"remove%@Object:", upper], [NSString stringWithFormat:@"add%@:", upper], [NSString stringWithFormat:@"remove%@:", upper], nil];

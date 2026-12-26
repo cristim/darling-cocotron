@@ -4,8 +4,9 @@
 // The accessors generated for @dynamic scalar properties, unsigned types included, through an in-memory and a SQLite
 // store; a block property works as an object, and properties of other types keep the class's accessors or get none.
 // A class-written getter with a name of its own is the one key-value coding calls; generated accessors with getter=
-// and setter= names work directly and through key-value coding, also when two getters have each other's names. An unsigned value needs an attribute type
-// wide enough for it, set<Key>: exists for readonly properties too, and a 64-bit one above INT64_MAX is kept as its bit pattern in an Integer 64 attribute. Prints
+// and setter= names work directly and through key-value coding, also when two getters have each other's names. set<Key>: exists for
+// readonly properties too, and not for fetched ones. An unsigned value needs an attribute type wide enough for it, and a
+// 64-bit one above INT64_MAX is kept as its bit pattern in an Integer 64 attribute. Prints
 // PASS when everything holds; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
@@ -92,12 +93,24 @@ typedef struct { int x, y; } Spot;
 }
 @end
 
-// macOS makes set<Key>: for every property, whatever the class declares.
+// macOS makes set<Key>: for attributes and relationships whatever the class declares, and never for fetched properties.
 @interface Scalars (Setters)
 - (void) setFixed: (int) value;
 @end
 @interface Named (Setters)
 - (void) setTitle: (NSString *) value;
+@end
+
+@interface Linked : NSManagedObject
+@property(nonatomic, readonly) Linked *next;
+@property(nonatomic, readonly) NSArray *recent;
+@property(nonatomic, retain) NSArray *latest;
+@end
+@interface Linked (Setters)
+- (void) setNext: (Linked *) value;
+@end
+@implementation Linked
+@dynamic next, recent, latest;
 @end
 
 @interface Changes : NSObject {
@@ -191,6 +204,46 @@ static void checkNamed(void) {
     CHECK([object valueForKey: @"level"] == nil && object.level == 0);
 }
 
+static void checkLinked(void) {
+    NSEntityDescription *linked = [[[NSEntityDescription alloc] init] autorelease];
+    [linked setName: @"Linked"];
+    [linked setManagedObjectClassName: @"Linked"];
+    NSRelationshipDescription *next = [[[NSRelationshipDescription alloc] init] autorelease];
+    NSRelationshipDescription *previous = [[[NSRelationshipDescription alloc] init] autorelease];
+    [next setName: @"next"];
+    [previous setName: @"previous"];
+    for (NSRelationshipDescription *each in @[next, previous]) {
+        [each setDestinationEntity: linked];
+        [each setMaxCount: 1];
+        [each setOptional: YES];
+        [each setInverseRelationship: each == next ? previous : next];
+    }
+    NSMutableArray *properties = [NSMutableArray arrayWithObjects: next, previous, nil];
+    for (NSString *name in @[@"recent", @"latest"]) {
+        NSFetchedPropertyDescription *fetched = [[[NSFetchedPropertyDescription alloc] init] autorelease];
+        NSFetchRequest *request = [[[NSFetchRequest alloc] init] autorelease];
+        [request setEntity: linked];
+        [fetched setName: name];
+        [fetched setFetchRequest: request];
+        [properties addObject: fetched];
+    }
+    [linked setProperties: properties];
+    NSManagedObjectModel *model = [[[NSManagedObjectModel alloc] init] autorelease];
+    [model setEntities: @[linked]];
+    NSPersistentStoreCoordinator *coordinator = [[[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel: model] autorelease];
+    CHECK([coordinator addPersistentStoreWithType: NSInMemoryStoreType configuration: nil URL: nil options: nil error: NULL] != nil);
+    NSManagedObjectContext *context = [[[NSManagedObjectContext alloc] init] autorelease];
+    [context setPersistentStoreCoordinator: coordinator];
+
+    Linked *first = [NSEntityDescription insertNewObjectForEntityForName: @"Linked" inManagedObjectContext: context];
+    Linked *second = [NSEntityDescription insertNewObjectForEntityForName: @"Linked" inManagedObjectContext: context];
+    CHECK([first respondsToSelector: @selector(setNext:)]);
+    if ([first respondsToSelector: @selector(setNext:)])
+        [first setNext: second];
+    CHECK([first next] == second && [second valueForKey: @"previous"] == first);
+    CHECK(![first respondsToSelector: @selector(setRecent:)] && ![first respondsToSelector: @selector(setLatest:)]);
+}
+
 static NSEntityDescription *entity(NSString *name) {
     struct { NSString *name; NSAttributeType type; } attributes[] = {
         {@"int8", NSInteger16AttributeType}, {@"int16", NSInteger16AttributeType}, {@"int32", NSInteger32AttributeType},
@@ -238,6 +291,7 @@ static void checkValues(Scalars *object) {
 int main(void) {
     @autoreleasepool {
         checkNamed();
+        checkLinked();
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent: [NSString stringWithFormat: @"cd-scalars-%d.sqlite", getpid()]];
         NSString *types[] = {NSInMemoryStoreType, NSSQLiteStoreType};
         for (int round = 0; round < 2; round++) {
