@@ -270,13 +270,32 @@ static BOOL addFontFile(FcConfig *config, NSString *path) {
     return FcConfigAppFontAddFile(config, (const FcChar8 *) [path UTF8String]) != FcFalse;
 }
 
-static void addAppFont(FcConfig *config, NSString *name) {
+static void addAppFont(FcConfig *config, NSString *name, NSMutableSet *seen) {
+    if ([name length] == 0)
+        return;
     NSString *path = [[NSBundle mainBundle] pathForResource: name ofType: nil];
     if (path == nil) {
         NSLog(@"Cannot find font %@ in resources", name);
         return;
     }
+    NSString *key = [path stringByStandardizingPath];
+    if (key != nil && [seen containsObject: key])
+        return;
+    if (key != nil)
+        [seen addObject: key];
     addFontFile(config, path);
+}
+
+static void addAppFontsListedUnderKey(FcConfig *config, NSString *key, NSMutableSet *seen) {
+    id listed = [[NSBundle mainBundle] objectForInfoDictionaryKey: key];
+    if ([listed isKindOfClass: [NSString class]]) {
+        addAppFont(config, listed, seen);
+    } else if ([listed isKindOfClass: [NSArray class]]) {
+        for (id path in listed) {
+            if ([path isKindOfClass: [NSString class]])
+                addAppFont(config, path, seen);
+        }
+    }
 }
 
 #ifdef DARLING
@@ -345,14 +364,10 @@ FcConfig *O2FontSharedFontConfig() {
         fontConfig = FcInitLoadConfigAndFonts();
 #endif
 
-        id appFontsPath = [[NSBundle mainBundle]
-                objectForInfoDictionaryKey: @"ATSApplicationFontsPath"];
-        if ([appFontsPath isKindOfClass: [NSString class]]) {
-            addAppFont(fontConfig, appFontsPath);
-        } else if ([appFontsPath isKindOfClass: [NSArray class]]) {
-            for (NSString *path in appFontsPath) {
-                addAppFont(fontConfig, path);
-            }
+        if (fontConfig != NULL) {
+            NSMutableSet *seen = [NSMutableSet set];
+            addAppFontsListedUnderKey(fontConfig, @"ATSApplicationFontsPath", seen);
+            addAppFontsListedUnderKey(fontConfig, @"UIAppFonts", seen);
         }
     }
 
