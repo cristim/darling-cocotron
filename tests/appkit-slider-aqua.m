@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // A slider without tick marks looks like the Aqua one of macOS 10.14 in the light appearance: a 3 point track,
@@ -45,7 +46,22 @@ static NSBitmapImageRep *render(NSControlSize size, BOOL enabled, NSSlider **sli
 }
 
 static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
-    NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+    NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
+    if (pw <= 0 || ph <= 0) {
+        c[0] = c[1] = c[2] = c[3] = -1;
+        return;
+    }
+    NSInteger px = (NSInteger) floor(x * ((double) pw / 160.0));
+    NSInteger py = (NSInteger) floor(y * ((double) ph / 24.0));
+    if (px < 0) px = 0;
+    if (px >= pw) px = pw - 1;
+    if (py < 0) py = 0;
+    if (py >= ph) py = ph - 1;
+    NSColor *color = [[rep colorAtX: px y: py] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+    if (color == nil) {
+        c[0] = c[1] = c[2] = c[3] = -1;
+        return;
+    }
     c[0] = lround([color redComponent] * 255);
     c[1] = lround([color greenComponent] * 255);
     c[2] = lround([color blueComponent] * 255);
