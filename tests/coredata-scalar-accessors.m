@@ -77,8 +77,8 @@ typedef struct { int x, y; } Spot;
 @interface Named : NSManagedObject
 @property(nonatomic, getter=isOn, setter=turnOn:) BOOL on;
 @property(nonatomic, retain, getter=fetchTitle, setter=assignTitle:) NSString *title;
-@property(nonatomic, retain, getter=right) NSString *left; // each getter has the other property's name
-@property(nonatomic, retain, getter=left) NSString *right;
+@property(nonatomic, retain, getter=right, setter=setRight:) NSString *left; // each accessor has the other property's name
+@property(nonatomic, retain, getter=left, setter=setLeft:) NSString *right;
 @property(nonatomic, retain, setter=setCaption:) NSString *heading; // written in the class
 @property(nonatomic, setter=storeLevel:) int level;                  // written in the class
 @end
@@ -148,7 +148,7 @@ static void checkNamed(void) {
 
     [object setLeft: @"l"];
     [object setRight: @"r"];
-    CHECK([[object right] isEqual: @"l"] && [[object left] isEqual: @"r"]); // the getters are crossed
+    CHECK([[object right] isEqual: @"l"] && [[object left] isEqual: @"r"]); // the getters are crossed, the setters are not
     CHECK([[object valueForKey: @"left"] isEqual: @"l"] && [[object valueForKey: @"right"] isEqual: @"r"]);
     [object setValue: @"L" forKey: @"left"];
     CHECK([[object right] isEqual: @"L"] && [[object left] isEqual: @"r"]);
