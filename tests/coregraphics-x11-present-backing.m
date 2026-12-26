@@ -10,6 +10,7 @@
 // eight arguments; a backing presented with garbage in the last of them used to crash the process.
 // The X side is checked by coregraphics-x11-present-backing.sh, which reads the window's pixels: the program prints
 // WINDOW <id> and READY after it presented, and waits for the file go in the directory it is given.
+// The pixels are opaque: without a compositing manager the window is cut to those with any alpha.
 // Without an argument the program reads the pixels itself instead.
 // Usage: coregraphics-x11-present-backing [<directory>]
 // CFLAGS: -framework Foundation -framework CoreGraphics
@@ -17,6 +18,7 @@
 #import <Foundation/Foundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <dlfcn.h>
+#include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -97,7 +99,7 @@ int main(int argc, char **argv) {
         uint32_t *pixels = [backing mutableBytes];
         for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width + Pad; x++)
-                pixels[y * (Width + Pad) + x] = x >= Width ? 0x0000ff00 : (y < Height / 2 ? 0x00ff0000 : 0x000000ff);
+                pixels[y * (Width + Pad) + x] = x >= Width ? 0xff00ff00 : (y < Height / 2 ? 0xffff0000 : 0xff0000ff);
         BOOL shown = [window presentBackingBytes: [backing bytes]
                                            width: Width
                                           height: Height
@@ -107,6 +109,10 @@ int main(int argc, char **argv) {
                                            owner: backing];
         printf("%s: the backing is presented\n", shown ? "PASS" : "FAIL");
         if (argc == 1) {
+            if (strstr(object_getClassName(window), "X11") == NULL) {
+                printf("SKIP: not an X11 window\n");
+                return 0;
+            }
             usleep(300000);
             return checkPixels((unsigned long) [window nativeWindow]) != 0 || !shown;
         }
