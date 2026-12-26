@@ -292,6 +292,10 @@ static BOOL isClassWritten(Class managedClass, NSString *selectorName) {
         // Every new object asks; other threads are using the accessors by then.
         if (_preparedClass == managedClass)
             return;
+        // set<Key>: is always the setter of that key, whichever property names it with setter=.
+        NSMutableSet *plainSetters = [NSMutableSet set];
+        for (NSPropertyDescription *property in [self properties])
+            [plainSetters addObject:defaultSetter([property name])];
         for (NSPropertyDescription *property in [self properties]) {
             NSString *name = [property name];
             NSString *upper = [[[name substringToIndex:1] uppercaseString] stringByAppendingString:[name substringFromIndex:1]];
@@ -353,7 +357,7 @@ static BOOL isClassWritten(Class managedClass, NSString *selectorName) {
             NSString *plainSetter = defaultSetter(name);
             appendMethodToList(managedClass, plainSetter, set, [setTypes UTF8String], &selector);
             [self _mapSelector:selector toProperty:property];
-            if (![setter isEqual:plainSetter]) {
+            if (![plainSetters containsObject:setter]) {
                 appendMethodToList(managedClass, setter, set, [setTypes UTF8String], &selector);
                 [self _mapSelector:selector toProperty:property];
             }
