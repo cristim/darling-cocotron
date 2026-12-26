@@ -1,0 +1,332 @@
+/*
+ * The tab bar of a window tab group: where it is, what it takes from the window
+ * and what a click in it does. Expected values are from macOS 15.8 (black-box),
+ * relative to the lone window's frames: title bar heights differ.
+ */
+// CFLAGS: -framework Foundation -framework AppKit
+#import <AppKit/AppKit.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static const CGFloat bar = 28;
+static int failures;
+
+static void expect(BOOL ok, const char *what)
+{
+    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok)
+        failures++;
+}
+
+// For what is Darling's own, as in appkit-focus-ring.m.
+static BOOL onDarling(void)
+{
+    return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+
+static NSWindow *makeWindow(NSString *title, NSWindowStyleMask mask)
+{
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 300, 200)
+                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                             NSWindowStyleMaskResizable | mask
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
+    [window setReleasedWhenClosed:NO];
+    [window setTitle:title];
+    [window setTabbingIdentifier:@"Bar"];
+    return window;
+}
+
+static CGFloat contentHeight(NSWindow *window)
+{
+    return NSHeight([[window contentView] frame]);
+}
+
+// The bar, found where it has to be: just above the content layout rect.
+static NSView *barOf(NSWindow *window)
+{
+    NSView *frameView = [[window contentView] superview];
+    NSRect layout = [window contentLayoutRect];
+    NSView *view = [frameView hitTest:NSMakePoint(NSMidX(layout), NSMaxY(layout) + bar / 2)];
+
+    while (view != nil && ![[view accessibilityRole] isEqual:NSAccessibilityTabGroupRole])
+        view = [view superview];
+    return view;
+}
+
+static NSRect barFrame(NSWindow *window)
+{
+    NSView *view = barOf(window);
+    return view == nil ? NSZeroRect : [view convertRect:[view bounds] toView:nil];
+}
+
+static NSPoint tabMiddle(NSWindow *window, int index)
+{
+    NSRect frame = barFrame(window);
+    return NSMakePoint(NSMinX(frame) + NSWidth(frame) * (index + 0.5) / 3, NSMidY(frame));
+}
+
+static void click(NSWindow *window, NSPoint down, NSPoint up)
+{
+    for (int i = 0; i < 2; i++)
+        [window sendEvent:[NSEvent mouseEventWithType:i ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+                                             location:i ? up : down
+                                        modifierFlags:0
+                                            timestamp:0
+                                         windowNumber:[window windowNumber]
+                                              context:nil
+                                          eventNumber:0
+                                           clickCount:1
+                                             pressure:i ? 0 : 1]];
+}
+
+static void checkGeometry(void)
+{
+    NSWindow *a = makeWindow(@"A", 0), *b = makeWindow(@"B", 0), *c = makeWindow(@"C", 0);
+    NSRect frame = [a frame], layout = [a contentLayoutRect];
+    CGFloat height = contentHeight(a);
+    NSUInteger views = [[[[a contentView] superview] subviews] count];
+
+    [a tabGroup];
+    expect([[[[a contentView] superview] subviews] count] == views && contentHeight(a) == height && ![[a tabGroup] isTabBarVisible],
+           "a window that has no other tab has no bar and keeps its views and content");
+
+    [a addTabbedWindow:b ordered:NSWindowAbove];
+    [a addTabbedWindow:c ordered:NSWindowAbove];
+    expect([[a tabGroup] isTabBarVisible] && NSEqualRects([a frame], frame), "a group of three shows a bar in the same frame");
+    expect(contentHeight(a) == height - bar && contentHeight(b) == height - bar && contentHeight(c) == height - bar,
+           "the bar takes 28 points of every member's content, also of a hidden tab's");
+    expect(NSHeight([a contentLayoutRect]) == NSHeight(layout) - bar &&
+               NSEqualRects([a frameRectForContentRect:[a contentRectForFrameRect:frame]], frame),
+           "contentLayoutRect excludes the bar and the rect conversions include it");
+    expect(NSHeight(barFrame(a)) == bar && NSMinY(barFrame(a)) == NSMaxY([[a contentView] frame]),
+           "the bar is 28 high, directly above the content");
+
+    [[a tabGroup] removeWindow:b];
+    [[a tabGroup] removeWindow:c];
+    expect(![[a tabGroup] isTabBarVisible] && contentHeight(a) == height &&
+               [[[[a contentView] superview] subviews] count] == views,
+           "a group back to one window has no bar");
+}
+
+static void checkSizes(void)
+{
+    NSWindow *a = makeWindow(@"A", 0), *b = makeWindow(@"B", 0), *c = makeWindow(@"C", 0);
+    [a setContentMinSize:NSMakeSize(120, 90)];
+    CGFloat minHeight = [a minSize].height, chrome = NSHeight([a frameRectForContentRect:NSZeroRect]);
+    [a addTabbedWindow:b ordered:NSWindowAbove];
+    [a addTabbedWindow:c ordered:NSWindowAbove];
+    expect(NSHeight([a frameRectForContentRect:NSZeroRect]) == chrome + bar && [a minSize].height == minHeight + bar &&
+               [a contentMinSize].height == 90,
+           "the minimum frame grows by the bar, the minimum content stays");
+    expect([[barOf(a) accessibilityLabel] isEqual:@"Tab bar, 3 tabs."], "the bar's accessibility label counts the tabs");
+
+    [a setContentSize:NSMakeSize(360, 240)];
+    expect(contentHeight(a) == 240 && NSHeight([a frame]) == 240 + chrome + bar, "setContentSize: keeps the content size");
+    expect(NSWidth(barFrame(a)) == 360 && NSHeight(barFrame(a)) == bar && NSMinY(barFrame(a)) == 240,
+           "the bar follows a resize and stays on top");
+
+    NSView *content = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)] autorelease];
+    [a setContentView:content];
+    expect(contentHeight(a) == 240 && barOf(a) != nil, "a later content view goes below the bar");
+    NSViewController *controller = [[[NSViewController alloc] init] autorelease];
+    [controller setView:[[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 180)] autorelease]];
+    [a setContentViewController:controller];
+    expect(contentHeight(a) == 180 && NSHeight([a frame]) == 180 + chrome + bar,
+           "a content view controller's view keeps its size and the frame follows");
+
+    [[a tabGroup] removeWindow:b];
+    expect(contentHeight(b) == NSHeight([b frame]) - chrome && barOf(b) == nil, "the window that left has no bar");
+}
+
+static void checkClicks(void)
+{
+    NSWindow *a = makeWindow(@"A", 0), *b = makeWindow(@"B", 0), *c = makeWindow(@"C", 0);
+    [a makeKeyAndOrderFront:nil];
+    [a addTabbedWindow:b ordered:NSWindowAbove];
+    [a addTabbedWindow:c ordered:NSWindowAbove];
+    [[a tabGroup] setSelectedWindow:a];
+    // The order of the tabs is not assumed.
+    NSArray *tabs = [[a tabGroup] windows];
+    NSRect frame = [a frame];
+
+    click(a, tabMiddle(a, 1), tabMiddle(a, 2));
+    expect([[a tabGroup] selectedWindow] == a, "a press released over another tab selects nothing");
+    click(a, tabMiddle(a, 1), tabMiddle(a, 1));
+    NSWindow *second = [tabs objectAtIndex:1];
+    expect([[a tabGroup] selectedWindow] == second && [second isVisible], "a click selects its tab");
+    expect(NSEqualRects([second frame], frame), "a click in the bar does not move the window");
+    click(second, tabMiddle(second, 2), tabMiddle(second, 2));
+    expect([[a tabGroup] selectedWindow] == [tabs objectAtIndex:2], "and so does a click in the newly shown bar");
+}
+
+static void checkFullSize(void)
+{
+    NSWindow *a = makeWindow(@"F", NSWindowStyleMaskFullSizeContentView),
+             *b = makeWindow(@"G", NSWindowStyleMaskFullSizeContentView);
+    NSRect content = [[a contentView] frame], layout = [a contentLayoutRect];
+    [a addTabbedWindow:b ordered:NSWindowAbove];
+    expect(NSEqualRects([[a contentView] frame], content) && NSEqualRects([a contentRectForFrameRect:[a frame]], [a frame]),
+           "a full-size content view keeps the whole frame, and the conversions stay the identity");
+    expect(NSHeight([a contentLayoutRect]) == NSHeight(layout) - bar && NSHeight(barFrame(a)) == bar,
+           "its layout rect loses the bar, which is over the content");
+    [a setContentView:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]];
+    expect(NSHeight(barFrame(a)) == bar, "the bar stays over a later full-size content view");
+    if (!onDarling())
+        return;
+    // The title area that holds the buttons here is 22 points high.
+    [a setTitlebarAppearsTransparent:YES];
+    expect(NSMaxY(barFrame(a)) == NSHeight([a frame]) - 22 && NSHeight([a contentLayoutRect]) == NSHeight(layout) - 22 - bar,
+           "under a transparent title bar the bar leaves the buttons their area");
+    [a setTitlebarAppearsTransparent:NO];
+    expect(NSMaxY(barFrame(a)) == NSHeight([a frame]), "and goes back up when the title bar is drawn again");
+}
+
+// Whether the bar is there, 28 high and directly above a content view of this height.
+static BOOL barOnContent(NSWindow *window, CGFloat height)
+{
+    NSRect frame = barFrame(window);
+    return contentHeight(window) == height && NSHeight(frame) == bar && NSMinY(frame) == NSMaxY([[window contentView] frame]);
+}
+
+static void checkToolbar(void)
+{
+    NSWindow *t = makeWindow(@"T", 0), *u = makeWindow(@"U", 0);
+    [t addTabbedWindow:u ordered:NSWindowAbove];
+    CGFloat height = contentHeight(t);
+    [t setTitlebarAppearsTransparent:YES];
+    [t setTitleVisibility:NSWindowTitleHidden];
+    expect(barOnContent(t, height), "a title visibility change leaves the bar on the content");
+    [t setToolbar:[[[NSToolbar alloc] initWithIdentifier:@"One"] autorelease]];
+    expect(barOnContent(t, height), "a toolbar set while tabbed goes above the bar");
+    [t setToolbar:[[[NSToolbar alloc] initWithIdentifier:@"Two"] autorelease]];
+    if (onDarling()) {
+        for (NSView *view in [[[t contentView] superview] subviews]) {
+            if ([view isKindOfClass:NSClassFromString(@"NSToolbarView")])
+                expect(NSMinY([view frame]) == NSMaxY(barFrame(t)), "a replaced toolbar sits on the bar");
+        }
+    }
+    [t setToolbar:nil];
+    expect(barOnContent(t, height), "a toolbar removed while tabbed leaves the bar on the content");
+}
+
+static CGFloat sheetTop(NSWindow *window)
+{
+    NSWindow *sheet = makeWindow(@"Sheet", 0);
+    [sheet setTabbingMode:NSWindowTabbingModeDisallowed];
+    [window beginSheet:sheet completionHandler:^(NSModalResponse response) {}];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1]];
+    CGFloat top = NSMaxY([sheet frame]) - NSMaxY([window frame]);
+    [window endSheet:sheet];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1]];
+    return top;
+}
+
+static NSBitmapImageRep *render(NSView *view)
+{
+    NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:[view bounds]];
+    [view cacheDisplayInRect:[view bounds] toBitmapImageRep:rep];
+    return rep;
+}
+
+// Brightness near the left edge of a tab of three, clear of its title.
+static CGFloat shade(NSBitmapImageRep *rep, int index)
+{
+    NSColor *color = [rep colorAtX:[rep pixelsWide] * index / 3 + [rep pixelsWide] / 30 y:[rep pixelsHigh] / 2];
+    return [[color colorUsingColorSpaceName:NSDeviceRGBColorSpace] brightnessComponent];
+}
+
+static BOOL sameTab(NSBitmapImageRep *one, NSBitmapImageRep *other, int index)
+{
+    for (NSInteger x = [one pixelsWide] * index / 3; x < [one pixelsWide] * (index + 1) / 3; x++) {
+        for (NSInteger y = 0; y < [one pixelsHigh]; y++) {
+            if (![[one colorAtX:x y:y] isEqual:[other colorAtX:x y:y]])
+                return NO;
+        }
+    }
+    return YES;
+}
+
+static void checkDrawing(void)
+{
+    NSWindow *a = makeWindow(@"A", 0), *b = makeWindow(@"B", 0), *c = makeWindow(@"C", 0);
+    [a makeKeyAndOrderFront:nil];
+    CGFloat loneSheet = sheetTop(a);
+    [a addTabbedWindow:b ordered:NSWindowAbove];
+    [a addTabbedWindow:c ordered:NSWindowAbove];
+    [[a tabGroup] setSelectedWindow:a];
+    NSArray *tabs = [[a tabGroup] windows];
+    if (onDarling())
+        expect(sheetTop(a) == loneSheet - bar, "a sheet hangs below the tab bar");
+
+    for (NSNumber *dark in @[ @NO, @YES ]) {
+        for (NSWindow *window in tabs)
+            [window setAppearance:[NSAppearance appearanceNamed:[dark boolValue] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
+        NSBitmapImageRep *first = render(barOf(a));
+        expect(shade(first, 0) > shade(first, 1) && shade(first, 0) > shade(first, 2),
+               [dark boolValue] ? "the selected tab is the lighter one in dark appearance" : "the selected tab is the lighter one");
+    }
+
+    NSWindow *second = [tabs objectAtIndex:1];
+    NSBitmapImageRep *before = render(barOf(a));
+    [second setTitle:[@"" stringByPaddingToLength:200 withString:@"long title " startingAtIndex:0]];
+    NSBitmapImageRep *after = render(barOf(a));
+    expect(sameTab(before, after, 0) && sameTab(before, after, 2), "a long title stays in its own tab");
+
+    if (!onDarling())
+        return;
+    // The bar of a tab that is neither selected before nor after: only the group touches it.
+    NSView *other = barOf([tabs objectAtIndex:2]);
+    [other setNeedsDisplay:NO];
+    expect(![other needsDisplay], "a bar can be marked as drawn");
+    [second setTitle:@"Other"];
+    expect([other needsDisplay], "a changed window title is redrawn");
+    [other setNeedsDisplay:NO];
+    [[second tab] setTitle:@"Tab's own"];
+    expect([other needsDisplay], "a changed tab title is redrawn");
+    [other setNeedsDisplay:NO];
+    [[a tabGroup] setSelectedWindow:second];
+    expect([other needsDisplay], "a changed selection is redrawn");
+}
+
+static void checkRemovalDuringLayout(void)
+{
+    NSWindow *a = makeWindow(@"A", 0), *b = makeWindow(@"B", 0);
+    // Another size, so that joining resizes it before it has a bar.
+    [b setContentSize:NSMakeSize(400, 260)];
+    CGFloat height = contentHeight(a), chrome = NSHeight([b frame]) - contentHeight(b);
+    __block BOOL removed = NO;
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSViewFrameDidChangeNotification
+                                                                    object:[a contentView]
+                                                                     queue:nil
+                                                                usingBlock:^(NSNotification *note) {
+        if (removed)
+            return;
+        removed = YES;
+        [[a tabGroup] removeWindow:b];
+    }];
+    [a addTabbedWindow:b ordered:NSWindowAbove];
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    expect(removed && ![[a tabGroup] isTabBarVisible] && contentHeight(a) == height &&
+               contentHeight(b) == NSHeight([b frame]) - chrome && barOf(a) == nil && barOf(b) == nil,
+           "a window removed while the bars are laid out leaves neither window with one");
+}
+
+int main(void)
+{
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp finishLaunching];
+        [NSApp activateIgnoringOtherApps:YES];
+        checkGeometry();
+        checkSizes();
+        checkClicks();
+        checkFullSize();
+        checkToolbar();
+        checkDrawing();
+        checkRemovalDuringLayout();
+    }
+    printf("%s\n", failures ? "FAIL" : "PASS");
+    return failures ? 1 : 0;
+}
