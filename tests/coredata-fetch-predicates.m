@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework CoreData -lsqlite3
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
