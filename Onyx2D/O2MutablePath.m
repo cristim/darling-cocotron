@@ -310,14 +310,17 @@ void O2PathAddLines(O2MutablePathRef self, const O2AffineTransform *matrix,
 void O2PathAddRect(O2MutablePathRef self, const O2AffineTransform *matrix,
                    O2Rect rect)
 {
+    // A negative width or height gives the path of the normalized rectangle.
+    O2Float x0 = fmin(O2RectGetMinX(rect), O2RectGetMaxX(rect));
+    O2Float x1 = fmax(O2RectGetMinX(rect), O2RectGetMaxX(rect));
+    O2Float y0 = fmin(O2RectGetMinY(rect), O2RectGetMaxY(rect));
+    O2Float y1 = fmax(O2RectGetMinY(rect), O2RectGetMaxY(rect));
+
     // The line order is correct per documentation, do not change.
-    appendMoveTo(self, matrix, O2RectGetMinX(rect), O2RectGetMinY(rect));
-    appendLineTo(self, matrix, O2RectGetMaxX(rect),
-                         O2RectGetMinY(rect));
-    appendLineTo(self, matrix, O2RectGetMaxX(rect),
-                         O2RectGetMaxY(rect));
-    appendLineTo(self, matrix, O2RectGetMinX(rect),
-                         O2RectGetMaxY(rect));
+    appendMoveTo(self, matrix, x0, y0);
+    appendLineTo(self, matrix, x1, y0);
+    appendLineTo(self, matrix, x1, y1);
+    appendLineTo(self, matrix, x0, y1);
     appendClose(self);
 }
 
@@ -567,10 +570,11 @@ void O2PathAddArcToPoint(O2MutablePathRef self, const O2AffineTransform *matrix,
 void O2PathAddEllipseInRect(O2MutablePathRef self,
                             const O2AffineTransform *matrix, O2Rect rect)
 {
-    O2Float xradius = rect.size.width / 2;
-    O2Float yradius = rect.size.height / 2;
-    O2Float x = rect.origin.x + xradius;
-    O2Float y = rect.origin.y + yradius;
+    // A negative width or height gives the path of the normalized rectangle.
+    O2Float xradius = fabs(rect.size.width) / 2;
+    O2Float yradius = fabs(rect.size.height) / 2;
+    O2Float x = rect.origin.x + rect.size.width / 2;
+    O2Float y = rect.origin.y + rect.size.height / 2;
     O2Point cp[13];
     size_t i;
 
