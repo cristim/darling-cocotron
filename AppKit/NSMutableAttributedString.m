@@ -125,7 +125,10 @@ static BOOL isColorFont(NSFont *font) {
                         NSFont *substitute = emoji || lacks ? [self _substituteFontForText: text userFont: font] : nil;
                         BOOL color = isColorFont(substitute) && !isColorFont(font);
                         // Without a font for all of it, each character is looked at on its own below.
-                        if (substitute != nil && !color && (!lacks || fontLacksGlyphForSequence(substitute, text, NO)))
+                        // A font that lacks only the selector can be its own substitute: the font object stays as it is.
+                        if (substitute != nil && !color &&
+                            (!lacks || [[substitute fontName] isEqualToString: [font fontName]] ||
+                             fontLacksGlyphForSequence(substitute, text, NO)))
                             substitute = nil;
                         if (substitute != nil) {
                             if (![substitute isEqual: font] || NSMaxRange(sequence) > NSMaxRange(effectiveRange))
