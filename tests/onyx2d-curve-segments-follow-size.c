@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Contract: a curve is approximated with as many lines as its size on the surface
 // needs, no more and no fewer.
 // - Cost: filling and stroking a small rounded rectangle (four quarter circles)

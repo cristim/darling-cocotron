@@ -260,6 +260,7 @@ O2AffineTransform O2GStateUserSpaceTransform(O2GState *self) {
             size, O2AffineTransformInvert(_deviceSpaceTransform));
 }
 
+<<<<<<< 9bf8cb2abd4043724f6e55851da2250dbd1d0a81
 // The smallest rectangle that holds the rectangle once each of its corners is put through the transform: a rectangle that the
 // transform rotates or skews is no rectangle any more, so the box around it is what CGContextConvertRectToDeviceSpace and
 // CGContextConvertRectToUserSpace give (as CGRectApplyAffineTransform does). A null rectangle (an origin at infinity) stays null.
@@ -285,12 +286,14 @@ static O2Rect boundsOfTransformedRect(O2Rect rect, O2AffineTransform transform) 
     return O2RectMake(x0, y0, x1 - x0, y1 - y0);
 }
 
+=======
+>>>>>>> 813fa93fb0ebcdc1c4554f10254d4caf9c4a82b7
 - (O2Rect) convertRectToDeviceSpace: (O2Rect) rect {
-    return boundsOfTransformedRect(rect, _deviceSpaceTransform);
+    return O2RectApplyAffineTransform(rect, _deviceSpaceTransform);
 }
 
 - (O2Rect) convertRectToUserSpace: (O2Rect) rect {
-    return boundsOfTransformedRect(rect, O2AffineTransformInvert(_deviceSpaceTransform));
+    return O2RectApplyAffineTransform(rect, O2AffineTransformInvert(_deviceSpaceTransform));
 }
 
 void O2GStateSetDeviceSpaceCTM(O2GState *self, O2AffineTransform transform) {

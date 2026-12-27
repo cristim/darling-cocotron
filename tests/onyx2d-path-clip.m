@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // CGContextClip and CGContextEOClip clip to the shape of the path (not to its bounding box): the corners of

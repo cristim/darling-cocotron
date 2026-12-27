@@ -937,12 +937,29 @@ static void cgArcFromApply(void *info, const CGPathElement *element) {
     }
 }
 
+// Unlike the ellipse of a CGPath, an oval starts 45 degrees before its right end and is not closed. With a negative
+// width or height the points are mirrored. The null rectangle adds nothing. Observed on macOS 26.7.3 (black box).
+// Test: tests/appkit-bezier-path-oval-points.m
 - (void) appendBezierPathWithOvalInRect: (NSRect) rect {
-    CGMutablePathRef path = CGPathCreateMutable();
+    if (CGRectIsNull(rect))
+        return;
 
-    CGPathAddEllipseInRect(path, NULL, rect);
-    CGPathApply(path, self, cgApplier);
-    CGPathRelease(path);
+    // one quarter of the unit circle ends at (e, e), its control points are (f, n) and (n, f)
+    const CGFloat e = M_SQRT1_2, k = 4 * (M_SQRT2 - 1) / 3;
+    const CGFloat f = e * (1 + k), n = e * (1 - k);
+    const NSPoint unit[13] = {
+        {e, -e}, {f, -n}, {f, n}, {e, e}, {n, f}, {-n, f}, {-e, e},
+        {-f, n}, {-f, -n}, {-e, -e}, {-n, -f}, {n, -f}, {e, -e},
+    };
+    CGFloat halfWidth = rect.size.width / 2, halfHeight = rect.size.height / 2;
+    NSPoint p[13];
+
+    for (int i = 0; i < 13; i++)
+        p[i] = NSMakePoint(rect.origin.x + halfWidth + unit[i].x * halfWidth,
+                           rect.origin.y + halfHeight + unit[i].y * halfHeight);
+    [self moveToPoint: p[0]];
+    for (int i = 1; i < 13; i += 3)
+        [self curveToPoint: p[i + 2] controlPoint1: p[i] controlPoint2: p[i + 1]];
 }
 
 - (void) appendBezierPathWithArcFromPoint: (NSPoint) point
