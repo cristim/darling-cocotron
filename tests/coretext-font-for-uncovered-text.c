@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation -framework CoreGraphics -framework CoreText
 /* Copyright (C) 2026 Lubos Dolezel */
 /* CTFontCreateForString and ...WithLanguage give a font for any valid range,
  * also where no font has the characters (a text engine draws with the result

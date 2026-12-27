@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
 Regression test for -[NSAttributedString rangeOfTextList:atIndex:] and
 -[NSAttributedString itemNumberInTextList:atIndex:], pinned to macOS 26.7.3 and 10.14.4

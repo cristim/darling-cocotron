@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 

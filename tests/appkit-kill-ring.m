@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
  * Copyright (C) 2026 Lubos Dolezel
  * SPDX-License-Identifier: GPL-3.0-or-later

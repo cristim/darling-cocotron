@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Labels whose text changes must not show the old text. The program builds windows the way a

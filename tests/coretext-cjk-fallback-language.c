@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation -framework CoreGraphics -framework CoreText
 /* Copyright (C) 2026 Lubos Dolezel */
 /* The language a CJK fallback font is chosen for (a quirk; see
  * substituteLanguage in CoreText/CTFont.m). Observed on macOS 26.7.3 with

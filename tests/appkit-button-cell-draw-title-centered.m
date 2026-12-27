@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Copyright (C) 2026 Lubos Dolezel
 //
 // test_quirk_button_cell_title_centered: -[NSButtonCell drawTitle:withFrame:inView:] centers the title

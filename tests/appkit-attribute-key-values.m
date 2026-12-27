@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Copyright (C) 2026 Lubos Dolezel
 // Pins the string values of the NSAttributedString attribute keys and the two
 // accessibility constants newer AWT imports. Values as observed on macOS 27.

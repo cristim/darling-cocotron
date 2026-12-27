@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Tests -[NSAttributedString fontAttributesInRange:] and -[NSAttributedString rulerAttributesInRange:]:
 // character vs paragraph attribute separation, exclusion of link/attachment/ruler keys from
 // fontAttributesInRange:, empty dictionary return, and NSRangeException on out-of-bounds ranges. As observed on macOS
