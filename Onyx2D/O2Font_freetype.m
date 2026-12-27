@@ -885,6 +885,21 @@ NSString *O2FontCopyInstalledFamilyForStandardFamily(NSString *family) {
     return [result retain];
 }
 
+BOOL O2FontHasFaceForName(NSString *name) {
+    if (name == nil)
+        return NO;
+    if (O2FontIsSystemName(name) || standardFamilyPattern(name, NULL) != nil || standardFacePattern(name) != nil)
+        return YES;
+    O2FontRef registered = copyRegisteredGraphicsFont(name);
+    if (registered != NULL) {
+        O2FontRelease(registered);
+        return YES;
+    }
+    int faceIndex;
+    return [O2Font_freetype filenameForPostScriptName: name faceIndex: &faceIndex] != nil ||
+           [O2Font_freetype filenameForFullName: name faceIndex: &faceIndex] != nil;
+}
+
 // The names of the families macOS ships (Times, Helvetica, ...) that have no installed family of that
 // name but an installed stand-in, as -availableMembersOfFontFamily: resolves them.
 NSArray *O2FontCopyStandardFamilyNamesWithStandIn(void) {
