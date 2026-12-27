@@ -1596,6 +1596,35 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     [self _setAndScrollToRange: range upstream: YES];
 }
 
+// Characters are composed character sequences here: a base with its marks, an emoji, a flag.
+static NSUInteger endOfCharacterAt(NSString *string, NSUInteger index) {
+    NSUInteger length = [string length];
+    return index < length ? NSMaxRange([string rangeOfComposedCharacterSequenceAtIndex: index]) : length;
+}
+
+static NSUInteger startOfCharacterBefore(NSString *string, NSUInteger index) {
+    index = MIN(index, [string length]);
+    return index > 0 ? [string rangeOfComposedCharacterSequenceAtIndex: index - 1].location : 0;
+}
+
+static BOOL isLineBreakPair(NSString *string, NSUInteger index) {
+    return index + 1 < [string length] && [string characterAtIndex: index] == '\r' && [string characterAtIndex: index + 1] == '\n';
+}
+
+// Where Backspace deletes from: a whole character, but only the last letter or mark in the scripts from Hebrew to Khmer, where
+// a character is typed in several parts (as measured on macOS 26). Hangul letters lie between these.
+static NSUInteger startOfBackspaceBefore(NSString *string, NSUInteger index) {
+    if (index >= 2 && isLineBreakPair(string, index - 2))
+        return index - 2;
+    NSUInteger start = startOfCharacterBefore(string, index);
+    for (NSUInteger i = index; i > start; i--) {
+        unichar c = [string characterAtIndex: i - 1];
+        if (c >= 0x0590 && c < 0x1A00 && !(c >= 0x1100 && c < 0x1200))
+            return i - 1;
+    }
+    return start;
+}
+
 - (void) moveForward: sender {
     NSRange range = [self selectedRange];
 
@@ -1603,11 +1632,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
         range.location = NSMaxRange(range);
         range.length = 0;
     } else {
-        NSUInteger length = [[self string] length];
-
-        range.location++;
-        if (range.location > length)
-            range.location = length;
+        range.location = endOfCharacterAt([self string], range.location);
     }
 
     [self _setAndScrollToRange: range];
@@ -1615,17 +1640,15 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
 
 - (void) moveForwardAndModifySelection: sender {
     NSString *string = [NS_EXTRA(NSTextView, self)->_textStorage string];
-    NSUInteger length = [string length];
     NSRange range = [self selectedRange];
     BOOL downstream = (range.location >= NS_EXTRA(NSTextView, self)->_selectionOrigin);
 
     if (downstream) {
-        if (NSMaxRange(range) < length) {
-            range.length++;
-        }
+        range.length = endOfCharacterAt(string, NSMaxRange(range)) - range.location;
     } else {
-        range.location++;
-        range.length--;
+        NSUInteger end = NSMaxRange(range);
+        range.location = MIN(endOfCharacterAt(string, range.location), end);
+        range.length = end - range.location;
     }
 
     [self _setAndScrollToRange: range upstream: (downstream == NO)];
@@ -1945,11 +1968,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     if (range.length > 0)
         range.length = 0;
     else {
-        NSUInteger length = [[self string] length];
-
-        range.location--;
-        if (range.location > length)
-            range.location = 0;
+        range.location = startOfCharacterBefore([self string], range.location);
     }
 
     [self _setAndScrollToRange: range];
@@ -1959,13 +1978,13 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     NSRange range = [self selectedRange];
     BOOL upstream = (NSMaxRange(range) <= NS_EXTRA(NSTextView, self)->_selectionOrigin);
 
+    NSString *string = [self string];
     if (upstream) {
-        if (range.location > 0) {
-            range.location--;
-            range.length++;
-        }
+        NSUInteger end = NSMaxRange(range);
+        range.location = startOfCharacterBefore(string, range.location);
+        range.length = end - range.location;
     } else
-        range.length--;
+        range.length = MAX(startOfCharacterBefore(string, NSMaxRange(range)), range.location) - range.location;
 
     [self _setAndScrollToRange: range upstream: upstream];
 }
@@ -2054,7 +2073,8 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     if (range.length == 0) {
         if (range.location >= [[self string] length])
             return;
-        range.length = 1;
+        range.length = isLineBreakPair([self string], range.location)
+                ? 2 : endOfCharacterAt([self string], range.location) - range.location;
     }
     if (![self _commandShouldChangeTextInRange: range replacementString: @""])
         return;
@@ -2064,30 +2084,37 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     [self _setAndScrollToRange: NSMakeRange(range.location, 0)];
 }
 
-- (void) deleteBackward: sender {
+// Deletes the selection, or without one the text between the location and the caret.
+- (void) _deleteBackwardFrom: (NSUInteger) location to: (NSUInteger) caret {
     NSRange range = [self selectedRange];
-    if (range.location == NSNotFound || range.location > [NS_EXTRA(NSTextView, self)->_textStorage length])
-        range = NSMakeRange([NS_EXTRA(NSTextView, self)->_textStorage length], 0);
+    BOOL typing = range.length == 0;
 
-    if (range.length > 0) {
+    if (typing)
+        range = NSMakeRange(location, caret - location);
+    if (range.length == 0 || ![self _commandShouldChangeTextInRange: range replacementString: @""])
+        return;
+    [self _replaceCharactersInRange: range withString: @"" allowsTypingCoalescing: typing];
+    [self didChangeText];
+}
 
-        if (![self _commandShouldChangeTextInRange: range replacementString: @""])
-            return;
+- (void) deleteBackward: sender {
+    NSString *string = [self string];
+    NSUInteger caret = MIN([self selectedRange].location, [string length]);
 
-        [self _replaceCharactersInRange: range withString: @""];
-        [self didChangeText];
-    } else {
-        if (range.location > 0) {
-            range.location--;
-            if (![self _commandShouldChangeTextInRange: NSMakeRange(range.location, 1) replacementString: @""])
-                return;
+    [self _deleteBackwardFrom: startOfBackspaceBefore(string, caret) to: caret];
+}
 
-            [self _replaceCharactersInRange: NSMakeRange(range.location, 1)
-                                 withString: @""
-                     allowsTypingCoalescing: YES];
-            [self didChangeText];
-        }
-    }
+- (void) deleteBackwardByDecomposingPreviousCharacter: sender {
+    NSString *string = [self string];
+    NSUInteger caret = MIN([self selectedRange].location, [string length]), start = caret;
+
+    if (caret >= 2 && (isLineBreakPair(string, caret - 2) ||
+                       (CFStringIsSurrogateLowCharacter([string characterAtIndex: caret - 1]) &&
+                        CFStringIsSurrogateHighCharacter([string characterAtIndex: caret - 2]))))
+        start = caret - 2;
+    else if (caret > 0)
+        start = caret - 1;
+    [self _deleteBackwardFrom: start to: caret];
 }
 
 // The deleteToXXX commands put what they remove on the kill ring shared by all
