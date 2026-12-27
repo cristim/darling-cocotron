@@ -65,10 +65,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) _flushKeyViewLoop;
 - (BOOL) _awaitsPlatformActivation;
 - (BOOL) _isHiddenForDeactivation;
+// For an alert's window, see -_updateLevelForActivation
+- (void) _setNormalLevelWhileInactive;
+- (void) _updateLevelForActivation;
 // Whether the window is being closed on behalf of the user (see
 // -_closeOnBehalfOfUser) at this moment.
 - (BOOL) _isClosingByUser;
 - (void) _closeOnBehalfOfUser;
+// Clicks the button that has the Escape key. Returns NO when there is none.
+- (BOOL) _clickCancelButton;
+- (BOOL) _allowsCloseByUser; // asks the delegate
+// What -performClose: and -_close: do
+- (void) _askToCloseByUser;
+- (void) _close: (id) sender;
 - (void) _setVisible: (BOOL) visible;
 // Whether the window is shown and not miniaturized, which is when the views
 // in it count as appeared for their view controllers.

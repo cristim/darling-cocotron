@@ -57,15 +57,15 @@ typedef struct O2FreeTypeGlyphCache O2FreeTypeGlyphCache;
     O2Glyph _asciiGlyphs[128];
     int _asciiGlyphsReady;
     BOOL _hasKerning;
-    // O2FreeTypeColorGlyph by glyph and how often its picture was halved.
-    NSMutableDictionary *_colorGlyphs;
-    // Of _face, which frees it: the size that colour bitmaps are selected in.
-    FT_Size _colorSize;
     // A face of the bundled system font: its PostScript name, nil for any other font.
     NSString *_systemFaceName;
     double _opticalSize;
     BOOL _explicitOpticalSize;
     BOOL _tabularDigits;
+    // O2FreeTypeColorGlyph by glyph and how often its picture was halved.
+    NSMutableDictionary *_colorGlyphs;
+    // Of _face, which frees it: the size that colour bitmaps are selected in.
+    FT_Size _colorSize;
 }
 
 - (instancetype) initWithFace: (FT_Face) face;
@@ -207,11 +207,11 @@ NSArray *O2FontCopyStandardFamilyNamesWithStandIn(void);
 
 // Returns an owned font covering all supplied Unicode scalar values, or nil. The language (a
 // BCP 47 tag such as "zh-Hant-TW", or NULL) is passed on to fontconfig, whose configuration
-// decides which faces suit it. A font with outlines for the text is taken before one with colour bitmaps, or
-// after it if preferColor is set.
+// decides which faces suit it.
+// With emoji, only a color font is taken, with or without outlines.
 O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
                                            size_t count, FT_Face baseFace,
-                                           const char *language, BOOL preferColor);
+                                           const char *language, bool emoji);
 
 /* How a glyph is rendered. The fractional part of the pen position is
  * rendered into the bitmap as one of O2FreeTypeSubpixelSteps(quantized)

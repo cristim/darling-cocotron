@@ -524,6 +524,13 @@ private:
         return kiwi::Expression();
     }
 
+    // The distance between two anchors (-anchorWithOffsetToAnchor:), measured left to right.
+    kiwi::Expression distance(NSLayoutAnchor *anchor) {
+        NSLayoutAnchor *start = [anchor _distanceStart], *end = [anchor _distanceEnd];
+        return attribute(standIn([end item], [end attribute], [start item]), [end attribute], false) -
+               attribute(standIn([start item], [start attribute], [end item]), [start attribute], false);
+    }
+
     // Records a constraint of the pass; an optional one has its priority as strength. `source`
     // is the constraint it stands for, nil for a generated one.
     void add(const kiwi::Constraint &constraint, NSLayoutConstraint *source = nil) {
@@ -951,11 +958,15 @@ private:
             bool rtl = [holder.at(constraint) _layoutIsRightToLeft];
             id first = [constraint _solverItem], second = [constraint secondItem];
             NSLayoutAttribute solverAttribute = [constraint _solverAttribute];
-            kiwi::Expression expression = attribute(standIn(first, solverAttribute, second),
-                                                    solverAttribute, rtl);
+            NSLayoutAnchor *firstDistance = [constraint _firstDistance], *secondDistance = [constraint _secondDistance];
+            kiwi::Expression expression = firstDistance ? distance(firstDistance)
+                                                        : attribute(standIn(first, solverAttribute, second),
+                                                                    solverAttribute, rtl);
             if (second)
                 expression = expression - attribute(standIn(second, [constraint secondAttribute], first),
                                                     [constraint secondAttribute], rtl) * [constraint multiplier];
+            else if (secondDistance)
+                expression = expression - distance(secondDistance) * [constraint multiplier];
             // Right to left, leading and trailing are measured leftwards: leading == other.trailing + 5 is 5 to its left,
             // and trailing >= other.trailing is at or left of it.
             if (rtl && (solverAttribute == NSLayoutAttributeLeading || solverAttribute == NSLayoutAttributeTrailing))

@@ -180,6 +180,11 @@ static void renderFreeTypeBitmap(O2Context_builtin_FT *self, O2Surface *surface,
     O2argb8u *heapDst = NULL;
     O2argb8u *heapSrc = NULL;
     BOOL needSrc = (blendFn != O2BlendSpanCopy_8888);
+    // A clip that is no single rectangle (a path, or several rectangles) is in the mask; the viewport above only bounds
+    // it. Test: tests/coregraphics-text-clip-mask.m
+    O2Surface *mask = self->_clipMask;
+    unsigned char stackMasked[STACK_SPAN_WIDTH];
+    unsigned char *heapMasked = NULL;
 
     if (renderWidth > STACK_SPAN_WIDTH) {
         if ((size_t) renderWidth > SIZE_MAX / sizeof(O2argb8u))
@@ -194,6 +199,14 @@ static void renderFreeTypeBitmap(O2Context_builtin_FT *self, O2Surface *surface,
                 return;
             }
         }
+        if (mask != nil) {
+            heapMasked = malloc(renderWidth);
+            if (heapMasked == NULL) {
+                free(heapDst);
+                free(heapSrc);
+                return;
+            }
+        }
     }
 
     O2argb8u *dstBuffer = (heapDst != NULL) ? heapDst : stackDst;
@@ -204,6 +217,16 @@ static void renderFreeTypeBitmap(O2Context_builtin_FT *self, O2Surface *surface,
         NSInteger rowInBitmap = curY - y;
         NSInteger rowOffset = (pitch >= 0) ? (rowInBitmap * pitch) : ((fullHeight - 1 - rowInBitmap) * (-pitch));
         const unsigned char *coverage = bitmap->buffer + rowOffset + (minX - x);
+
+        if (mask != nil) {
+            const unsigned char *clip = (const unsigned char *) O2SurfaceGetPixelBytes(mask) +
+                                        curY * O2SurfaceGetBytesPerRow(mask) + minX;
+            unsigned char *masked = (heapMasked != NULL) ? heapMasked : stackMasked;
+
+            for (NSInteger i = 0; i < renderWidth; i++)
+                masked[i] = (coverage[i] * clip[i] + 127) / 255;
+            coverage = masked;
+        }
 
         NSInteger first = 0;
         while (first < renderWidth && coverage[first] == 0)
@@ -241,6 +264,7 @@ static void renderFreeTypeBitmap(O2Context_builtin_FT *self, O2Surface *surface,
         }
     }
 
+    free(heapMasked);
     free(heapSrc);
     free(heapDst);
 }
@@ -417,7 +441,7 @@ static void renderFreeTypeBitmap(O2Context_builtin_FT *self, O2Surface *surface,
         for (i = 0; i < count; i++) {
             // Glyph origin on the pixel grid plus the fractional offset the
             // bitmap is rendered at; without subpixel positioning the origin
-            // is rounded to a whole pixel.
+            // is rounded to a whole pixel across.
             NSInteger originX;
             unsigned subpixelIndex = 0;
             if (subpixel) {
@@ -428,7 +452,16 @@ static void renderFreeTypeBitmap(O2Context_builtin_FT *self, O2Surface *surface,
             } else {
                 originX = (NSInteger) floor(point.x + 0.5);
             }
-            NSInteger originY = (NSInteger) floor(point.y + 0.5);
+            // QUIRK: the baseline goes to a whole row and is never rounded up
+            // the page: a glyph at 24.9 lands where one at 24 does, and only
+            // within a thousandth of 25 on 25's row. Programs that draw each
+            // glyph into a bitmap of its own, placed by its bounding rectangle,
+            // rely on it; rounding to the nearest row puts their letters a row
+            // apart. Not documented. Evidence: black-box observation of bitmap
+            // contexts on macOS 26.7.3 (tier 2), with flipped, scaled and
+            // rotated transforms alike. Device y points down here.
+            // Test: tests/coregraphics-glyph-origin-row.c.
+            NSInteger originY = (NSInteger) ceil(point.y - 1.0 / 512);
 
             // Invisible text only advances the text position, as when text is measured.
             BOOL ownedGlyph = NO;
