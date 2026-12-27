@@ -1019,8 +1019,8 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     return result;
 }
 
-// Selects what the completion adds to the typed part, so that typing on replaces it; Return and Tab accept it. Evidence:
-// black-box observation on macOS 26. Test: tests/appkit-textview-drop-complete.m
+// Selects what the completion adds to the typed part, so that typing on replaces it; a final Return or Tab puts the
+// insertion point behind it. Evidence: black-box observation on macOS 26. Test: tests/appkit-textview-drop-complete.m
 - (void) insertCompletion: (NSString *) string
         forPartialWordRange: (NSRange) range
                    movement: (NSInteger) movement
@@ -1028,20 +1028,24 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
 {
     __auto_type extra = NS_EXTRA(NSTextView, self);
 
-    if ([self _commandShouldChangeTextInRange: range replacementString: string]) {
-        NSUInteger length = [string length], typed = range.length;
-        [self _replaceCharactersInRange: range withString: string];
-        if (extra->_rangeForUserCompletion.location != NSNotFound) {
-            // The range has the completion inserted before this one.
-            typed = [extra->_userCompletionHint length];
-            extra->_rangeForUserCompletion = NSMakeRange(range.location, length);
-        }
-        if (isFinal && (movement == NSReturnTextMovement || movement == NSTabTextMovement))
-            typed = length;
-        typed = MIN(typed, length);
-        [self setSelectedRange: NSMakeRange(range.location + typed, length - typed)];
-        [self didChangeText];
+    // The application can end the completion, which owns the string, while it is asked.
+    string = [[string retain] autorelease];
+    if (![self _commandShouldChangeTextInRange: range replacementString: string]) {
+        [self endUserCompletion];
+        return;
     }
+    NSUInteger length = [string length], typed = range.length;
+    [self _replaceCharactersInRange: range withString: string];
+    if (extra->_rangeForUserCompletion.location != NSNotFound) {
+        // The range has the completion inserted before this one.
+        typed = [extra->_userCompletionHint length];
+        extra->_rangeForUserCompletion = NSMakeRange(range.location, length);
+    }
+    if (isFinal && (movement == NSReturnTextMovement || movement == NSTabTextMovement))
+        typed = length;
+    typed = MIN(typed, length);
+    [self setSelectedRange: NSMakeRange(range.location + typed, length - typed)];
+    [self didChangeText];
     if (isFinal)
         [self endUserCompletion];
 }
@@ -1483,6 +1487,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
             return;
         }
     }
+    [self endUserCompletion];
     [NS_EXTRA(NSTextView, self)->_insertionPointTimer invalidate];
     [NS_EXTRA(NSTextView, self)->_insertionPointTimer release];
     NS_EXTRA(NSTextView, self)->_insertionPointTimer = nil;
@@ -2649,6 +2654,10 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
         return;
     }
 
+    // A delegate can leave the index alone, or answer -1 for none.
+    if ((NSUInteger) NS_EXTRA(NSTextView, self)->_userCompletionSelectedItem >= [NS_EXTRA(NSTextView, self)->_userCompletions count])
+        NS_EXTRA(NSTextView, self)->_userCompletionSelectedItem = 0;
+
     // Hmm, what should be the initial text movement for the completion editor?
     // Docs are unclear
     [self insertCompletion: [NS_EXTRA(NSTextView, self)->_userCompletions
@@ -3640,6 +3649,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
         if ([NS_EXTRA(NSTextView, self)->_delegate respondsToSelector: @selector(textShouldEndEditing:)])
             if ([NS_EXTRA(NSTextView, self)->_delegate textShouldEndEditing: self] == NO)
                 return NO;
+    [self endUserCompletion];
 
     if ([self usesRuler]) {
         [[[self enclosingScrollView] horizontalRulerView] setClientView: nil];

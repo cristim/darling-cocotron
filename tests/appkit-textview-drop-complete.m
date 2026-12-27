@@ -31,7 +31,7 @@ static BOOL answer;
 
 - (NSArray *) completionsForPartialWordRange: (NSRange) range indexOfSelectedItem: (NSInteger *) index
 {
-    *index = 0;
+    *index = -1;
     return [NSArray arrayWithObjects: @"twelve", @"two", nil];
 }
 @end
@@ -145,6 +145,36 @@ int main(void)
         complete("completion with Tab", YES, NSTabTextMovement, NSMakeRange(10, 0));
         complete("completion ended", YES, NSOtherTextMovement, NSMakeRange(6, 4));
         complete("completion cancelled", YES, NSCancelTextMovement, NSMakeRange(6, 4));
+
+        // Darling completes in place; macOS shows a list, which waits for the user.
+        if ([NSTextView instancesRespondToSelector: @selector(_commandShouldChangeTextInRange:replacementString:)]) {
+            view = createView(@"one tw", NSMakeRange(6, 0));
+            [view complete: nil];
+            expect("complete:", view, 1, 1, @"one twelve", NSMakeRange(6, 4));
+            [view doCommandBySelector: @selector(moveDown:)];
+            expect("complete:, Down", view, 2, 2, @"one two", NSMakeRange(6, 1));
+            [view doCommandBySelector: @selector(cancelOperation:)];
+            expect("complete:, Escape", view, 3, 3, @"one tw", NSMakeRange(6, 0));
+
+            [view complete: nil];
+            [[view window] makeFirstResponder: nil];
+            [view setString: @"hello"];
+            [view setSelectedRange: NSMakeRange(5, 0)];
+            single = several = changes = 0;
+            [view doCommandBySelector: @selector(moveLeft:)];
+            expect("a command after the editing ended", view, 0, 0, @"hello", NSMakeRange(4, 0));
+
+            answer = NO;
+            view = createView(@"one tw", NSMakeRange(6, 0));
+            [view complete: nil];
+            answer = YES;
+            [view doCommandBySelector: @selector(moveLeft:)];
+            expect("a command after a refused completion", view, 1, 0, @"one tw", NSMakeRange(5, 0));
+
+            view = createView(@"one tw", NSMakeRange(0, 3));
+            [view complete: nil];
+            expect("complete: with a selection", view, 0, 0, @"one tw", NSMakeRange(0, 3));
+        }
     }
     if (failures == 0)
         printf("PASS\n");
