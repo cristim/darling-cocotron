@@ -11,6 +11,7 @@
 #import <QuartzCore/CATransaction.h>
 #import <IOSurface/IOSurface.h>
 #import <Onyx2D/O2Image.h>
+#import "CADynamicProperties.h"
 #import "CAKeyedCoding.h"
 #import <QuartzCore/CATransactionPrivate.h>
 #import "CALayerInternal.h"
@@ -200,6 +201,16 @@ static char CALayerTransitionKey;
     [NS_EXTRA(CALayer, self)->_mask _setContext: context];
 }
 
+unsigned long CALayerChangeStamp(CALayer *layer) {
+    return __atomic_load_n(&NS_EXTRA(CALayer, layer)->_changeStamp, __ATOMIC_RELAXED);
+}
+
+static void markChanged(CALayer *self) {
+    static unsigned long stamps;
+    __atomic_store_n(&NS_EXTRA(CALayer, self)->_changeStamp, __atomic_add_fetch(&stamps, 1, __ATOMIC_RELAXED),
+                     __ATOMIC_RELAXED);
+}
+
 // A layer is changed from whatever thread the app uses, but its _context is not retained: the
 // context clears it while it is torn down, on the main thread. Another thread that read the
 // pointer and then messaged it could reach a context that is being freed, and a perform it
@@ -208,6 +219,7 @@ static char CALayerTransitionKey;
 // caller keeps alive and which the perform retains, to do it there; it looks at the pointer
 // only to skip the hop for a layer that has no context.
 - (void) _startContextTimer {
+    markChanged(self);
     if (![NSThread isMainThread]) {
         if (NS_EXTRA(CALayer, self)->_context == nil)
             return;
@@ -317,6 +329,7 @@ static char CALayerTransitionKey;
 
 - (void) setAnchorPoint: (CGPoint) value {
     NS_EXTRA(CALayer, self)->_anchorPoint = value;
+    markChanged(self);
 }
 
 - (CGPoint) position {
@@ -362,6 +375,7 @@ static char CALayerTransitionKey;
     }
 
     NS_EXTRA(CALayer, self)->_position = value;
+    markChanged(self);
 }
 
 - (CGRect) bounds {
@@ -385,6 +399,7 @@ static char CALayerTransitionKey;
     CGRect oldBounds = NS_EXTRA(CALayer, self)->_bounds;
     BOOL sizeChanged = !CGSizeEqualToSize(oldBounds.size, value.size);
     NS_EXTRA(CALayer, self)->_bounds = value;
+    markChanged(self);
     // QUIRK: a change of the bounds (an origin-only one included) marks the layer as
     // needing layout when needsLayoutOnGeometryChange is YES (the default), and
     // not when it is NO, a size change included. Position, anchorPoint,
@@ -587,6 +602,7 @@ static BOOL CALayerTransformIsAffine(CATransform3D t) {
     }
 
     NS_EXTRA(CALayer, self)->_opacity = value;
+    markChanged(self);
 }
 
 - (BOOL) isOpaque {
@@ -607,6 +623,7 @@ static BOOL CALayerTransformIsAffine(CATransform3D t) {
 
 - (void) setOpaque: (BOOL) value {
     NS_EXTRA(CALayer, self)->_opaque = value;
+    markChanged(self);
 }
 
 // Setting a property to the value it already has changes nothing on screen,
@@ -835,6 +852,24 @@ static void unuseSurfaceContents(id contents) {
     NS_EXTRA(CALayer, self)->_magnificationFilter = value;
 }
 
+static char CALayerUndefinedValuesKey;
+
+// The values of the keys a layer has no property for and of the dynamic properties of its class
+NSMutableDictionary *_CALayerValues(CALayer *self, BOOL create) {
+    NSMutableDictionary *values = objc_getAssociatedObject(self, &CALayerUndefinedValuesKey);
+
+    if (values == nil && create) {
+        @synchronized(self) {
+            values = objc_getAssociatedObject(self, &CALayerUndefinedValuesKey);
+            if (values == nil) {
+                values = [NSMutableDictionary dictionary];
+                objc_setAssociatedObject(self, &CALayerUndefinedValuesKey, values, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+    return values;
+}
+
 // Shared by -init and -initWithLayer:. The latter must not call -init, or a
 // subclass's override of -init would run again on the copy.
 - (void) _setDefaults {
@@ -997,7 +1032,12 @@ static char CALayerModelLayerKey;
     if (NS_EXTRA(CALayer, self)->_context == nil && ![self _hasAnyAnimations])
         return nil;
 
-    CALayer *copy = [[[[self class] alloc] initWithLayer: self] autorelease];
+    // It has these values before -initWithLayer: of a subclass runs, unlike other copies.
+    CALayer *copy = [[self class] alloc];
+    NSDictionary *values = _CALayerValues(self, NO);
+    if (values != nil)
+        [_CALayerValues(copy, YES) setDictionary: values];
+    copy = [[copy initWithLayer: self] autorelease];
     if (copy == nil)
         return nil;
     [copy setAnchorPoint: [self anchorPoint]];
@@ -1015,6 +1055,8 @@ static char CALayerModelLayerKey;
     [copy setMasksToBounds: [self masksToBounds]];
     NS_EXTRA(CALayer, copy)->_isOwnSurface = NS_EXTRA(CALayer, self)->_isOwnSurface;
     [copy setContents: [self contents]];
+    [copy setContentsRect: [self contentsRect]];
+    [copy setContentsCenter: [self contentsCenter]];
     _CALayerApplyAnimations(self, copy,
                             [self convertTime: CACurrentMediaTime() fromLayer: nil]);
 
@@ -1165,6 +1207,7 @@ static BOOL isOpaqueBlack(CGColorRef color) {
         [w encodeObject: NS_EXTRA(CALayer, self)->_actions forKey: @"actions"];
     if (NS_EXTRA(CALayer, self)->_style != nil)
         [w encodeObject: NS_EXTRA(CALayer, self)->_style forKey: @"style"];
+    [self _encodeDynamicProperties: w];
 }
 
 - initWithCoder: (NSCoder *) coder {
@@ -1347,6 +1390,7 @@ static BOOL isOpaqueBlack(CGColorRef color) {
     array = [r decodeArrayForKey: @"sublayers"];
     if (array != nil)
         [self setSublayers: array];
+    [self _decodeDynamicProperties: r];
 }
 
 - (void) dealloc {
@@ -1368,6 +1412,7 @@ static BOOL isOpaqueBlack(CGColorRef color) {
         [entry invalidateHolds];
     [allEntries release];
     [NS_EXTRA(CALayer, self)->_animations release];
+    [NS_EXTRA(CALayer, self)->_animationKeys release];
     [NS_EXTRA(CALayer, self)->_minificationFilter release];
     [NS_EXTRA(CALayer, self)->_magnificationFilter release];
     [NS_EXTRA(CALayer, self)->_contentsFormat release];
@@ -1778,6 +1823,7 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
     value = [value copy];
     [NS_EXTRA(CALayer, self)->_backgroundFilters release];
     NS_EXTRA(CALayer, self)->_backgroundFilters = value;
+    markChanged(self);
 }
 
 - (BOOL) isDoubleSided {
@@ -2192,6 +2238,7 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setBeginTime: (CFTimeInterval) value {
     NS_EXTRA(CALayer, self)->_beginTime = value;
+    markChanged(self);
 }
 
 - (CFTimeInterval) duration {
@@ -2208,6 +2255,7 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setTimeOffset: (CFTimeInterval) value {
     NS_EXTRA(CALayer, self)->_timeOffset = value;
+    markChanged(self);
 }
 
 - (CFTimeInterval) repeatDuration {
@@ -2224,6 +2272,7 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setSpeed: (float) value {
     NS_EXTRA(CALayer, self)->_speed = value;
+    markChanged(self);
 }
 
 - (float) repeatCount {
@@ -2328,6 +2377,11 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
     __atomic_store_n(&NS_EXTRA(CALayer, self)->_hasAnimations, has, __ATOMIC_RELEASE);
 }
 
+static void removeAnimationLocked(CALayer *self, NSString *key) {
+    [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: key];
+    [NS_EXTRA(CALayer, self)->_animationKeys removeObject: key];
+}
+
 - (BOOL) _hasAnyAnimations {
     return __atomic_load_n(&NS_EXTRA(CALayer, self)->_hasAnimations, __ATOMIC_ACQUIRE);
 }
@@ -2352,6 +2406,20 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
         }
         return NO;
     }
+}
+
+- (CFTimeInterval) _nextAnimationTimeFrom: (CFTimeInterval) time {
+    CFTimeInterval next = INFINITY;
+    if (![self _hasAnyAnimations])
+        return next;
+    @synchronized(self) {
+        NSMutableDictionary *entries = objc_getAssociatedObject(self, &CALayerAnimationEntriesKey);
+        for (_CALayerAnimationEntry *entry in [entries allValues]) {
+            if (!entry->_didStop)
+                next = MIN(next, MAX(time, [entry->_animation beginTime]));
+        }
+    }
+    return next;
 }
 
 - (void) _stepAnimationForKey: (NSString *) key
@@ -2387,7 +2455,7 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
             currentTime > [entry->_animation beginTime] + effectiveDuration) {
             if ([entry->_animation isRemovedOnCompletion]) {
                 [entries removeObjectForKey: key];
-                [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: key];
+                removeAnimationLocked(self, key);
                 updateHasAnimationsLocked(self);
             }
             shouldStop = YES;
@@ -2395,6 +2463,8 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
     }
 
     if (shouldStop) {
+        // One that began and ended since the last frame may leave its final value
+        markChanged(self);
         CATransition *running = nil;
         [self _transitionSnapshot: &running];
         [entry notifyDidStopFinished: YES];
@@ -2427,7 +2497,7 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
         replaced = [[entries objectForKey: normalizedKey] retain];
         if (replaced != nil) {
             [entries removeObjectForKey: normalizedKey];
-            [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: normalizedKey];
+            removeAnimationLocked(self, normalizedKey);
         }
     }
     if (replaced != nil) {
@@ -2441,12 +2511,15 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
         reentrant = [[entries objectForKey: normalizedKey] retain];
         if (reentrant != nil) {
             [entries removeObjectForKey: normalizedKey];
-            [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: normalizedKey];
+            removeAnimationLocked(self, normalizedKey);
         }
         [entries setObject: entry forKey: normalizedKey];
-        if (NS_EXTRA(CALayer, self)->_animations == nil)
+        if (NS_EXTRA(CALayer, self)->_animations == nil) {
             NS_EXTRA(CALayer, self)->_animations = [[NSMutableDictionary alloc] init];
+            NS_EXTRA(CALayer, self)->_animationKeys = [[NSMutableArray alloc] init];
+        }
         [NS_EXTRA(CALayer, self)->_animations setObject: animation forKey: normalizedKey];
+        [NS_EXTRA(CALayer, self)->_animationKeys addObject: normalizedKey];
         updateHasAnimationsLocked(self);
         if (NS_EXTRA(CALayer, self)->_context != nil) {
             NSArray *holds = [CATransaction _holdsForAnimation];
@@ -2479,8 +2552,10 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
         allEntries = [[entries allValues] copy];
         [entries removeAllObjects];
         [NS_EXTRA(CALayer, self)->_animations removeAllObjects];
+        [NS_EXTRA(CALayer, self)->_animationKeys removeAllObjects];
         updateHasAnimationsLocked(self);
     }
+    markChanged(self);
     [self _discardTransitionSnapshot];
     for (_CALayerAnimationEntry *entry in allEntries)
         [entry notifyDidStopFinished: NO];
@@ -2496,9 +2571,10 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
         entry = [[entries objectForKey: key] retain];
         if (entry != nil)
             [entries removeObjectForKey: key];
-        [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: key];
+        removeAnimationLocked(self, key);
         updateHasAnimationsLocked(self);
     }
+    markChanged(self);
     CATransition *running = nil;
     [self _transitionSnapshot: &running];
     if (entry != nil) {
@@ -2507,11 +2583,12 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
     }
 }
 
+// In the order the animations apply in: the one added last comes last.
 - (NSArray *) animationKeys {
     if (![self _hasAnyAnimations])
         return [NSArray array];
     @synchronized(self) {
-        return [NS_EXTRA(CALayer, self)->_animations allKeys] ?: [NSArray array];
+        return [NSArray arrayWithArray: NS_EXTRA(CALayer, self)->_animationKeys];
     }
 }
 
@@ -2520,25 +2597,26 @@ static inline void updateHasAnimationsLocked(CALayer *self) {
 // Extensions"). Observed on macOS 26.7.3: setting nil removes the value, +defaultValueForKey: is
 // not consulted for such keys, and neither -initWithLayer: nor archiving carries them over.
 // Test: tests/quartzcore-kvc-arbitrary-keys.m.
-static char CALayerUndefinedValuesKey;
-
 - (void) setValue: (id) value forUndefinedKey: (NSString *) key {
-    NSMutableDictionary *values = objc_getAssociatedObject(self, &CALayerUndefinedValuesKey);
-    if (values == nil) {
-        values = [NSMutableDictionary dictionary];
-        objc_setAssociatedObject(self, &CALayerUndefinedValuesKey, values, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
     if (value != nil)
-        [values setObject: value forKey: key];
+        [_CALayerValues(self, YES) setObject: value forKey: key];
     else
-        [values removeObjectForKey: key];
+        [_CALayerValues(self, NO) removeObjectForKey: key];
 }
 
 - (id) valueForUndefinedKey: (NSString *) key {
-    return [objc_getAssociatedObject(self, &CALayerUndefinedValuesKey) objectForKey: key];
+    return [_CALayerValues(self, NO) objectForKey: key];
+}
+
+- (void) setValue: (id) value forKey: (NSString *) key {
+    if (![self _setDynamicValue: value forKey: key])
+        [super setValue: value forKey: key];
 }
 
 - valueForKey: (NSString *) key {
+    id dynamicValue;
+    if ([self _getDynamicValue: &dynamicValue forKey: key])
+        return dynamicValue;
     if ([key isEqualToString: @"bounds"])
         return [NSValue valueWithRect: NS_EXTRA(CALayer, self)->_bounds];
     if ([key isEqualToString: @"frame"])
@@ -2571,7 +2649,14 @@ typedef enum {
     CALayerStructTransform,
 } CALayerStructKind;
 
-static CALayerStructKind CALayerStructKindOfKey(NSString *key) {
+static CALayerStructKind CALayerStructKindOfKey(CALayer *layer, NSString *key) {
+    const char *type = [layer _structTypeOfDynamicPropertyForKey: key];
+    if (type != NULL)
+        return strstr(type, "Rect=") != NULL            ? CALayerStructRect
+               : strstr(type, "Point=") != NULL         ? CALayerStructPoint
+               : strstr(type, "Size=") != NULL          ? CALayerStructSize
+               : strstr(type, "CATransform3D=") != NULL ? CALayerStructTransform
+                                                        : CALayerStructNone;
     if ([key isEqualToString: @"bounds"] || [key isEqualToString: @"frame"] ||
         [key isEqualToString: @"contentsRect"])
         return CALayerStructRect;
@@ -2584,14 +2669,14 @@ static CALayerStructKind CALayerStructKindOfKey(NSString *key) {
     return CALayerStructNone;
 }
 
-static BOOL CALayerSplitKeyPath(NSString *path, NSString **head, NSString **tail) {
+static BOOL CALayerSplitKeyPath(CALayer *layer, NSString *path, NSString **head, NSString **tail) {
     NSRange dot = [path rangeOfString: @"."];
 
     if (dot.location == NSNotFound)
         return NO;
     *head = [path substringToIndex: dot.location];
     *tail = [path substringFromIndex: dot.location + 1];
-    return CALayerStructKindOfKey(*head) != CALayerStructNone;
+    return CALayerStructKindOfKey(layer, *head) != CALayerStructNone;
 }
 
 // The member of a rect, point or size addressed by the tail, or NULL.
@@ -2611,50 +2696,176 @@ static CGFloat *CALayerStructMember(CALayerStructKind kind, NSString *tail, CGRe
     return NULL;
 }
 
-// The rotation or scale entries of a transform that a key path like
-// transform.rotation.z or transform.scale.x addresses.
-BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value, BOOL set) {
-    CGFloat v = set ? *value : 0;
+static void CALayerGetStruct(NSValue *value, CALayerStructKind kind, CGRect *rect, CGPoint *point, CGSize *size) {
+    if (kind == CALayerStructRect)
+        *rect = NSRectToCGRect([value rectValue]);
+    else if (kind == CALayerStructPoint)
+        *point = NSPointToCGPoint([value pointValue]);
+    else
+        *size = NSSizeToCGSize([value sizeValue]);
+}
 
-    if ([tail isEqualToString: @"scale"] || [tail isEqualToString: @"scale.x"]) {
-        if (set) { t->m11 = v; if ([tail isEqualToString: @"scale"]) { t->m22 = v; t->m33 = v; } }
-        else *value = t->m11;
-    } else if ([tail isEqualToString: @"scale.y"]) {
-        if (set) t->m22 = v; else *value = t->m22;
-    } else if ([tail isEqualToString: @"scale.z"]) {
-        if (set) t->m33 = v; else *value = t->m33;
-    } else if ([tail isEqualToString: @"rotation"] || [tail isEqualToString: @"rotation.z"]) {
-        if (set) { t->m11 = cos(v); t->m12 = sin(v); t->m21 = -sin(v); t->m22 = cos(v); }
-        else *value = atan2(t->m12, t->m11);
-    } else if ([tail isEqualToString: @"rotation.x"]) {
-        if (set) { t->m22 = cos(v); t->m23 = sin(v); t->m32 = -sin(v); t->m33 = cos(v); }
-        else *value = atan2(t->m23, t->m22);
-    } else if ([tail isEqualToString: @"rotation.y"]) {
-        if (set) { t->m11 = cos(v); t->m13 = -sin(v); t->m31 = sin(v); t->m33 = cos(v); }
-        else *value = atan2(-t->m13, t->m11);
-    } else if ([tail isEqualToString: @"translation.x"]) {
-        if (set) t->m41 = v; else *value = t->m41;
-    } else if ([tail isEqualToString: @"translation.y"]) {
-        if (set) t->m42 = v; else *value = t->m42;
-    } else if ([tail isEqualToString: @"translation.z"]) {
-        if (set) t->m43 = v; else *value = t->m43;
-    } else {
-        return NO;
+static NSValue *CALayerStructValue(CALayerStructKind kind, CGRect *rect, CGPoint *point, CGSize *size) {
+    if (kind == CALayerStructRect)
+        return [NSValue valueWithRect: NSRectFromCGRect(*rect)];
+    if (kind == CALayerStructPoint)
+        return [NSValue valueWithPoint: NSPointFromCGPoint(*point)];
+    return [NSValue valueWithSize: NSSizeFromCGSize(*size)];
+}
+
+// The scale and the rotation of a transform, which is a scale (and shear), then rotations about
+// x, y and z, a translation and a perspective. `axes` are the axes the rotation gives.
+// QUIRK (observed on macOS 26.7.3): the scales of a mirroring transform are all negated. The
+// angle about y is at most a quarter turn, unless the rotation is about y alone.
+static void transformParts(const CATransform3D *t, double scale[3], double angle[3], double axes[3][3]) {
+    double rows[3][3] = {{t->m11, t->m12, t->m13}, {t->m21, t->m22, t->m23}, {t->m31, t->m32, t->m33}};
+    int flat = -1, flats = 0;
+
+    memcpy(axes, rows, sizeof(rows));
+    for (int i = 0; i < 3; i++) {
+        double *a = axes[i];
+        for (int j = 0; j < i; j++) {
+            const double *b = axes[j];
+            double along = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            for (int k = 0; k < 3; k++)
+                a[k] -= along * b[k];
+        }
+        scale[i] = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        if (scale[i] < 1e-9) {
+            scale[i] = 0;
+            flat = i;
+            flats++;
+        }
+        for (int k = 0; k < 3; k++)
+            a[k] = scale[i] != 0 ? a[k] / scale[i] : 0;
     }
+    if (flats > 1) {
+        for (int i = 0; i < 9; i++)
+            axes[i / 3][i % 3] = i % 4 == 0;
+    } else {
+        // The cross product of two axes is the third, or its opposite in a mirror image
+        int last = flats == 1 ? flat : 2;
+        const double *a = axes[(last + 1) % 3], *b = axes[(last + 2) % 3];
+        double cross[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+
+        if (flats == 1) {
+            memcpy(axes[last], cross, sizeof(cross));
+        } else if (cross[0] * axes[2][0] + cross[1] * axes[2][1] + cross[2] * axes[2][2] < 0) {
+            for (int i = 0; i < 9; i++)
+                axes[i / 3][i % 3] = -axes[i / 3][i % 3];
+            for (int i = 0; i < 3; i++)
+                scale[i] = -scale[i];
+        }
+    }
+
+    double y = asin(MIN(MAX(-axes[0][2], -1), 1)), x, z = 0;
+
+    if (cos(y) > 1e-7) {
+        x = atan2(axes[1][2], axes[2][2]);
+        z = atan2(axes[0][1], axes[0][0]);
+    } else {
+        x = atan2(-axes[2][1], axes[1][1]);
+    }
+
+    if (M_PI - fabs(x) < 1e-6 && M_PI - fabs(z) < 1e-6) {
+        x = z = 0;
+        y = (y < 0 ? -M_PI : M_PI) - y;
+    }
+    angle[0] = x;
+    angle[1] = y;
+    angle[2] = z;
+}
+
+// The part of a transform that a key path like transform.rotation.z or transform.scale.x
+// addresses. Setting one leaves the others as they are.
+BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value, BOOL set) {
+    static NSString *const names[] = {@"scale.x", @"scale.y", @"scale.z", @"rotation.x", @"rotation.y",
+                                      @"rotation.z", @"translation.x", @"translation.y", @"translation.z",
+                                      @"rotation", @"scale"};
+    CGFloat *translation[3] = {&t->m41, &t->m42, &t->m43};
+    CGFloat *rows[3] = {&t->m11, &t->m21, &t->m31};
+    double scale[3], angle[3], axes[3][3];
+    int part = 0;
+
+    while (part < 11 && ![tail isEqualToString: names[part]])
+        part++;
+    if (part == 11)
+        return NO;
+    if (part >= 6 && part < 9) {
+        if (set)
+            *translation[part - 6] = *value;
+        else
+            *value = *translation[part - 6];
+        return YES;
+    }
+    if (part == 9)
+        part = 5;
+
+    transformParts(t, scale, angle, axes);
+    if (!set) {
+        *value = part == 10 ? (scale[0] + scale[1] + scale[2]) / 3 : part < 3 ? scale[part] : angle[part - 3];
+        return YES;
+    }
+
+    if (part < 3 || part == 10) {
+        for (int i = 0; i < 3; i++) {
+            if (part != 10 && part != i)
+                continue;
+            for (int k = 0; k < 4; k++)
+                rows[i][k] = scale[i] != 0 ? rows[i][k] * *value / scale[i] : k < 3 ? axes[i][k] * *value : 0;
+        }
+        return YES;
+    }
+
+    // The perspective comes after the rotation: take it off, turn what is left from the old
+    // rotation to the new one and put it back.
+    CATransform3D linear = *t, perspective = CATransform3DIdentity, old = CATransform3DIdentity;
+    CGFloat *back[3] = {&old.m11, &old.m21, &old.m31};
+
+    linear.m14 = linear.m24 = linear.m34 = linear.m41 = linear.m42 = linear.m43 = 0;
+    linear.m44 = 1;
+    if ((t->m14 != 0 || t->m24 != 0 || t->m34 != 0) && scale[0] * scale[1] * scale[2] != 0) {
+        CATransform3D inverse = CATransform3DInvert(linear);
+        perspective.m14 = inverse.m11 * t->m14 + inverse.m12 * t->m24 + inverse.m13 * t->m34;
+        perspective.m24 = inverse.m21 * t->m14 + inverse.m22 * t->m24 + inverse.m23 * t->m34;
+        perspective.m34 = inverse.m31 * t->m14 + inverse.m32 * t->m24 + inverse.m33 * t->m34;
+    }
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++)
+            back[k][i] = axes[i][k];
+    }
+
+    CATransform3D turned = linear;
+    if (part == 5) {
+        // The last rotation: only x and y change, and what is flat stays exactly flat
+        turned = CATransform3DConcat(turned, CATransform3DMakeRotation(*value - angle[2], 0, 0, 1));
+    } else {
+        angle[part - 3] = *value;
+        turned = CATransform3DConcat(turned, old);
+        turned = CATransform3DConcat(turned, CATransform3DMakeRotation(angle[0], 1, 0, 0));
+        turned = CATransform3DConcat(turned, CATransform3DMakeRotation(angle[1], 0, 1, 0));
+        turned = CATransform3DConcat(turned, CATransform3DMakeRotation(angle[2], 0, 0, 1));
+    }
+    turned = CATransform3DConcat(turned, perspective);
+    const CGFloat *from[3] = {&turned.m11, &turned.m21, &turned.m31};
+    for (int i = 0; i < 3; i++)
+        memcpy(rows[i], from[i], 4 * sizeof(CGFloat));
     return YES;
 }
 
 - valueForKeyPath: (NSString *) path {
     NSString *head, *tail;
 
-    if (!CALayerSplitKeyPath(path, &head, &tail))
+    if (!CALayerSplitKeyPath(self, path, &head, &tail))
         return [super valueForKeyPath: path];
 
-    CALayerStructKind kind = CALayerStructKindOfKey(head);
+    CALayerStructKind kind = CALayerStructKindOfKey(self, head);
     CGFloat v;
 
     if (kind == CALayerStructTransform) {
-        CATransform3D t = [head isEqualToString: @"transform"] ? [self transform] : [self sublayerTransform];
+        CATransform3D t = [head isEqualToString: @"transform"]           ? [self transform]
+                          : [head isEqualToString: @"sublayerTransform"] ? [self sublayerTransform]
+                                                                         : [[self valueForKey: head] CATransform3DValue];
 
         if ([tail isEqualToString: @"translation"])
             return [NSValue valueWithSize: NSMakeSize(t.m41, t.m42)];
@@ -2673,6 +2884,8 @@ BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value,
         point = [head isEqualToString: @"position"] ? [self position] : [self anchorPoint];
     else
         size = [self shadowOffset];
+    if ([self _hasDynamicPropertyForKey: head])
+        CALayerGetStruct([self valueForKey: head], kind, &rect, &point, &size);
 
     if (kind == CALayerStructRect && [tail isEqualToString: @"origin"])
         return [NSValue valueWithPoint: NSMakePoint(rect.origin.x, rect.origin.y)];
@@ -2689,16 +2902,19 @@ BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value,
 - (void) setValue: (id) value forKeyPath: (NSString *) path {
     NSString *head, *tail;
 
-    if (!CALayerSplitKeyPath(path, &head, &tail)) {
+    if (!CALayerSplitKeyPath(self, path, &head, &tail)) {
         [super setValue: value forKeyPath: path];
         return;
     }
 
-    CALayerStructKind kind = CALayerStructKindOfKey(head);
+    CALayerStructKind kind = CALayerStructKindOfKey(self, head);
 
     if (kind == CALayerStructTransform) {
         BOOL sublayer = [head isEqualToString: @"sublayerTransform"];
-        CATransform3D t = sublayer ? [self sublayerTransform] : [self transform];
+        BOOL own = sublayer || [head isEqualToString: @"transform"];
+        CATransform3D t = sublayer ? [self sublayerTransform]
+                          : own    ? [self transform]
+                                   : [[self valueForKey: head] CATransform3DValue];
         CGFloat v = [value doubleValue];
 
         if ([tail isEqualToString: @"translation"]) {
@@ -2710,7 +2926,9 @@ BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value,
             [super setValue: value forKeyPath: path];
             return;
         }
-        if (sublayer)
+        if (!own)
+            [self setValue: [NSValue valueWithCATransform3D: t] forKey: head];
+        else if (sublayer)
             [self setSublayerTransform: t];
         else
             [self setTransform: t];
@@ -2728,6 +2946,9 @@ BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value,
         point = isPosition ? [self position] : [self anchorPoint];
     else
         size = [self shadowOffset];
+    BOOL dynamic = [self _hasDynamicPropertyForKey: head];
+    if (dynamic)
+        CALayerGetStruct([self valueForKey: head], kind, &rect, &point, &size);
 
     if (kind == CALayerStructRect && [tail isEqualToString: @"origin"])
         { NSPoint o = [value pointValue]; rect.origin = CGPointMake(o.x, o.y); }
@@ -2743,7 +2964,9 @@ BOOL CALayerTransformComponent(NSString *tail, CATransform3D *t, CGFloat *value,
         *member = [value doubleValue];
     }
 
-    if ([head isEqualToString: @"bounds"])
+    if (dynamic)
+        [self setValue: CALayerStructValue(kind, &rect, &point, &size) forKey: head];
+    else if ([head isEqualToString: @"bounds"])
         [self setBounds: rect];
     else if ([head isEqualToString: @"frame"])
         [self setFrame: rect];
@@ -2861,6 +3084,9 @@ static void makeLayerDefaults(void) {
     // behaves the same.
     // Test: quartzcore-implicit-actions (standalone and window-hosted cases).
     if (NS_EXTRA(CALayer, self)->_context == nil)
+        return nil;
+    // Nor does a dynamic property of a subclass have one (observed on macOS 26.7.3).
+    if ([self _hasDynamicPropertyForKey: key])
         return nil;
 
     CABasicAnimation *basic = [CABasicAnimation animationWithKeyPath: key];
