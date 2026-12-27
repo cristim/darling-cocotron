@@ -3048,13 +3048,11 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
     __auto_type extra = NS_EXTRA(NSTextView, self);
     NSRange replacement = NSMakeRange(range.location, newLength);
 
-    if (extra->_programmaticChange != 0) {
+    if (extra->_programmaticChange != 0 || !extra->_allowsUndo || ![[self undoManager] isUndoRegistrationEnabled]) {
         // What is typed next is not coalesced with what was typed before this change.
         [self breakUndoCoalescing];
         return;
     }
-    if (!extra->_allowsUndo)
-        return;
     if (!typing) {
         [self breakUndoCoalescing];
         NSUndoReplaceCharacters *replace = [[[NSUndoReplaceCharacters alloc]
@@ -3066,7 +3064,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
         return;
     }
 
-    if (extra->_undoTyping != nil &&
+    if (![extra->_undoTyping isLatestUndoAction] ||
         ![extra->_undoTyping coalesceAffectedRange: range
                                   replacementRange: replacement
                                      selectedRange: marked ? NSMakeRange(NSMaxRange(range), 0) : [self selectedRange]
@@ -3077,12 +3075,12 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
                                                            layoutManager: [self layoutManager]
                                                              undoManager: [self undoManager]
                                                         replacementRange: replacement];
-        [[[self undoManager] prepareWithInvocationTarget: extra->_undoTyping] undoRedo: [self textStorage]];
+        [extra->_undoTyping registerUndoInTextStorage: [self textStorage]];
     }
 }
 
 // Replace characters with undo support (and with coalescing typing events if
-// allowsTypingCoalescing is YES and _processingKeyEvent is YES
+// allowsTypingCoalescing is YES)
 - (void) _replaceCharactersInRange: (NSRange) range
                         withString: (id) string
                useTypingAttributes: (BOOL) useTypingAttributes
@@ -3115,7 +3113,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
 
     [self _registerUndoForRange: range
                       newLength: [string length]
-                         typing: replacesMarked || (NS_EXTRA(NSTextView, self)->_processingKeyEvent && allowsTypingCoalescing)
+                         typing: allowsTypingCoalescing
                          marked: replacesMarked];
     if (NS_EXTRA(NSTextView, self)->_isRichText) {
         NSAttributedString *attrString = nil;

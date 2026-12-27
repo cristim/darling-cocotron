@@ -2,6 +2,7 @@
 //
 // Undo of text that an input method composes. As observed on macOS 26 (black-box), all of a composition is one step: undo takes back
 // the marked and the committed text at once and restores what they replaced, and redo inserts the committed text without a mark.
+// Text that is typed, inserted or deleted backwards joins the step before it, unless something else was recorded since.
 // Letters that replace the one just typed, as an accent does, are one step with it too.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
@@ -43,6 +44,13 @@ static void expect(const char *what, NSTextView *view, NSString *string, BOOL ca
         [super insertText: string];
     else
         [self insertText: string replacementRange: NSMakeRange(NSNotFound, 0)];
+}
+@end
+
+@interface Other : NSObject
+@end
+@implementation Other
+- (void) undoOther: (id) sender {
 }
 @end
 
@@ -129,6 +137,47 @@ int main(void) {
         mark(view, @"ni", none);
         commit(view, @"X");
         undoAndRedo("selection in the marked text", view, @"ab", @"aXb");
+
+        // Some input methods remove the marked text before they commit.
+        view = createView([NSTextView class], @"abcd", NSMakeRange(1, 2));
+        mark(view, @"n", none);
+        [view setMarkedText: @"" selectedRange: NSMakeRange(0, 0) replacementRange: none];
+        commit(view, @"X");
+        commit(view, @"Y");
+        [view deleteBackward: nil];
+        endEvent();
+        undoAndRedo("removed, then committed", view, @"abcd", @"aXd");
+
+        // Text joins only the latest action.
+        Other *other = [[Other new] autorelease];
+        view = createView([NSTextView class], @"ab", NSMakeRange(1, 0));
+        commit(view, @"x");
+        [[view undoManager] registerUndoWithTarget: other selector: @selector(undoOther:) object: nil];
+        endEvent();
+        commit(view, @"y");
+        [[view undoManager] undo];
+        endEvent();
+        expect("after another action", view, @"axb", YES, NO);
+        [[view undoManager] undo];
+        endEvent();
+        expect("the other action", view, @"axb", YES, NO);
+        [[view undoManager] undo];
+        endEvent();
+        expect("before the other action", view, @"ab", NO, NO);
+
+        view = createView([NSTextView class], @"ab", NSMakeRange(1, 0));
+        commit(view, @"x");
+        [[view undoManager] removeAllActions];
+        commit(view, @"y");
+        undoAndRedo("after removeAllActions", view, @"axb", @"axyb");
+
+        view = createView([NSTextView class], @"abcd", NSMakeRange(1, 0));
+        commit(view, @"x");
+        [view insertText: @"" replacementRange: NSMakeRange(4, 1)];
+        endEvent();
+        [[view undoManager] undo];
+        endEvent();
+        expect("deleted elsewhere", view, @"axbcd", YES, NO);
 
         AccentView *accent = createView([AccentView class], @"abc", NSMakeRange(1, 0));
         for (int i = 0; i < 3; i++) {
