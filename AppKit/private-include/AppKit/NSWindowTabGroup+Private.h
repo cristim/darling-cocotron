@@ -32,6 +32,14 @@
 
 - (NSUInteger) _windowCount;
 
+// Shows or hides the bar of a group of one window.
+- (void) _toggleShownAlone;
+
+// Gives every member the tab bar the group now calls for, and redraws it.
+- (void) _layoutTabBars;
+// For a title change, which may come from a member's -dealloc: retains no window.
+- (void) _redrawTabBars;
+
 // Takes the window out and shows the next tab if it was the selected one. With
 // leaves, it gets a group of its own.
 - (void) _removeWindowFromList: (NSWindow *) window givingItAGroup: (BOOL) leaves;
@@ -61,8 +69,24 @@
 // The group the window holds now, nil when none was made yet (-tabGroup makes one).
 - (NSWindowTabGroup *) _tabGroupIfMade;
 
+// What the tab bar takes from the window: zero when its group shows none.
+- (CGFloat) _tabBarHeight;
+
+// Adds, redraws or removes the window's tab bar.
+- (void) _layoutTabBar;
+- (void) _redrawTabBar;
+
+// Places the attached sheet on the window and orders it front.
+- (void) _setSheetOriginAndFront;
+
 // Whether another tab of the window's group is the selected one.
 - (BOOL) _isUnselectedTab;
+
+// Selects another tab of the group and hands it the keyboard if this window has it.
+- (void) _switchToTab: (NSWindow *) target;
+
+// The shortcuts that switch tabs without a menu item; NO if event is none of them.
+- (BOOL) _performTabKeyEquivalent: (NSEvent *) event;
 
 // Takes the window off the screen without ordering it out.
 - (void) _hideTab;
