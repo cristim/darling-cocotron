@@ -34,6 +34,8 @@ const CFStringRef kCTFontPriorityAttribute = CFSTR("NSCTFontPriorityAttribute");
 const CFStringRef kCTFontDownloadableAttribute = CFSTR("NSCTFontDownloadableAttribute");
 const CFStringRef kCTFontDownloadedAttribute = CFSTR("NSCTFontDownloadedAttribute");
 const CFStringRef kCTFontDescriptorLanguageAttribute = CFSTR("CTFontDescriptorLanguageAttribute");
+// Not documented. Value printed on macOS 26.7.3. Without effect: Darling downloads no fonts.
+const CFStringRef kCTFontAllowCellularDownloadAttribute = CFSTR("CTFontAllowCellularDownloadAttribute");
 __attribute__((visibility("hidden")))
 const CFStringRef KTFontSystemUIAttribute = CFSTR("KTFontSystemUIAttribute");
 __attribute__((visibility("hidden")))
@@ -280,6 +282,8 @@ static id installedFaceAttribute(KTFontDescriptor *descriptor, CFStringRef attri
         faceKey = "style";
     else if (CFEqual(attribute, kCTFontURLAttribute))
         faceKey = "path";
+    else if (CFEqual(attribute, kCTFontTraitsAttribute))
+        faceKey = "weight";
     if (faceKey == NULL || [descriptor fontData] != nil)
         return nil;
 
@@ -288,13 +292,23 @@ static id installedFaceAttribute(KTFontDescriptor *descriptor, CFStringRef attri
         name = stringAttribute([descriptor attributes], kCTFontPostScriptNameAttribute);
     if (name == nil)
         return nil;
-    NSArray *faces = O2FontCopyInstalledFaces(nil, name, nil, nil);
+    // A system font is described by the face that draws it.
+    NSArray *faces = O2FontCopyInstalledFaces(nil, O2FontFaceNameForSystemName(name), nil, nil);
     id value = nil;
     if ([faces count] > 0)
         value = [[faces objectAtIndex: 0] objectForKey: [NSString stringWithUTF8String: faceKey]];
-    [faces release];
     if (value != nil && strcmp(faceKey, "path") == 0)
         value = [NSURL fileURLWithPath: value];
+    if (value != nil && strcmp(faceKey, "weight") == 0) {
+        NSDictionary *face = [faces objectAtIndex: 0];
+        value = [NSDictionary dictionaryWithObjectsAndKeys:
+                [face objectForKey: @"symbolicTraits"], (NSString *) kCTFontSymbolicTrait,
+                value, (NSString *) kCTFontWeightTrait,
+                [face objectForKey: @"width"], (NSString *) kCTFontWidthTrait,
+                [face objectForKey: @"slant"], (NSString *) kCTFontSlantTrait, nil];
+    }
+    [[value retain] autorelease];
+    [faces release];
     return value;
 }
 
@@ -534,7 +548,9 @@ CFArrayRef CTFontDescriptorCreateMatchingFontDescriptors(CTFontDescriptorRef des
             if (slant != nil)
                 [traits setObject: slant forKey: (NSString *) kCTFontSlantTrait];
             [attributes setObject: traits forKey: (NSString *) kCTFontTraitsAttribute];
-            [attributes setObject: [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait([weight doubleValue])]
+            [attributes setObject: [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait([weight doubleValue],
+                                                                                  [[face objectForKey: @"family"]
+                                                                                          isEqual: @".AppleSystemUIFont"])]
                            forKey: (NSString *) kCTFontCSSWeightAttribute];
             if (width != nil)
                 [attributes setObject: [NSNumber numberWithDouble: KTFontCSSWidthForWidthTrait([width doubleValue])]
@@ -656,13 +672,13 @@ CTFontDescriptorRef CTFontDescriptorCreateCopyWithSymbolicTraits(CTFontDescripto
             [traits setObject: [NSNumber numberWithDouble: kCTFontWeightBold]
                        forKey: (NSString *) kCTFontWeightTrait];
             if (hasCSSWeight)
-                [changes setObject: [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait(kCTFontWeightBold)]
+                [changes setObject: [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait(kCTFontWeightBold, NO)]
                             forKey: (NSString *) kCTFontCSSWeightAttribute];
         } else if (!wantBold && wasBold) {
             [traits setObject: [NSNumber numberWithDouble: kCTFontWeightRegular]
                        forKey: (NSString *) kCTFontWeightTrait];
             if (hasCSSWeight)
-                [changes setObject: [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait(kCTFontWeightRegular)]
+                [changes setObject: [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait(kCTFontWeightRegular, NO)]
                             forKey: (NSString *) kCTFontCSSWeightAttribute];
         }
     }
@@ -885,7 +901,7 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
         [traits setObject: [NSNumber numberWithUnsignedInt: symbolic] forKey: (NSString *) kCTFontSymbolicTrait];
         NSDictionary *changes = [NSDictionary dictionaryWithObjectsAndKeys:
                 traits, (NSString *) kCTFontTraitsAttribute,
-                [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait(weight)], (NSString *) kCTFontCSSWeightAttribute,
+                [NSNumber numberWithDouble: KTFontCSSWeightForWeightTrait(weight, YES)], (NSString *) kCTFontCSSWeightAttribute,
                 nil];
         [traits release];
         CTFontDescriptorRef weighted = CTFontDescriptorCreateCopyWithAttributes(descriptor, (CFDictionaryRef) changes);

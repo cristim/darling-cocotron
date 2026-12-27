@@ -1,4 +1,3 @@
-// CFLAGS: -framework CoreText -framework CoreGraphics -framework CoreFoundation -framework Foundation -framework AppKit
 /*
 Test: -[NSMutableAttributedString applyFontTraits:range:] and
 -[NSMutableAttributedString setBaseWritingDirection:range:] range validation,
