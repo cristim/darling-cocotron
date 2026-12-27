@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Window levels order windows on the X11 backend: a window ordered to the
