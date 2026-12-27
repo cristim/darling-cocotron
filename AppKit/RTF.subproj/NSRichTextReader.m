@@ -469,7 +469,7 @@ static inline void flushPreviousString(NSRichTextReader *self) {
     } else if ([self isEqualToString: @"strike"] ||
                [self isEqualToString: @"striked"]) {
         // Either word with 0 ends both styles and their color.
-        if (argument != 0) {
+        if (argument != 0 || ![self _controlHasNumber]) {
             NSInteger style = [self isEqualToString: @"strike"]
                     ? NSUnderlineStyleSingle : NSUnderlineStyleDouble;
             [_currentAttributes setObject: [NSNumber numberWithInteger: style]
@@ -746,7 +746,8 @@ static inline void flushPreviousString(NSRichTextReader *self) {
                     [self flushFontInfo];
                     [self createFontInfo];
                 } else if ([self activeColorInfo]) {
-                    [self flushColorInfo];
+                    if ([_currentColorInfo count] > 0) // the last ; ended a color
+                        [self flushColorInfo];
                     [self createColorInfo];
                 } else {
                     flushPreviousString(self);

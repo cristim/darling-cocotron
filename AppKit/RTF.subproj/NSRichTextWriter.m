@@ -320,6 +320,8 @@
         }
 
         NSInteger strikeStyle = [[attributes objectForKey: NSStrikethroughStyleAttributeName] integerValue];
+        if ((strikeStyle & 0xFF) == 0) // a pattern without a line
+            strikeStyle = NSUnderlineStyleNone;
         NSColor *strikeColor = [[attributes objectForKey: NSStrikethroughColorAttributeName]
                 colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
         NSUInteger strikeColorIdx = strikeStyle != NSUnderlineStyleNone && strikeColor != nil

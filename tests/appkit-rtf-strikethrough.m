@@ -67,7 +67,9 @@ int main(void) {
         reads("a\\strike\\strikec1 b\\strike0 \\strike c", one, YES, one, NO);
         reads("a\\strike\\strikec1 b\\plain c", one, YES, 0, NO);
         reads("a\\strike b\\ulnone c", one, NO, one, NO);
+        reads("a{\\strike\\strikec2 b}c", one, NO, 0, NO);
         reads("a{\\strike\\strikec9 b}c", one, NO, 0, NO);
+        reads("a{\\strike- b}c", one, NO, 0, NO);
 
         writes("single", one, 0, NO);
         writes("double", two, 0, NO);
