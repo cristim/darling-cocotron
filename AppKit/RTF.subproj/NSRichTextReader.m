@@ -398,9 +398,10 @@ static inline void flushPreviousString(NSRichTextReader *self) {
 
 // Whether a number follows the letters of the current control word.
 - (BOOL) _controlHasNumber {
-    NSUInteger end = NSMaxRange(_letterRange);
-    return end < _length &&
-           (_bytes[end] == '-' || (_bytes[end] >= '0' && _bytes[end] <= '9'));
+    NSUInteger digit = NSMaxRange(_letterRange);
+    if (digit < _length && _bytes[digit] == '-')
+        digit++;
+    return digit < _length && _bytes[digit] >= '0' && _bytes[digit] <= '9';
 }
 
 - (void) processControlWithArgValue: (int) argument {
@@ -439,13 +440,16 @@ static inline void flushPreviousString(NSRichTextReader *self) {
         [_currentAttributes removeObjectForKey: NSUnderlineStyleAttributeName];
         [_currentAttributes removeObjectForKey: NSUnderlineColorAttributeName];
         [_currentAttributes removeObjectForKey: NSStrikethroughStyleAttributeName];
+        [_currentAttributes removeObjectForKey: NSStrikethroughColorAttributeName];
         [_currentAttributes removeObjectForKey: NSForegroundColorAttributeName];
         [_currentAttributes removeObjectForKey: NSSuperscriptAttributeName];
         [_currentAttributes removeObjectForKey: NSBaselineOffsetAttributeName];
     } else if ([self isEqualToString: @"super"] ||
                [self isEqualToString: @"sub"]) {
         // Cocoa's number is the level, 1 without one.
-        int level = [self isEqualToString: @"sub"] ? -argument : argument;
+        int level = [self _controlHasNumber] ? argument : 1;
+        if ([self isEqualToString: @"sub"])
+            level = -level;
         [_currentAttributes setObject: [NSNumber numberWithInt: level]
                                forKey: NSSuperscriptAttributeName];
     } else if ([self isEqualToString: @"nosupersub"]) {
@@ -462,6 +466,22 @@ static inline void flushPreviousString(NSRichTextReader *self) {
         else
             [_currentAttributes
                     removeObjectForKey: NSBaselineOffsetAttributeName];
+    } else if ([self isEqualToString: @"strike"] ||
+               [self isEqualToString: @"striked"]) {
+        // Either word with 0 ends both styles and their color.
+        if (argument != 0) {
+            NSInteger style = [self isEqualToString: @"strike"]
+                    ? NSUnderlineStyleSingle : NSUnderlineStyleDouble;
+            [_currentAttributes setObject: [NSNumber numberWithInteger: style]
+                                   forKey: NSStrikethroughStyleAttributeName];
+        } else {
+            [_currentAttributes removeObjectForKey: NSStrikethroughStyleAttributeName];
+            [_currentAttributes removeObjectForKey: NSStrikethroughColorAttributeName];
+        }
+    } else if ([self isEqualToString: @"strikec"]) {
+        if ([_colorTable objectForKey: [NSNumber numberWithInt: argument]] != nil)
+            [_currentAttributes setObject: [self colorAtIndex: argument]
+                                   forKey: NSStrikethroughColorAttributeName];
     } else if ([self isEqualToString: @"ul"]) {
         [_currentAttributes
                 setObject: [NSNumber numberWithInteger: NSUnderlineStyleSingle]
@@ -842,8 +862,10 @@ static inline void flushPreviousString(NSRichTextReader *self) {
 
         case STATE_CONTROL_DIGIT:
             if (code >= '0' && code <= '9') {
-                _argValue *= 10;
-                _argValue += code - '0';
+                if (_argValue < 100000000) { // no overflow
+                    _argValue *= 10;
+                    _argValue += code - '0';
+                }
                 _state = STATE_CONTROL_DIGIT;
             } else if (code == ' ') {
                 _state = STATE_SKIPLAST;

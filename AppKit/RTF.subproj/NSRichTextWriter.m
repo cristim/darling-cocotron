@@ -175,6 +175,8 @@
                 [attributes objectForKey: NSBackgroundColorAttributeName];
         NSColor *underlineColor =
                 [attributes objectForKey: NSUnderlineColorAttributeName];
+        NSColor *strikeColor = [[attributes objectForKey: NSStrikethroughColorAttributeName]
+                colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
 
         fontColor =
                 [fontColor colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
@@ -205,6 +207,9 @@
         }
         if (underlineColor && [colors containsObject: underlineColor] == NO) {
             [colors addObject: underlineColor];
+        }
+        if (strikeColor && [colors containsObject: strikeColor] == NO) {
+            [colors addObject: strikeColor];
         }
 
         if (effectiveRange.location < location) {
@@ -248,6 +253,8 @@
     NSUInteger currentBackgroundColorIdx = NSNotFound;
     NSUInteger currentUnderlineColorIdx = NSNotFound;
     NSInteger currentUnderlineStyle = NSUnderlineStyleNone;
+    NSInteger currentStrikeStyle = NSUnderlineStyleNone;
+    NSUInteger currentStrikeColorIdx = NSNotFound;
     int currentLevel = 0;
     int currentOffset = 0; // half points
 
@@ -312,7 +319,26 @@
             currentUnderlineStyle = underlineStyle;
         }
 
-        int level = [[attributes objectForKey: NSSuperscriptAttributeName] intValue];
+        NSInteger strikeStyle = [[attributes objectForKey: NSStrikethroughStyleAttributeName] integerValue];
+        NSColor *strikeColor = [[attributes objectForKey: NSStrikethroughColorAttributeName]
+                colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+        NSUInteger strikeColorIdx = strikeStyle != NSUnderlineStyleNone && strikeColor != nil
+                ? [colors indexOfObject: strikeColor] : NSNotFound;
+        if (strikeStyle != currentStrikeStyle || strikeColorIdx != currentStrikeColorIdx) {
+            // The end of the style ends its color too.
+            if (currentStrikeStyle != NSUnderlineStyleNone)
+                [self appendCString: "\\strike0 "];
+            if (strikeStyle == NSUnderlineStyleDouble)
+                [self appendCString: "\\striked1 "];
+            else if (strikeStyle != NSUnderlineStyleNone)
+                [self appendCString: "\\strike "]; // RTF has no other style
+            if (strikeColorIdx != NSNotFound)
+                [self appendCString: [[NSString stringWithFormat: @"\\strikec%lu ", (unsigned long) strikeColorIdx] UTF8String]];
+            currentStrikeStyle = strikeStyle;
+            currentStrikeColorIdx = strikeColorIdx;
+        }
+
+        int level = MAX([[attributes objectForKey: NSSuperscriptAttributeName] intValue], -INT_MAX);
         if (level != currentLevel) {
             NSString *control = @"\\nosupersub ";
             if (level == 1 || level == -1)
@@ -323,7 +349,9 @@
             currentLevel = level;
         }
 
-        int offset = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue] * 2;
+        // Rounded down, as observed on macOS 26.
+        CGFloat halfPoints = floor([[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue] * 2);
+        int offset = fmax(-INT_MAX, fmin(INT_MAX, halfPoints));
         if (offset != currentOffset) {
             NSString *control = [NSString stringWithFormat: offset < 0 ? @"\\dn%d " : @"\\up%d ", abs(offset)];
             [self appendCString: [control UTF8String]];

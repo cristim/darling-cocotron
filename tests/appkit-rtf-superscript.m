@@ -61,6 +61,8 @@ int main(void) {
         reads("a\\up10 b\\nosupersub c", nil, @5, nil, @5);
         reads("a\\up10 b\\plain c", nil, @5, nil, nil);
         reads("a{\\up10\\super b}c", @1, @5, nil, nil);
+        reads("a\\up6 b\\up- c", nil, @3, nil, @6);
+        reads("a{\\super- b}c", @1, nil, nil, nil);
 
         writes("superscript", @1, nil, nil);
         writes("subscript", @-1, nil, nil);
@@ -69,6 +71,7 @@ int main(void) {
         writes("raised", nil, @5, @5);
         writes("lowered", nil, @-5, @-5);
         writes("raised by a fraction", nil, @2.3, @2);
+        writes("lowered by a fraction", nil, @-2.3, @-2.5);
         writes("raised by half a point", nil, @2.5, @2.5);
         writes("raised superscript", @1, @5, @5);
     }
