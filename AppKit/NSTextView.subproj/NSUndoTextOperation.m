@@ -180,8 +180,11 @@
         (selectedRange.location == NSMaxRange(_replacementRange)) &&
         (affectedRange.location == replacementRange.location)) {
         if (replacementRange.length > 0) {
-            // Extending the replacement range - new text is just added
-            _replacementRange.length += replacementRange.length;
+            // New text is added, or takes the place of the end of what was typed (marked text, an accent).
+            if (NSMaxRange(affectedRange) != NSMaxRange(_replacementRange) ||
+                affectedRange.length > _replacementRange.length)
+                return NO;
+            _replacementRange.length += replacementRange.length - affectedRange.length;
             return YES;
         } else {
             // First try to shorten the replacement range (we're deleting some
