@@ -5248,17 +5248,23 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     [self _askToCloseByUser];
 }
 
-- (void) _askToCloseByUser {
+- (BOOL) _allowsCloseByUser {
     id<NSWindowDelegate> delegate = [self delegate];
     if ([delegate respondsToSelector: @selector(windowShouldClose:)]) {
         if (![delegate windowShouldClose: self]) {
-            return;
+            return NO;
         }
     } else if ([self respondsToSelector: @selector(windowShouldClose:)]) {
         if (![(id<NSWindowDelegate>) self windowShouldClose: self]) {
-            return;
+            return NO;
         }
     }
+    return YES;
+}
+
+- (void) _askToCloseByUser {
+    if (![self _allowsCloseByUser])
+        return;
 
     NSWindowController *wc = [self windowController];
     NSDocument *document = [wc document];
@@ -5625,13 +5631,17 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 // QUIRK: it clicks the button that has the Escape key as its key equivalent, so Escape also cancels a dialog while a text field has
 // the focus. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test: tests/appkit-modal-escape.m
 - (void) cancelOperation: (id) sender {
-    // The button can send this command itself.
+    [self _clickCancelButton];
+}
+
+- (BOOL) _clickCancelButton {
+    // The button can send -cancelOperation: itself.
     if (NS_EXTRA(NSWindow, self)->_cancelsWithButton)
-        return;
+        return YES;
     [[self retain] autorelease];
     NS_EXTRA(NSWindow, self)->_cancelsWithButton = YES;
     @try {
-        [self performKeyEquivalent: [NSEvent keyEventWithType: NSKeyDown
+        return [self performKeyEquivalent: [NSEvent keyEventWithType: NSKeyDown
                                                      location: NSZeroPoint
                                                 modifierFlags: 0
                                                     timestamp: [NSDate timeIntervalSinceReferenceDate]
