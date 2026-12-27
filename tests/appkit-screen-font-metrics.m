@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework CoreGraphics -framework CoreText -framework ApplicationServices
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Screen fonts, whole-pixel layout and pair kerning. A layout manager that uses screen fonts lays
