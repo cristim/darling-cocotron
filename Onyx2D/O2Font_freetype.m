@@ -19,6 +19,7 @@
 #import FT_TRUETYPE_TABLES_H
 #import FT_OUTLINE_H
 #import FT_ADVANCES_H
+#import FT_SIZES_H
 #import FT_MULTIPLE_MASTERS_H
 #import FT_SFNT_NAMES_H
 #import FT_TRUETYPE_IDS_H
@@ -746,7 +747,7 @@ static double normalizedWidthOfFace(int width) {
 }
 
 // CTFontSymbolicTraits bits (CTFont.h) of a face, from its fontconfig slant, weight, width and 'post' fixed-pitch flag.
-static uint32_t symbolicTraitsOfFace(int slant, int weight, int width, BOOL isFixedPitch) {
+static uint32_t symbolicTraitsOfFace(int slant, int weight, int width, BOOL isFixedPitch, BOOL hasColor) {
     uint32_t traits = 0;
     if (slant == FC_SLANT_ITALIC || slant == FC_SLANT_OBLIQUE)
         traits |= 1 << 0; // kCTFontTraitItalic
@@ -758,6 +759,8 @@ static uint32_t symbolicTraitsOfFace(int slant, int weight, int width, BOOL isFi
         traits |= 1 << 6; // kCTFontTraitCondensed
     if (isFixedPitch)
         traits |= 1u << 10; // kCTFontTraitMonoSpace
+    if (hasColor)
+        traits |= 1u << 13; // kCTFontTraitColorGlyphs
     return traits;
 }
 
@@ -846,6 +849,7 @@ static NSArray *copyInstalledFaces(NSString *family, NSString *postScriptName, N
     FcObjectSetAdd(objects, FC_WIDTH);
     FcObjectSetAdd(objects, FC_SPACING);
     FcObjectSetAdd(objects, FC_LANG);
+    FcObjectSetAdd(objects, FC_COLOR);
 
     for (int i = 0; i < filterCount; i++) {
         if (values[i] != nil)
@@ -881,6 +885,8 @@ static NSArray *copyInstalledFaces(NSString *family, NSString *postScriptName, N
         if (fonts != NULL) {
             int slant = FC_SLANT_ROMAN, weight = FC_WEIGHT_REGULAR, width = FC_WIDTH_NORMAL;
             int spacing = FC_PROPORTIONAL;
+            FcBool color = FcFalse;
+            FcPatternGetBool(fonts->fonts[i], FC_COLOR, 0, &color);
             FcPatternGetInteger(fonts->fonts[i], FC_SLANT, 0, &slant);
             FcPatternGetInteger(fonts->fonts[i], FC_WEIGHT, 0, &weight);
             FcPatternGetInteger(fonts->fonts[i], FC_WIDTH, 0, &width);
@@ -898,7 +904,7 @@ static NSArray *copyInstalledFaces(NSString *family, NSString *postScriptName, N
                 if (!needsSlant)
                     faceSlant = 0;
             }
-            [face setObject: [NSNumber numberWithUnsignedInt: symbolicTraitsOfFace(slant, weight, width, isFixedPitch)]
+            [face setObject: [NSNumber numberWithUnsignedInt: symbolicTraitsOfFace(slant, weight, width, isFixedPitch, color)]
                      forKey: @"symbolicTraits"];
             [face setObject: [NSNumber numberWithDouble: normalizedWeightOfFace(weight)]
                      forKey: @"weight"];
@@ -1133,7 +1139,7 @@ static bool fontconfigLanguage(const char *tag, char *out, size_t size) {
 }
 
 // A color font can have no outline, or an empty one, for its glyphs (bitmap
-// emoji, layered color glyphs); this renderer only draws outlines.
+// emoji, layered color glyphs).
 static BOOL O2FontFaceHasOutlines(FT_Face face, const uint32_t *codePoints,
                                   size_t count) {
     for (size_t index = 0; index < count; ++index) {
@@ -1177,7 +1183,7 @@ static O2Font_freetype *copyCoveringFont(FT_Face face, NSString *sourcePath,
 
 O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
                                            size_t count, FT_Face baseFace,
-                                           const char *language) {
+                                           const char *language, BOOL preferColor) {
     if (codePoints == NULL || count == 0)
         return nil;
 
@@ -1235,12 +1241,12 @@ O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
     // The answer to a query is kept: sorting every installed font, and opening
     // faces until one covers the text, took milliseconds for each text with a
     // character its font lacks, every time the text was laid out.
-    NSMutableString *query = [NSMutableString stringWithFormat: @"%s|%d|%d|%d|%s|",
+    NSMutableString *query = [NSMutableString stringWithFormat: @"%s|%d|%d|%d|%s|%d|",
             baseFace != NULL && baseFace->family_name != NULL ? baseFace->family_name : "",
             baseFace != NULL && (baseFace->style_flags & FT_STYLE_FLAG_BOLD) != 0,
             baseFace != NULL && (baseFace->style_flags & FT_STYLE_FLAG_ITALIC) != 0,
             baseFace != NULL && FT_IS_FIXED_WIDTH(baseFace),
-            hasLanguage ? fcLanguage : ""];
+            hasLanguage ? fcLanguage : "", preferColor != NO];
     for (size_t index = 0; index < count; ++index)
         [query appendFormat: @"%x,", codePoints[index]];
     id found;
@@ -1263,9 +1269,9 @@ O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
         return nil;
     }
     FcDefaultSubstitute(pattern);
-    // The best match can be a color bitmap font (some emoji fonts cover
-    // symbols such as U+2699), which this renderer cannot draw: take the first
-    // font, in fontconfig's order, that has every code point as outlines.
+    // The best match can be a color bitmap font for a symbol that is text by
+    // default (some emoji fonts cover U+2699), or the other way round: take the
+    // first font, in fontconfig's order, of the wanted kind, then of the other.
     FcCharSet *required = NULL; // owned by the pattern
     FcPatternGetCharSet(pattern, FC_CHARSET, 0, &required);
     FcResult result;
@@ -1278,12 +1284,13 @@ O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
     FT_Face face = NULL;
     NSString *sourcePath = nil;
     int sourceFaceIndex = 0;
-    for (int candidate = 0; candidate < candidates->nfont && face == NULL; ++candidate) {
-        FcPattern *font = candidates->fonts[candidate];
+    for (int attempt = 0; attempt < 2 * candidates->nfont && face == NULL; ++attempt) {
+        BOOL wantsColor = (attempt < candidates->nfont) == (preferColor != NO);
+        FcPattern *font = candidates->fonts[attempt % candidates->nfont];
         FcBool outline = FcTrue, color = FcFalse;
         FcPatternGetBool(font, FC_OUTLINE, 0, &outline);
         FcPatternGetBool(font, FC_COLOR, 0, &color);
-        if (!outline)
+        if (wantsColor ? !color : !outline)
             continue;
         // FcFontSort lists every installed font, and opening a face reads its
         // file: skip the ones fontconfig knows lack a code point.
@@ -1308,7 +1315,9 @@ O2FontRef O2FontCreateWithCodePointCoverage(const uint32_t *codePoints,
         BOOL covers = FT_Select_Charmap(face, FT_ENCODING_UNICODE) == 0;
         for (size_t index = 0; covers && index < count; ++index)
             covers = FT_Get_Char_Index(face, codePoints[index]) != 0;
-        if (covers && color)
+        if (covers && wantsColor)
+            covers = face->num_fixed_sizes > 0; // not layered outlines or SVG
+        else if (covers && color)
             covers = O2FontFaceHasOutlines(face, codePoints, count);
         if (covers) {
             sourceFaceIndex = faceIndex;
@@ -1547,16 +1556,20 @@ static NSString *resolveFontFile(Class cls, NSString *name, int *faceIndex) {
         NSLog(@"FT_Select_Charmap(%d) failed", _ftEncoding);
     }
 
-    if (!(face->face_flags & FT_FACE_FLAG_SCALABLE)) {
+    if (!FT_IS_SCALABLE(face) && !FT_HAS_COLOR(face)) {
         NSLog(@"FreeType font face %s is not scalable",
               face->family_name != NULL ? face->family_name : "(unknown)");
     }
 
-    // Bitmap-only faces have no design units; keep derived metrics finite.
-    _unitsPerEm = face->units_per_EM != 0 ? (O2Float) face->units_per_EM
-                                          : 1000.0f;
-    _ascent = face->ascender;
-    _descent = face->descender;
+    // FreeType leaves the metrics of a face without outlines at 0, but reports the glyph advances of its 'hmtx'
+    // table: take the units those are in, and the other metrics, from the tables of the font.
+    TT_Header *head = face->units_per_EM == 0 ? FT_Get_Sfnt_Table(face, FT_SFNT_HEAD) : NULL;
+    TT_HoriHeader *hhea = head != NULL ? FT_Get_Sfnt_Table(face, FT_SFNT_HHEA) : NULL;
+    BOOL fromTables = hhea != NULL && head->Units_Per_EM != 0;
+    // Other bitmap-only faces have no design units; keep derived metrics finite.
+    _unitsPerEm = fromTables ? head->Units_Per_EM : face->units_per_EM != 0 ? face->units_per_EM : 1000;
+    _ascent = fromTables ? hhea->Ascender : face->ascender;
+    _descent = fromTables ? hhea->Descender : face->descender;
     _leading = 0;
     _capHeight = 0;
     _xHeight = 0;
@@ -1580,10 +1593,13 @@ static NSString *resolveFontFile(Class cls, NSString *name, int *faceIndex) {
     TT_Postscript *post = FT_Get_Sfnt_Table(face, FT_SFNT_POST);
     _italicAngle = post != NULL ? (O2Float) ((int32_t) post->italicAngle / 65536.0) : 0;
     _stemV = 0;
-    _bbox.origin.x = face->bbox.xMin;
-    _bbox.origin.y = face->bbox.yMin;
-    _bbox.size.width = face->bbox.xMax - face->bbox.xMin;
-    _bbox.size.height = face->bbox.yMax - face->bbox.yMin;
+    FT_BBox bbox = face->bbox;
+    if (fromTables)
+        bbox = (FT_BBox) { head->xMin, head->yMin, head->xMax, head->yMax };
+    _bbox.origin.x = bbox.xMin;
+    _bbox.origin.y = bbox.yMin;
+    _bbox.size.width = bbox.xMax - bbox.xMin;
+    _bbox.size.height = bbox.yMax - bbox.yMin;
     _numberOfGlyphs = face->num_glyphs;
     _advances = NULL;
     _lazyAdvances = NULL;
@@ -1601,6 +1617,7 @@ static NSString *resolveFontFile(Class cls, NSString *name, int *faceIndex) {
     [_variation release];
     glyphCacheFree(_glyphCache);
     _glyphCache = NULL;
+    [_colorGlyphs release];
     [_macRomanEncoding release];
     [_macExpertEncoding release];
     [_winAnsiEncoding release];
@@ -1816,8 +1833,135 @@ static NSString *variationAxisName(FT_Face face, FT_UInt nameID) {
     }
 }
 
+// Loads the colour bitmap of a glyph into the glyph slot, from the smallest strike for at least that many pixels per
+// em, else from the largest. Returns the index of the strike, or -1 when there is no bitmap. rect gets its place in
+// font units. The caller holds the font lock.
+static int loadColorBitmap(O2Font_freetype *self, FT_Face face, O2Glyph glyph, O2Float pixelsPerEm,
+                           FT_Int32 flags, O2Rect *rect)
+{
+    int strike = -1;
+
+    if (face == NULL || !FT_HAS_COLOR(face))
+        return -1;
+    for (int i = 0; i < face->num_fixed_sizes; i++) {
+        FT_Pos size = face->available_sizes[i].y_ppem;
+        FT_Pos best = strike < 0 ? 0 : face->available_sizes[strike].y_ppem;
+        if (size > 0 && (strike < 0 || (best < pixelsPerEm * 64 ? size > best : size < best && size >= pixelsPerEm * 64)))
+            strike = i;
+    }
+    if (strike < 0 || (self->_colorSize == NULL && FT_New_Size(face, &self->_colorSize) != 0))
+        return -1;
+
+    // While a strike is selected FreeType gives its bitmap for unscaled loads too, in place of the outline: select it in
+    // a size of its own. The glyph slot belongs to the face and stays.
+    FT_Size size = face->size;
+    FT_Activate_Size(self->_colorSize);
+    FT_Error error = FT_Select_Size(face, strike);
+    if (error == 0)
+        error = FT_Load_Glyph(face, glyph, FT_LOAD_COLOR | flags);
+    FT_Activate_Size(size);
+    if (error != 0)
+        return -1;
+
+    FT_GlyphSlot slot = face->glyph;
+    if (slot->format != FT_GLYPH_FORMAT_BITMAP || slot->bitmap.pixel_mode != FT_PIXEL_MODE_BGRA ||
+        slot->bitmap.width == 0 || slot->bitmap.rows == 0)
+        return -1;
+    O2Float unit = O2FontGetUnitsPerEm(self) * 64.0 / face->available_sizes[strike].y_ppem;
+    *rect = O2RectMake(slot->bitmap_left * unit, (slot->bitmap_top - (O2Float) slot->bitmap.rows) * unit,
+                       slot->bitmap.width * unit, slot->bitmap.rows * unit);
+    return strike;
+}
+
+- (BOOL) hasColorBitmaps {
+    return _face != NULL && FT_HAS_COLOR(_face) && _face->num_fixed_sizes > 0;
+}
+
+- (BOOL) hasColorBitmapForGlyph: (O2Glyph) glyph {
+    O2Rect rect;
+    @synchronized(self) {
+        return loadColorBitmap(self, _face, glyph, INFINITY, FT_LOAD_BITMAP_METRICS_ONLY, &rect) >= 0;
+    }
+}
+
+static void releaseColorBitmap(void *info, const void *data, size_t size) {
+    free(info);
+}
+
+- (O2FreeTypeColorGlyph *) copyColorGlyph: (O2Glyph) glyph pixelsPerEm: (O2Float) pixelsPerEm {
+    enum { COLOR_GLYPH_CACHE_LIMIT = 128 };
+    O2Rect rect;
+
+    @synchronized(self) {
+        int strike = loadColorBitmap(self, _face, glyph, pixelsPerEm, FT_LOAD_BITMAP_METRICS_ONLY, &rect);
+        if (strike < 0)
+            return nil;
+
+        // Drawing an image reads four pixels of it for each one drawn, so a picture of twice the size or more would
+        // lose detail: it is halved, averaging the pixels, until it is smaller than that.
+        size_t width = _face->glyph->bitmap.width, height = _face->glyph->bitmap.rows;
+        O2Float tooLarge = 2 * pixelsPerEm * rect.size.height / O2FontGetUnitsPerEm(self);
+        unsigned halvings = 0;
+        for (size_t rows = height; rows > 1 && rows >= tooLarge; rows = (rows + 1) / 2)
+            halvings++;
+
+        NSString *key = [[NSString alloc] initWithFormat: @"%u %d %u", glyph, strike, halvings];
+        O2FreeTypeColorGlyph *result = [[_colorGlyphs objectForKey: key] retain];
+        uint8_t *pixels = result == nil ? malloc(width * height * 4) : NULL;
+        if (pixels == NULL || loadColorBitmap(self, _face, glyph, pixelsPerEm, 0, &rect) < 0) {
+            free(pixels);
+            [key release];
+            return result;
+        }
+        const FT_Bitmap *bitmap = &_face->glyph->bitmap;
+        for (size_t y = 0; y < height; y++)
+            memcpy(pixels + y * width * 4, bitmap->buffer + (ptrdiff_t) y * bitmap->pitch, width * 4);
+
+        for (unsigned i = 0; i < halvings; i++) {
+            size_t halfWidth = (width + 1) / 2, halfHeight = (height + 1) / 2;
+            for (size_t y = 0; y < halfHeight; y++) {
+                const uint8_t *row = pixels + 2 * y * width * 4;
+                const uint8_t *next = 2 * y + 1 < height ? row + width * 4 : row;
+                for (size_t x = 0; x < halfWidth; x++) {
+                    size_t left = 2 * x * 4, right = 2 * x + 1 < width ? left + 4 : left;
+                    for (int c = 0; c < 4; c++)
+                        pixels[(y * halfWidth + x) * 4 + c] =
+                                (row[left + c] + row[right + c] + next[left + c] + next[right + c] + 2) / 4;
+                }
+            }
+            width = halfWidth;
+            height = halfHeight;
+        }
+
+        O2ColorSpaceRef space = O2ColorSpaceCreateDeviceRGB();
+        O2DataProviderRef provider =
+                O2DataProviderCreateWithData(pixels, pixels, width * height * 4, releaseColorBitmap);
+        result = [[O2FreeTypeColorGlyph alloc] init];
+        result->rect = rect;
+        result->image = O2ImageCreate(width, height, 8, 32, width * 4, space,
+                                      kO2ImageAlphaPremultipliedFirst | kO2BitmapByteOrder32Little, provider, NULL,
+                                      YES, kO2RenderingIntentDefault);
+        O2DataProviderRelease(provider);
+        O2ColorSpaceRelease(space);
+        // The image finds its bytes on first use, without a lock: make that now, before threads share it.
+        [result->image directBytes];
+        if ([_colorGlyphs count] >= COLOR_GLYPH_CACHE_LIMIT)
+            [_colorGlyphs removeAllObjects];
+        if (_colorGlyphs == nil)
+            _colorGlyphs = [[NSMutableDictionary alloc] init];
+        [_colorGlyphs setObject: result forKey: key];
+        [key release];
+        return result;
+    }
+}
+
 - (O2Rect) boundingRectForGlyph: (O2Glyph) glyph {
     @synchronized(self) {
+        O2Rect rect;
+        // Only for a font without outlines: macOS takes the bounds of an Apple colour font from its outline table.
+        if (_face->units_per_EM == 0 &&
+            loadColorBitmap(self, _face, glyph, INFINITY, FT_LOAD_BITMAP_METRICS_ONLY, &rect) >= 0)
+            return rect;
         if (FT_Load_Glyph(_face, glyph,
                           FT_LOAD_NO_SCALE | FT_LOAD_IGNORE_TRANSFORM) != 0)
             return O2RectMake(0, 0, 0, 0);
@@ -2592,6 +2736,15 @@ O2FreeTypeCachedGlyph *O2FontFreeTypeRasterizeGlyphLocked(
             return nil;
         return owned ? [hit autorelease] : [[hit retain] autorelease];
     }
+}
+
+@end
+
+@implementation O2FreeTypeColorGlyph
+
+- (void) dealloc {
+    O2ImageRelease(image);
+    [super dealloc];
 }
 
 @end
