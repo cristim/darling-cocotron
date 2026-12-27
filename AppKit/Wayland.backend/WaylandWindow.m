@@ -689,9 +689,11 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     WaylandWindow *parent = tooltip ? tooltipParent : menu ? [_display popupParentForWindow: self]
                           : genericPopup ? [_display popupParentForGenericPopup: self] : nil;
     _genericPopup = genericPopup && parent != nil;
-    // A menu opened before its parent's first configure is mapped when that configure arrives
-    // (-[WaylandDisplay mapPopupsWaitingForParent]), as a popup of that parent.
-    _popupWaitingForParent = parent != nil && !parent->_configured;
+    // A menu or child window ordered in before its parent has contents is mapped when it has
+    // (-[WaylandDisplay mapPopupsWaitingForParent]), as a popup of that parent: a compositor may never configure a
+    // popup that was made before its parent was mapped (Sway does not).
+    _popupWaitingForParent = parent != nil &&
+                             (!parent->_configured || ![(CGSWindowWayland *) parent->_cgsWindow hasContentsOnSurface]);
     if (_popupWaitingForParent)
         return;
     if (parent == nil && !tooltip && !menu && !_remappingForRole && [self mapWouldTakeFocusFromOthers]) {
@@ -699,6 +701,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
         return;
     }
     _mapDeferred = NO;
+    _popupDismissed = NO;
     _surfaceGeneration++;
     _configureUpdatePending = NO;
     // A window that macOS defines as belonging to another window is shown attached to it, at the offset it asked for,
@@ -845,7 +848,8 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 
 // Unmapping an xdg surface requires a new configure sequence before it can be
 // shown again, so the role objects are destroyed and created again on show.
-- (BOOL) isPopupWaitingForParent { return _popupWaitingForParent; }
+- (BOOL) isPopupWaitingForParent { return _popupWaitingForParent && !_popupDismissed; }
+- (void) allowDismissedPopup { _popupDismissed = NO; }
 
 // Hidden with its parent, which stays ordered in: shown again after the parent's next first configure
 // (-[WaylandDisplay mapPopupsWaitingForParent]).
@@ -867,6 +871,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     _shouldBeMapped = NO;
     _mapDeferred = NO;
     _popupWaitingForParent = NO;
+    _popupDismissed = NO;
     _keyRequested = NO;
     _pendingActivationReports = 0;
     if (!_mapped)
@@ -985,6 +990,11 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     WaylandWindow *other = otherNumber != 0 ? (WaylandWindow *) [WaylandWindow windowWithWindowNumber: otherNumber] : nil;
     if ([other isKindOfClass: [WaylandWindow class]] && other != self)
         [_cgsWindow orderToplevelAbove: other->_cgsWindow];
+    else if (otherNumber == 0 && _activated) {
+        // The compositor already shows it in front, with its child windows above it.
+        [_cgsWindow orderToplevelAbove: nil];
+        [[_delegate childWindows] makeObjectsPerformSelector: @selector(_parentWindowDidActivate:) withObject: _delegate];
+    }
 }
 
 - (void) placeBelowWindow: (NSInteger) otherNumber {
@@ -1989,6 +1999,12 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
         if (_subsurfaceOwner != nil)
             [_display performAfterRunLoopPassTarget: self action: @selector(ownerLostDeferred:) object: [NSNumber numberWithUnsignedInteger: _surfaceGeneration] other: nil];
         break;
+    case kCGSToplevelEventContentsShown:
+        [_display performAfterRunLoopPassTarget: _display
+                                         action: @selector(mapPopupsWaitingForParent)
+                                         object: nil
+                                          other: nil];
+        break;
     case kCGSToplevelEventPreferredScaleChanged:
         [self scheduleScaleUpdate];
         break;
@@ -2116,7 +2132,17 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
     if (!_mapped || _surfaceGeneration != [generation unsignedIntegerValue])
         return;
     // Dismissing a tool tip must not cancel menu tracking.
-    if ([tooltip boolValue] || _genericPopup)
+    if (_genericPopup && [[_delegate parentWindow] _platformWindow] == _popupParent) {
+        // Only the application orders a child window out, but Sway dismisses the popups of a window that loses the focus.
+        // It comes back after the next change of the focus, not before: a compositor may dismiss it each time.
+        NSArray *children = [_display genericPopupsOfParent: self];
+        [self unmap];
+        [self waitForParent];
+        _popupDismissed = YES;
+        for (WaylandWindow *child in children)
+            if ([[[child delegate] parentWindow] _platformWindow] == self)
+                [child waitForParent];
+    } else if ([tooltip boolValue] || _genericPopup)
         [self unmap];
     else
         [_display cancelPopupMenus];
@@ -2304,6 +2330,9 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
 
     BOOL activationChanged = _pendingActivated != _activated;
     BOOL activated = _pendingActivated;
+    if (activationChanged) {
+        [_display performAfterDispatchTarget: _display action: @selector(mapDismissedPopups) object: nil other: nil];
+    }
     // The compositor answered a request for the focus without activating the window (it may refuse, or give the
     // focus elsewhere): the window no longer awaits the activation. The first configure only maps the window.
     if (!firstConfigure && !activated) {
