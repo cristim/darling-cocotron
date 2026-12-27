@@ -540,3 +540,4 @@ int main(void)
     puts("textview editing api: PASS");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

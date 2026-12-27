@@ -52,3 +52,4 @@ int main(void) {
     printf("PASS: NSTextField labelWithAttributedString\n");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation
