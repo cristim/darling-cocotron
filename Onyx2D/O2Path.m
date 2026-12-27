@@ -323,6 +323,10 @@ static int _countYCrossingFromPointToCurve(O2Point point, O2Point curveFromPoint
 {
     int count = 0;
 
+    // such a curve encloses nothing (observed on macOS 26.7.3)
+    if (!isfinite(tan1.x) || !isfinite(tan1.y) || !isfinite(tan2.x) || !isfinite(tan2.y))
+        return 0;
+
     // No need to test if there no chance of any crossing
     O2Float minY =
             MIN(MIN(curveFromPoint.y, curveToPoint.y), MIN(tan1.y, tan2.y));

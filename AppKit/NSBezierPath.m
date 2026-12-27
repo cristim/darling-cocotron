@@ -895,16 +895,19 @@ static int numberOfPointsForOperator(int op) {
     return count;
 }
 
-// Based on http://softsurfer.com/Archive/algorithm_0103/algorithm_0103.htm
-
 - (int) countYCrossingFromPoint: (NSPoint) point
                     toCurveFrom: (CGPoint) fromPoint
                              to: (CGPoint) toPoint
                            tan1: (CGPoint) tan1
                            tan2: (CGPoint) tan2
 {
+    // such a curve encloses nothing (observed on macOS 26.7.3)
+    if (!isfinite(tan1.x) || !isfinite(tan1.y) || !isfinite(tan2.x) || !isfinite(tan2.y))
+        return 0;
     return [self countYCrossingFromPoint: point toCurveFrom: fromPoint to: toPoint tan1: tan1 tan2: tan2 cuts: 0];
 }
+
+// Based on http://softsurfer.com/Archive/algorithm_0103/algorithm_0103.htm
 
 - (BOOL) containsPoint: (NSPoint) point {
     if ([self isEmpty]) {
