@@ -5599,7 +5599,19 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 // window reaches a delegate that implements the action, never the window's next responder, and a direct call or
 // tryToPerform: of the action reaches neither. Black-box observation on macOS 26.7.3 and 10.14.4 (tier 2).
 // Test: tests/appkit-responder-cancel-operation.m
+// QUIRK: it clicks the button that has the Escape key as its key equivalent, so Escape also cancels a dialog while a text field has
+// the focus. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test: tests/appkit-modal-escape.m
 - (void) cancelOperation: (id) sender {
+    [self performKeyEquivalent: [NSEvent keyEventWithType: NSKeyDown
+                                                 location: NSZeroPoint
+                                            modifierFlags: 0
+                                                timestamp: [NSDate timeIntervalSinceReferenceDate]
+                                             windowNumber: [self windowNumber]
+                                                  context: nil
+                                               characters: @"\e"
+                              charactersIgnoringModifiers: @"\e"
+                                                isARepeat: NO
+                                                  keyCode: 53]];
 }
 
 - (void) insertTab: (id) sender {
