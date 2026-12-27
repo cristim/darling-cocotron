@@ -501,6 +501,8 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
 - (void) completeSubwindowsAfterParentCommit: (NSArray *) pendingUnsets {
     for (WaylandSubWindow *child in pendingUnsets)
         [child completeAfterParentCommit: YES];
+    for (NSValue *value in _subwindows)
+        [(WaylandSubWindow *) [value pointerValue] parentSurfaceCommitted];
 }
 - (id) willCommitParentSurface {
     return [self preparePendingSubwindowsFlushingStackIfNeeded: YES];
@@ -2428,6 +2430,11 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
                       order: 0
                       modes: [NSArray arrayWithObjects: NSDefaultRunLoopMode, NSModalPanelRunLoopMode,
                                                         NSEventTrackingRunLoopMode, nil]];
+}
+
+// The window of the window system, for -[NSWindow windowRef]
+- (CGSWindow *) cgsWindow {
+    return _cgsWindow;
 }
 
 @end

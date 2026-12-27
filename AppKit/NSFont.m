@@ -968,6 +968,22 @@ static const CGFloat NSFontDefaultScreenIntegerAdvancementsLimit = 16;
     if (substitute == NULL)
         return nil;
 
+    // CoreText answers with a font even where none has the characters.
+    NSString *wanted = [string substringWithRange: range];
+    unichar *characters = malloc(range.length * sizeof(*characters));
+    CGGlyph *glyphs = malloc(range.length * sizeof(*glyphs));
+    bool covered = false;
+    if (characters != NULL && glyphs != NULL) {
+        [wanted getCharacters: characters];
+        covered = CTFontGetGlyphsForCharacters(substitute, characters, glyphs, range.length);
+    }
+    free(characters);
+    free(glyphs);
+    if (!covered) {
+        CFRelease(substitute);
+        return nil;
+    }
+
     NSFont *result = nil;
     if (substitute == base || CFEqual(substitute, base)) {
         result = font;
@@ -1095,6 +1111,15 @@ static const CGFloat NSFontDefaultScreenIntegerAdvancementsLimit = 16;
 - (CGFloat) defaultLineHeightForFont {
     CTFontRef font = NS_EXTRA(NSFont, self)->_ctFont;
     return floor(CTFontGetAscent(font) + 0.5) + floor(CTFontGetDescent(font) + 0.5) + floor(CTFontGetLeading(font) + 0.5);
+}
+
+// Not declared by AppKit's headers; OpenSwiftUI sends it to fonts, CoreText's included. The line height without the leading.
+// -defaultLineHeightForFont does not use it: an application's category may replace it with one that asks a layout manager.
+// Evidence: black-box observation on macOS 26.7.3 (tier 2) of five fonts at five sizes.
+// Test: tests/appkit-font-line-height.m
+- (CGFloat) lineHeight {
+    CTFontRef font = NS_EXTRA(NSFont, self)->_ctFont;
+    return floor(CTFontGetAscent(font) + 0.5) + floor(CTFontGetDescent(font) + 0.5);
 }
 
 - (BOOL) isFixedPitch {

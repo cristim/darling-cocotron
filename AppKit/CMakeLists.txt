@@ -179,6 +179,7 @@ set(AppKit_sources
 	nib.subproj/NSIBHelpConnector.m
 
 	NSTextFieldCell.m
+	NSFocusStack.m
 	NSFormCell.m
 	NSStepperCell.m
 	NSDatePicker.m
@@ -658,6 +659,7 @@ set(AppKit_resources
 	SystemSymbols/network-workgroup-symbolic.svg SystemSymbols/network-workgroup-symbolic.svg
 	SystemSymbols/window-new-symbolic.svg SystemSymbols/window-new-symbolic.svg
 	SystemSymbols/format-text-rich-symbolic.svg SystemSymbols/format-text-rich-symbolic.svg
+	SystemSymbols/audio-headphones-symbolic.svg SystemSymbols/audio-headphones-symbolic.svg
 	SystemSymbols/avatar-default-symbolic.svg SystemSymbols/avatar-default-symbolic.svg
 	SystemSymbols/edit-clear-symbolic.svg SystemSymbols/edit-clear-symbolic.svg
 	SystemSymbols/format-text-bold-symbolic.svg SystemSymbols/format-text-bold-symbolic.svg
@@ -689,6 +691,10 @@ set(AppKit_resources
 	SystemSymbols/media-skip-forward-symbolic.svg SystemSymbols/media-skip-forward-symbolic.svg
 	SystemSymbols/go-top-symbolic.svg SystemSymbols/go-top-symbolic.svg
 	SystemSymbols/go-last-symbolic.svg SystemSymbols/go-last-symbolic.svg
+	SystemSymbols/camera-photo-symbolic.svg SystemSymbols/camera-photo-symbolic.svg
+	SystemSymbols/go-home-symbolic.svg SystemSymbols/go-home-symbolic.svg
+	SystemSymbols/object-rotate-left-symbolic.svg SystemSymbols/object-rotate-left-symbolic.svg
+	SystemSymbols/object-rotate-right-symbolic.svg SystemSymbols/object-rotate-right-symbolic.svg
 	SystemSymbols/COPYING.Adwaita SystemSymbols/COPYING.Adwaita
 
 	SystemSymbols/LICENSE.Tabler SystemSymbols/LICENSE.Tabler

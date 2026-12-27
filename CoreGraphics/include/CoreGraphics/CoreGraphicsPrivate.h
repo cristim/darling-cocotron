@@ -142,6 +142,8 @@ extern CGError _CGSWindowSetStyle(CGSConnectionID cid, CGSWindowID wid, uint32_t
 // Names the window that owns the window (0 for none; see -[CGSWindow setOwnerWindow:]). Takes effect when the window is next
 // ordered in, or at once for a window that is shown and can be attached to the new owner.
 extern CGError _CGSWindowSetOwner(CGSConnectionID cid, CGSWindowID wid, CGSWindowID owner);
+// Whether the window would be attached to the other one if that one were shown and owned it (see -[CGSWindow canAttachToOwnerWindow:])
+extern bool _CGSWindowCanAttach(CGSConnectionID cid, CGSWindowID wid, CGSWindowID owner);
 
 // What the window system tells about the windows, on the thread that runs the main run loop.
 // kCGSWindowEventBounds: the window's content rectangle in global coordinates (y down) changed.
@@ -269,6 +271,12 @@ extern CGError CGSGetDisplayModeDescriptionOfLength(CGDirectDisplayID display, i
 extern CGError CGSGetCurrentCursorLocation(CGSConnectionID connection, CGPoint *location);
 extern uint32_t CGSInputButtonState(int button);
 
+/* Private font calls that applications look up by name (the Cairo Quartz font backend does). */
+extern void CGFontGetGlyphsForUnichars(CGFontRef font, const UniChar *characters, CGGlyph *glyphs, size_t count);
+extern CGPathRef CGFontGetGlyphPath(CGFontRef font, const CGAffineTransform *textTransform, int unknown, CGGlyph glyph);
+// Count of backend display modes matching CGSGetCurrentDisplayMode/CGSGetDisplayModeDescriptionOfLength.
+extern CGError CGSGetNumberOfDisplayModes(CGDirectDisplayID display, int *count);
+
 /* Whether font smoothing is disabled for the current user. */
 extern bool CGFontRenderingGetFontSmoothingDisabled(void);
 
@@ -295,6 +303,10 @@ extern CFDataRef _CGSDisplayCopyEDID(CGDirectDisplayID display);
 // The name the window system gives the display's output (a description or a connector name), or NULL; the
 // caller releases it.
 extern CFStringRef _CGSDisplayCopyOutputName(CGDirectDisplayID display);
+// The display's UUID (the caller releases it), the same in every process, or NULL for no display; and the display of
+// such a UUID, or 0. ColorSync gives them to programs (CGDisplayCreateUUIDFromDisplayID).
+extern CFUUIDRef _CGSDisplayCopyUUID(CGDirectDisplayID display);
+extern CGDirectDisplayID _CGSDisplayForUUID(CFUUIDRef uuid);
 // Keys of the dictionary a display's color description uses. Values are CFNumbers. Luminances use
 // the color-management protocol's units (minimum luminance is scaled by 10000); absent keys mean
 // the compositor did not report them.
@@ -909,6 +921,9 @@ extern int32_t CGColorSpaceGetType(CGColorSpaceRef space);
 // (CFEqual), or spaces of one model with the same ICC data. False when only one
 // of them is NULL.
 extern bool CGColorSpaceEqualToColorSpace(CGColorSpaceRef space1, CGColorSpaceRef space2);
+// The same, for the standard-range forms of the two spaces: sRGB equals extended
+// sRGB, but not linear sRGB. Two NULL spaces are equal.
+extern bool CGColorSpaceEqualToColorSpaceIgnoringRange(CGColorSpaceRef space1, CGColorSpaceRef space2);
 // The description ('desc' tag) of the space's ICC profile, or NULL when it has
 // no profile or the profile has no readable description.
 extern CFStringRef CGColorSpaceCopyICCProfileDescription(CGColorSpaceRef space);
@@ -953,7 +968,6 @@ extern CGSize CGContextGetPatternPhase(CGContextRef context);
 extern bool CGContextGetAlphaIsShape(CGContextRef context);
 extern void *CGContextGetSoftMask(CGContextRef context);
 extern void CGContextSetSoftMask(CGContextRef context, void *softMask);
-extern float CGContextGetEDRTargetHeadroom(CGContextRef context);
 extern void *CGContextGetContentToneMappingInfo(CGContextRef context);
 extern CGColorSpaceRef CGContextGetFillColorSpace(CGContextRef context);
 extern CGColorSpaceRef CGContextGetStrokeColorSpace(CGContextRef context);
