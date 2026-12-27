@@ -3064,7 +3064,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
         return;
     }
 
-    if (![extra->_undoTyping isLatestUndoAction] ||
+    if ([extra->_undoTyping undoManager] != [self undoManager] || ![extra->_undoTyping isLatestUndoAction] ||
         ![extra->_undoTyping coalesceAffectedRange: range
                                   replacementRange: replacement
                                      selectedRange: marked ? NSMakeRange(NSMaxRange(range), 0) : [self selectedRange]
@@ -5798,7 +5798,10 @@ enum {
     NSString *string = [pasteboard stringForType: type];
     if (string == nil)
         return NO;
+    // This is a step of its own, not typing.
+    [self breakUndoCoalescing];
     [self insertText: string];
+    [self breakUndoCoalescing];
     return YES;
 }
 

@@ -47,9 +47,15 @@ static void expect(const char *what, NSTextView *view, NSString *string, BOOL ca
 }
 @end
 
-@interface Other : NSObject
+@interface Other : NSObject {
+@public
+    NSUndoManager *manager;
+}
 @end
 @implementation Other
+- (NSUndoManager *) undoManagerForTextView: (NSTextView *) view {
+    return manager;
+}
 - (void) undoOther: (id) sender {
 }
 @end
@@ -178,6 +184,30 @@ int main(void) {
         [[view undoManager] undo];
         endEvent();
         expect("deleted elsewhere", view, @"axbcd", YES, NO);
+
+        view = createView([NSTextView class], @"ab", NSMakeRange(1, 0));
+        [view setDelegate: (id) other];
+        other->manager = [[NSUndoManager new] autorelease];
+        commit(view, @"x");
+        other->manager = [[NSUndoManager new] autorelease];
+        commit(view, @"y");
+        undoAndRedo("another undo manager", view, @"axb", @"axyb");
+
+        NSPasteboard *pasteboard = [NSPasteboard pasteboardWithName: @"appkit-textview-marked-undo"];
+        [pasteboard clearContents];
+        [pasteboard setString: @"p" forType: NSPasteboardTypeString];
+        view = createView([NSTextView class], @"ab", NSMakeRange(1, 0));
+        commit(view, @"x");
+        [view readSelectionFromPasteboard: pasteboard type: NSPasteboardTypeString];
+        endEvent();
+        commit(view, @"y");
+        expect("read from a pasteboard", view, @"axpyb", YES, NO);
+        [[view undoManager] undo];
+        endEvent();
+        expect("typed after reading", view, @"axpb", YES, NO);
+        [[view undoManager] undo];
+        endEvent();
+        expect("reading", view, @"axb", YES, NO);
 
         AccentView *accent = createView([AccentView class], @"abc", NSMakeRange(1, 0));
         for (int i = 0; i < 3; i++) {
