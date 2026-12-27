@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 // Copyright (C) 2026 Darling contributors
 // The NSFontWidth constants hold the single-precision values macOS 26.7.3 holds, widened to CGFloat, and are compared bit for bit
 // (the kCTFontWidth constants of CoreText are double-precision ones). They are weak imports for a deployment target before macOS 13.

@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 /*
  * NSGlyph is a 32-bit type on every architecture. Programs hold glyphs in arrays of it, so everything that fills or
  * reads such an array has to step by four bytes, and must leave what follows the array alone.

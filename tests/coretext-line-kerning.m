@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework CoreText
 // Copyright (C) 2026 Darling contributors
 //
 // The kerning and tracking attributes add their value after each glyph of a line. Kerning 0 only switches the pair kerning of the
