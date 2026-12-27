@@ -574,7 +574,7 @@ static CGFloat toolbarGapWidth(const BOOL *visible, const BOOL *isFlexible, NSUI
         [image setCachedSeparately: YES];
         [image lockFocus];
         [item drawInRect: [self bounds]];
-        [[NSColor blackColor] setStroke];
+        [[NSColor blackColor] setFill];
         NSFrameRect(frame);
         [image unlockFocus];
 
