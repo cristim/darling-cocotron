@@ -248,6 +248,8 @@
     NSUInteger currentBackgroundColorIdx = NSNotFound;
     NSUInteger currentUnderlineColorIdx = NSNotFound;
     NSInteger currentUnderlineStyle = NSUnderlineStyleNone;
+    int currentLevel = 0;
+    int currentOffset = 0; // half points
 
     // Pass 2 : output the text & attributes
     location = _range.location;
@@ -308,6 +310,24 @@
                 break;
             }
             currentUnderlineStyle = underlineStyle;
+        }
+
+        int level = [[attributes objectForKey: NSSuperscriptAttributeName] intValue];
+        if (level != currentLevel) {
+            NSString *control = @"\\nosupersub ";
+            if (level == 1 || level == -1)
+                control = level > 0 ? @"\\super " : @"\\sub ";
+            else if (level != 0)
+                control = [NSString stringWithFormat: level > 0 ? @"\\super%d " : @"\\sub%d ", abs(level)];
+            [self appendCString: [control UTF8String]];
+            currentLevel = level;
+        }
+
+        int offset = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue] * 2;
+        if (offset != currentOffset) {
+            NSString *control = [NSString stringWithFormat: offset < 0 ? @"\\dn%d " : @"\\up%d ", abs(offset)];
+            [self appendCString: [control UTF8String]];
+            currentOffset = offset;
         }
 
         if (color) {

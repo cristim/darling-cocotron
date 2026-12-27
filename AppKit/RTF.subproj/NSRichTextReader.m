@@ -396,6 +396,13 @@ static inline void flushPreviousString(NSRichTextReader *self) {
     return [[[NSTextAttachment alloc] initWithFileWrapper: wrapper] autorelease];
 }
 
+// Whether a number follows the letters of the current control word.
+- (BOOL) _controlHasNumber {
+    NSUInteger end = NSMaxRange(_letterRange);
+    return end < _length &&
+           (_bytes[end] == '-' || (_bytes[end] >= '0' && _bytes[end] <= '9'));
+}
+
 - (void) processControlWithArgValue: (int) argument {
     NSRange save = _range;
     flushPreviousString(self);
@@ -422,8 +429,8 @@ static inline void flushPreviousString(NSRichTextReader *self) {
     } else if ([self isEqualToString: @"plain"]) {
         // \plain resets the character formatting: the font returns to the
         // default font and size (dropping bold and italic), and underline,
-        // strikethrough and the text color are removed. Paragraph attributes
-        // are left alone.
+        // strikethrough, the text color, superscript and baseline offset are
+        // removed. Paragraph attributes are left alone.
         // Cocoa's default font for rich text is Helvetica 12, not the
         // system font.
         [_currentAttributes setObject: [NSFont fontWithName: @"Helvetica"
@@ -433,6 +440,28 @@ static inline void flushPreviousString(NSRichTextReader *self) {
         [_currentAttributes removeObjectForKey: NSUnderlineColorAttributeName];
         [_currentAttributes removeObjectForKey: NSStrikethroughStyleAttributeName];
         [_currentAttributes removeObjectForKey: NSForegroundColorAttributeName];
+        [_currentAttributes removeObjectForKey: NSSuperscriptAttributeName];
+        [_currentAttributes removeObjectForKey: NSBaselineOffsetAttributeName];
+    } else if ([self isEqualToString: @"super"] ||
+               [self isEqualToString: @"sub"]) {
+        // Cocoa's number is the level, 1 without one.
+        int level = [self isEqualToString: @"sub"] ? -argument : argument;
+        [_currentAttributes setObject: [NSNumber numberWithInt: level]
+                               forKey: NSSuperscriptAttributeName];
+    } else if ([self isEqualToString: @"nosupersub"]) {
+        [_currentAttributes removeObjectForKey: NSSuperscriptAttributeName];
+    } else if ([self isEqualToString: @"up"] ||
+               [self isEqualToString: @"dn"]) {
+        // Half points; 6 points without a number, as observed on macOS 26.
+        CGFloat offset = [self _controlHasNumber] ? argument / 2. : 6;
+        if ([self isEqualToString: @"dn"])
+            offset = -offset;
+        if (offset != 0)
+            [_currentAttributes setObject: [NSNumber numberWithDouble: offset]
+                                   forKey: NSBaselineOffsetAttributeName];
+        else
+            [_currentAttributes
+                    removeObjectForKey: NSBaselineOffsetAttributeName];
     } else if ([self isEqualToString: @"ul"]) {
         [_currentAttributes
                 setObject: [NSNumber numberWithInteger: NSUnderlineStyleSingle]
