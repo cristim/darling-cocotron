@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework CoreData
 // NSObjectController, NSArrayController and NSTreeController in entity mode: the managed object context, the entity
 // name, the fetch predicate, the default fetch request, fetchWithRequest:merge:error:, fetch: and the fetch at
 // awakeFromNib (also on a real array controller, with and without an entity name), a context without an entity name,

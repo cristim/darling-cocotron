@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 /*
  This file is part of Darling.
 
