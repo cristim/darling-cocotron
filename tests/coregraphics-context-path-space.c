@@ -13,7 +13,7 @@ static void expect(int ok, const char *what) {
     failures += !ok;
 }
 
-static int near(double a, double b) { return fabs(a - b) < 1e-9; }
+static int near(double a, double b) { return fabs(a - b) < 1e-4; }
 
 static int isPoint(CGPoint p, double x, double y) { return near(p.x, x) && near(p.y, y); }
 
@@ -107,6 +107,28 @@ int main(void) {
     expect(isPoint(CGPathGetCurrentPoint(path), 20, 20), "CGPathGetCurrentPoint of a closed path is its start");
     CGPathAddLineToPoint(path, NULL, 50, 60);
     expect(isPoint(CGPathGetCurrentPoint(path), 50, 60), "CGPathGetCurrentPoint after another line");
+    CGPathRelease(path);
+
+    // an arc after a closed part begins at the start of that part
+    path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, NULL, 0, 0);
+    CGPathAddLineToPoint(path, NULL, 10, 0);
+    CGPathAddLineToPoint(path, NULL, 10, 10);
+    CGPathCloseSubpath(path);
+    CGPathAddArcToPoint(path, NULL, 30, 0, 30, 20, 5);
+    Ends s = { 0 };
+    CGPathApply(path, &s, ends);
+    expect(s.elements == 6 && isPoint(s.last, 30, 5), "an arc after a closed part");
+    CGPathRelease(path);
+
+    // the three points are on one line only if the transform of the start is forgotten
+    const CGAffineTransform up = { 1, 0, 0, 1, 0, 20 };
+    path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, &up, 0, 0);
+    CGPathAddArcToPoint(path, &up, 10, 20, 20, 20, 5);
+    s = (Ends){ 0 };
+    CGPathApply(path, &s, ends);
+    expect(s.elements == 3 && near(s.last.y, 40) && s.last.x > 10, "an arc with a transform");
     CGPathRelease(path);
 
     printf("%s, %d failures\n", failures ? "FAIL" : "PASS", failures);

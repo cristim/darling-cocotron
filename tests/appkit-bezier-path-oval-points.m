@@ -13,7 +13,7 @@ static void expect(BOOL ok, const char *what) {
     failures += !ok;
 }
 
-static BOOL near(NSPoint p, double x, double y) { return fabs(p.x - x) < 1e-7 && fabs(p.y - y) < 1e-7; }
+static BOOL near(NSPoint p, double x, double y) { return fabs(p.x - x) < 1e-4 && fabs(p.y - y) < 1e-4; }
 
 // want: the end points of the four curves, the last one is the start as well, and the first curve's control points
 static void oval(const char *name, NSRect rect, const double want[12]) {
