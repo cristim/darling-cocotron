@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreData
 #import <Foundation/Foundation.h>
 #import <CoreData/CoreData.h>
 #include <stdio.h>

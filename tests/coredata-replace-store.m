@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreData -lsqlite3
 #import <Foundation/Foundation.h>
 #import <CoreData/CoreData.h>
 #include <sqlite3.h>
