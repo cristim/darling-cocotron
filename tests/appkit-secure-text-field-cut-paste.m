@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The field editor of a secure text field refuses to copy: copy: leaves the pasteboard alone. cut: removes the
