@@ -3134,3 +3134,54 @@ NSString *const NSImageNameTouchBarCloseTemplate = @"NSTouchBarCloseTemplate";
 }
 
 @end
+
+#if __OBJC2__ && __BLOCKS__
+@implementation NSImage (NSItemProvider)
+
+// QUIRK: only the types of image files are listed, not public.image, so a provider that has registered nothing more
+// specific cannot give an image. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test:
+// tests/appkit-image-item-provider.m
++ (NSArray<NSString *> *) readableTypeIdentifiersForItemProvider {
+    return [self imageTypes];
+}
+
+// QUIRK: data that is not an image gives NSItemProviderUnavailableCoercionError. Undocumented; black-box observation on
+// macOS 26.7.3 (tier 2). Test: tests/appkit-image-item-provider.m
++ (instancetype) objectWithItemProviderData: (NSData *) data
+                             typeIdentifier: (NSString *) typeIdentifier
+                                      error: (NSError **) outError
+{
+    NSImage *image = [[[self alloc] initWithData: data] autorelease];
+    if (image == nil && outError != NULL)
+        *outError = [NSError errorWithDomain: NSItemProviderErrorDomain
+                                        code: NSItemProviderUnavailableCoercionError
+                                    userInfo: nil];
+    return image;
+}
+
+// Highest fidelity first, as documented: TIFF holds every representation, JPEG has no transparency. macOS lists more
+// types, and in another order.
++ (NSArray<NSString *> *) writableTypeIdentifiersForItemProvider {
+    return [NSArray arrayWithObjects: @"public.tiff", @"public.png", @"public.jpeg", nil];
+}
+
+- (NSProgress *) loadDataWithTypeIdentifier: (NSString *) typeIdentifier
+           forItemProviderCompletionHandler: (void (^)(NSData *, NSError *)) completionHandler
+{
+    NSData *data = [self TIFFRepresentation];
+    if (data != nil && ![typeIdentifier isEqualToString: @"public.tiff"]) {
+        NSBitmapImageFileType type = [typeIdentifier isEqualToString: @"public.png"] ? NSPNGFileType : NSJPEGFileType;
+        data = [[NSBitmapImageRep imageRepWithData: data] representationUsingType: type
+                                                                       properties: [NSDictionary dictionary]];
+    }
+    NSError *error = nil;
+    if (data == nil)
+        error = [NSError errorWithDomain: NSItemProviderErrorDomain
+                                    code: NSItemProviderItemUnavailableError
+                                userInfo: nil];
+    completionHandler(data, error);
+    return nil;
+}
+
+@end
+#endif /* __OBJC2__ && __BLOCKS__ */
