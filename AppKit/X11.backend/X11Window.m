@@ -1528,6 +1528,10 @@ static void X11WindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *ev
     return [NSArray arrayWithObjects: _subWindowOrder count: _subWindowOrderCount];
 }
 
+- (void) subWindowsDidChange {
+    [(CGSWindowX11 *) _cgsWindow childWindowsDidChange];
+}
+
 - (void) forgetSubWindow: (id) subwindow {
     NSUInteger kept = 0;
     for (NSUInteger i = 0; i < _subWindowOrderCount; i++)
@@ -1541,6 +1545,11 @@ static void X11WindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *ev
     [self settleVisual];
     return [[[X11SubWindow alloc] initWithParentWindow: self
                                                  frame: frame] autorelease];
+}
+
+// The window of the window system, for -[NSWindow windowRef]
+- (CGSWindow *) cgsWindow {
+    return _cgsWindow;
 }
 
 @end

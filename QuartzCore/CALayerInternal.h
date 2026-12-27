@@ -26,6 +26,14 @@
 @class CATransition;
 
 @interface CALayer (Internal)
+// The layer stands for a window of its own (UIKit's sheets): nothing in it
+// shows outside its bounds, whatever masksToBounds says.
+- (void) _setOwnSurface: (BOOL) value;
+// Whether rendering keeps the contents inside the bounds.
+- (BOOL) _clipsContents;
+// cornerRadius as drawn: a layer that stands for a window has the window's
+// corners unless it sets its own.
+- (CGFloat) _renderedCornerRadius;
 // The layer's local time for a time of its superlayer (CAMediaTiming).
 - (CFTimeInterval) _localTimeForParentTime: (CFTimeInterval) time;
 // The copy of the layer tree taken when the running transition was added, and

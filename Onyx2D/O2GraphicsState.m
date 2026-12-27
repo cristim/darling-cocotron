@@ -63,6 +63,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     _style = NULL;
     _shouldAntialiasFonts = YES;
     _focusRingColor = nil;
+    _edrTargetHeadroom = 1.0f;
     return self;
 }
 
@@ -264,7 +265,8 @@ O2AffineTransform O2GStateUserSpaceTransform(O2GState *self) {
 // transform rotates or skews is no rectangle any more, so the box around it is what CGContextConvertRectToDeviceSpace and
 // CGContextConvertRectToUserSpace give (as CGRectApplyAffineTransform does). A null rectangle (an origin at infinity) stays null.
 static O2Rect boundsOfTransformedRect(O2Rect rect, O2AffineTransform transform) {
-    if (isinf(rect.origin.x) || isinf(rect.origin.y))
+    // So does the infinite rectangle, whose corners would overflow.
+    if (isinf(rect.origin.x) || isinf(rect.origin.y) || rect.size.width >= CGFLOAT_MAX || rect.size.height >= CGFLOAT_MAX)
         return rect;
     O2Float minX = O2RectGetMinX(rect), minY = O2RectGetMinY(rect);
     O2Float maxX = O2RectGetMaxX(rect), maxY = O2RectGetMaxY(rect);
@@ -331,6 +333,12 @@ void O2GStateAddClipToMask(O2GState *self, O2Image *image, O2Rect rect) {
     [self->_clipState addMask: image
                        inRect: rect
                     transform: self->_deviceSpaceTransform];
+}
+
+void O2GStateSetSoftMask(O2GState *self, O2Image *image, O2Rect rect,
+                         O2AffineTransform transform)
+{
+    [self->_clipState setSoftMask: image inRect: rect transform: transform];
 }
 
 O2ColorRef O2GStateStrokeColor(O2GState *self) {
