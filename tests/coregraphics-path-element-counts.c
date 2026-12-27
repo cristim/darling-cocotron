@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Copyright (C) 2026 Darling Developers
 //
 // CGPathGetNumberOfElements, CGPathGetNumberOfPoints and CGPathApplyWithBlock2, which are not in the public

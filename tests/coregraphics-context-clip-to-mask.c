@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // CGContextClipToMask on a bitmap context: which samples of the mask image let a fill through,

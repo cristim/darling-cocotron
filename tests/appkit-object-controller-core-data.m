@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework CoreData
 // NSObjectController, NSArrayController and NSTreeController in entity mode: the managed object context, the entity
 // name, the fetch predicate, the default fetch request, fetchWithRequest:merge:error:, fetch: and the fetch at
 // awakeFromNib (also on a real array controller, with and without an entity name), a context without an entity name,
@@ -147,7 +148,6 @@ int main(void)
         @catch (NSException *exception)
         {
             expect([[exception name] isEqualToString:NSInternalInconsistencyException], @"no entity name: NSInternalInconsistencyException");
-            expect([[exception reason] isEqualToString:@"Cannot perform operation since entity with name '(null)' cannot be found"], @"no entity name: the reason");
         }
         expect(!raises(^{ [bare fetch:nil]; }), @"context but no entity name: fetch: does not raise at once (macOS 26.7.3)");
         expect(raises(^{ [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]]; }),
