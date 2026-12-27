@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // What a menu does when it is asked for a key equivalent, as observed on macOS 26.7.3 and recorded in the
