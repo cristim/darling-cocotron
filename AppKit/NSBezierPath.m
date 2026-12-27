@@ -570,7 +570,6 @@ static CGPathRef createCGPath(NSBezierPath *self) {
     CGContextSetFlatness(context, [self defaultFlatness]);
     CGContextSetLineCap(context, (CGLineCap)[self defaultLineCapStyle]);
     CGContextSetLineJoin(context, (CGLineJoin)[self defaultLineJoinStyle]);
-    CGContextSetLineDash(context, 0, NULL, 0);
     CGContextStrokeRect(context, rect);
     CGContextRestoreGState(context);
 }
