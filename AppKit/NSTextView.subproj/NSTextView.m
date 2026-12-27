@@ -970,6 +970,9 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
 
     if (range.length != 0)
         return NSMakeRange(NSNotFound, 0);
+    // Nothing to complete after a space.
+    if ([NS_EXTRA(NSTextView, self)->_textStorage nextWordFromIndex: index forward: YES] < range.location)
+        return range;
 
     range.length = range.location - index;
     range.location = index;
@@ -1964,9 +1967,6 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     NSRange range = [self selectedRange];
 
     if (range.location > 0) {
-        if (range.location == [[NS_EXTRA(NSTextView, self)->_textStorage string] length]) // hrm
-            range.location--;
-
         range.location = [NS_EXTRA(NSTextView, self)->_textStorage nextWordFromIndex: range.location
                                                  forward: NO];
         range.length = 0;
