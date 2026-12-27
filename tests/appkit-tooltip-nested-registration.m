@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 // An external driver on the test's own display moves the pointer to each TARGET.
 #import <AppKit/AppKit.h>
