@@ -33,7 +33,7 @@ static NSString *asked;
 }
 @end
 
-static NSString *const text = @"one two\nthree four five\nsix";
+static NSString *text = @"one two\nthree four five\nsix";
 
 static AskedView *createView(NSWindow *window, NSRange selection)
 {
@@ -125,6 +125,16 @@ int main(void)
         checkCommand(@"transpose:", end, @"{25, 2} \"xi\"", @"one two\nthree four five\nsxi");
         checkCommand(@"transpose:", start, nil, nil);
         checkCommand(@"transpose:", word, nil, nil);
+        checkCommand(@"transpose:", NSMakeRange(7, 0), @"{5, 2} \"ow\"", @"one tow\nthree four five\nsix");
+        text = @"a\U0001F600b";
+        checkCommand(@"transpose:", NSMakeRange(1, 0), @"{0, 3} \"\U0001F600a\"", @"\U0001F600ab");
+        checkCommand(@"transpose:", NSMakeRange(4, 0), @"{1, 3} \"b\U0001F600\"", @"ab\U0001F600");
+        text = @"a.b c-d don't  x";
+        checkCommand(@"deleteWordBackward:", NSMakeRange(3, 0), @"{0, 3} \"\"", @" c-d don't  x");
+        checkCommand(@"deleteWordBackward:", NSMakeRange(7, 0), @"{6, 1} \"\"", @"a.b c- don't  x");
+        checkCommand(@"deleteWordBackward:", NSMakeRange(15, 0), @"{8, 7} \"\"", @"a.b c-d x");
+        checkCommand(@"deleteWordForward:", NSMakeRange(3, 0), @"{3, 2} \"\"", @"a.b-d don't  x");
+        checkCommand(@"deleteWordForward:", NSMakeRange(8, 0), @"{8, 5} \"\"", @"a.b c-d   x");
     }
     if (failures == 0)
         printf("PASS\n");
