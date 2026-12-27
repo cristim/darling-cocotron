@@ -828,8 +828,8 @@ O2PathRef O2PathCreateCopyByStrokingPath(O2PathRef self,
                     outline.n_points = outline.n_contours = 0;
                     FT_Stroker_Export(stroker, &outline);
                     O2StrokeOutput output = {path, origin, scale, transform, NO};
-                    FT_Outline_Funcs functions = {ELFCALLS_STRIP(O2StrokeMove), ELFCALLS_STRIP(O2StrokeLine),
-                        ELFCALLS_STRIP(O2StrokeQuad), ELFCALLS_STRIP(O2StrokeCubic), 0, 0};
+                    FT_Outline_Funcs functions = {O2StrokeMove, O2StrokeLine,
+                        O2StrokeQuad, O2StrokeCubic, 0, 0};
                     if (FT_Outline_Decompose(&outline, &functions, &output))
                         return nil;
                     if (output.contour)
@@ -846,23 +846,6 @@ O2PathRef O2PathCreateCopyByStrokingPath(O2PathRef self,
         }
         if (skipped && O2PathIsEmpty(path))
             return nil;
-<<<<<<< 8e58ab8ce
-        if (count != 0) {
-            if (FT_Outline_New(library, count, contours, &outline))
-                return nil;
-            allocated = YES;
-            outline.n_points = outline.n_contours = 0;
-            FT_Stroker_Export(stroker, &outline);
-            O2StrokeOutput output = {path, origin, scale, transform, NO};
-            FT_Outline_Funcs functions = {O2StrokeMove, O2StrokeLine,
-                O2StrokeQuad, O2StrokeCubic, 0, 0};
-            if (FT_Outline_Decompose(&outline, &functions, &output))
-                return nil;
-            if (output.contour)
-                O2PathCloseSubpath(path);
-        }
-=======
->>>>>>> refs/lane/apple-bump/stroked5
         const O2Point *outputPoints = O2PathPoints(path);
         for (size_t i = 0; i < O2PathNumberOfPoints(path); i++)
             if (!isfinite(outputPoints[i].x) || !isfinite(outputPoints[i].y))
