@@ -1,4 +1,3 @@
-// CFLAGS: -framework Foundation -framework CoreData
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // NSManagedObject validation, from the documented contract:
@@ -131,7 +130,7 @@ int main(void) {
         CHECK([error code] == NSValidationMissingMandatoryPropertyError);
         CHECK([[[error userInfo] objectForKey:NSValidationKeyErrorKey] isEqual:@"label"]);
         CHECK([[error userInfo] objectForKey:NSValidationObjectErrorKey] == box);
-        CHECK([[error localizedDescription] isEqualToString:@"%{PROPERTY}@ needs a value."]);
+        CHECK([[error localizedDescription] isEqualToString:@"Nothing is entered for %{PROPERTY}@."]);
         CHECK(hookCalls == 1);
         CHECK(![box validateValue:&nothing forKey:@"label" error:NULL]);
         CHECK(hookCalls == 2);

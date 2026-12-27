@@ -47,7 +47,7 @@ NSString *const NSValidationValueErrorKey = @"NSValidationErrorValue";
 static NSString *DarlingValidationDescription(NSInteger code) {
     switch (code) {
     case NSValidationMissingMandatoryPropertyError:
-        return @"%{PROPERTY}@ needs a value.";
+        return @"Nothing is entered for %{PROPERTY}@.";
     case NSValidationRelationshipLacksMinimumCountError:
         return @"%{PROPERTY}@ has fewer items than it needs.";
     case NSValidationRelationshipExceedsMaximumCountError:
