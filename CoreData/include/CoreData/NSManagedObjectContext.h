@@ -24,7 +24,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <dispatch/dispatch.h>
 
 @class NSSet, NSMutableSet, NSNotification, NSUndoManager, NSMapTable;
-@class NSManagedObject, NSManagedObjectID, NSFetchRequest, NSPersistentStore,
+@class NSManagedObject, NSManagedObjectID, NSFetchRequest, NSPersistentStore, NSPropertyDescription,
         NSPersistentStoreCoordinator, NSPersistentStoreRequest;
 
 COREDATA_EXPORT NSString *const NSManagedObjectContextObjectsDidChangeNotification;
@@ -94,6 +94,9 @@ typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
     NSString *_transactionAuthor;
     NSQueryGenerationToken *_queryGenerationToken;
     BOOL _shouldDeleteInaccessibleFaults;
+    // The state of its own. An i386 or ppc subclass is compiled with the size of Apple's class, so the instance must
+    // not grow beyond it.
+    struct _NSManagedObjectContextState *_state;
 }
 
 - (instancetype)initWithConcurrencyType:(NSManagedObjectContextConcurrencyType)type;
@@ -118,6 +121,11 @@ typedef NS_ENUM(NSUInteger, NSManagedObjectContextConcurrencyType) {
 // Recorded with the changes of a save in the persistent history; there is no persistent history yet.
 @property(nullable, copy) NSString *transactionAuthor;
 @property(nonatomic) BOOL shouldDeleteInaccessibleFaults;
+// Asked when a fault whose row is gone is first used: YES deletes the object and empties it, NO makes the use
+// raise NSObjectInaccessibleException. The base class returns shouldDeleteInaccessibleFaults.
+- (BOOL) shouldHandleInaccessibleFault: (NSManagedObject *) fault
+                           forObjectID: (NSManagedObjectID *) objectID
+                   triggeredByProperty: (nullable NSPropertyDescription *) property;
 // The query generation the context reads from: nil when the context is not pinned.
 @property(nullable, nonatomic, readonly, retain) NSQueryGenerationToken *queryGenerationToken;
 - (BOOL) setQueryGenerationFromToken: (NSQueryGenerationToken *) generation error: (NSError **) error;

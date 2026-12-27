@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework ApplicationServices
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Licensed under the MIT license, the same as the rest of this project.
@@ -100,6 +101,9 @@ int main(void) {
         CHECK(DarlingPortalHostPathForGuestPath(@"/Users/someone") == nil);
         CHECK([DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/home/x/") isEqual: @"/home/x"]);
         CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/a/../b") == nil);
+        CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/a/../\u0301b") == nil);
+        CHECK(DarlingPortalHostPathForGuestPath(
+                      [@"/Volumes/SystemRoot/a" stringByAppendingFormat: @"%C\u0301", (unichar) 0]) == nil);
         CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot") == nil);
 
         // Save panel.
@@ -112,6 +116,8 @@ int main(void) {
         options = request[@"options"];
         CHECK([request[@"method"] isEqual: @"SaveFile"]);
         CHECK([options[@"current_name"] isEqual: @"Untitled.txt"]);
+        [save setNameFieldStringValue: @"a/\u0301b.txt"];
+        CHECK([DarlingPortalRequestForPanel(save)[@"options"][@"current_name"] isEqual: @"a:\u0301b.txt"]);
         CHECK(options[@"multiple"] == nil && options[@"directory"] == nil);
         filters = options[@"filters"];
         CHECK([filters count] == 2);

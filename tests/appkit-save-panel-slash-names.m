@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework ApplicationServices
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The name field of NSSavePanel holds a display name, in which "/" is a character
@@ -72,6 +73,7 @@ int main(void) {
         expectSaved(directory, @"g:h", @"g/h", @"g:h");
         expectSaved(directory, @"Game (1/2)", @"Game (1/2)", @"Game (1:2)");
         expectSaved(directory, @"plain", @"plain", @"plain");
+        expectSaved(directory, @"i/\u0301j", @"i/\u0301j", @"i:\u0301j");
         expectListed(directory);
 
         [[NSFileManager defaultManager] removeItemAtPath: directory error: NULL];
