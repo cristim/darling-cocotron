@@ -35,8 +35,11 @@ extern struct elf_calls *_elfcalls;
 
 // NSView replaces the user CTM whenever it locks focus, so the scale goes in
 // the device transform, with Onyx2D's bottom-left to top-left flip.
-@interface PocketDrawingContext : O2Context_builtin_FT
+@interface PocketDrawingContext : O2Context_builtin_FT {
+    PocketWindow *_window; // not retained; the window clears it before it lets go of the context
+}
 - (id) initWithSurface: (O2Surface *) surface logicalSize: (NSSize) logicalSize;
+- (void) setWindow: (PocketWindow *) window;
 @end
 
 @implementation PocketDrawingContext
@@ -48,6 +51,17 @@ extern struct elf_calls *_elfcalls;
         O2ContextSetCTM(self, O2AffineTransformIdentity);
     }
     return self;
+}
+
+- (void) setWindow: (PocketWindow *) window {
+    _window = window;
+}
+
+// NSWindow caches its graphics context per thread, so -[PocketWindow cgContext] does not run before each
+// frame. Every focus lock (and so every frame drawn through a view) resets the clip, which gets here.
+- (void) clipToState: (O2ClipState *) clipState {
+    [_window waitForPresent];
+    [super clipToState: clipState];
 }
 @end
 
@@ -101,23 +115,34 @@ static int createSharedMemory(size_t size) {
     _frame.size.width = MAX(_frame.size.width, 1.0);
     _frame.size.height = MAX(_frame.size.height, 1.0);
     [_display windowCreated: self];
+    _presentQueue = dispatch_queue_create("Pocket present", DISPATCH_QUEUE_SERIAL);
+    _presenting = dispatch_group_create();
     return self;
 }
 
 - (void) dealloc {
     [self invalidate];
+    dispatch_release(_presentQueue);
+    dispatch_release(_presenting);
     [_display release];
     [_deviceDictionary release];
     [_title release];
     [super dealloc];
 }
 
+// An old context retained elsewhere must not keep a dangling unretained window pointer.
+- (void) releaseContext {
+    [(PocketDrawingContext *) _context setWindow: nil];
+    [_context release];
+    _context = nil;
+}
+
 - (void) invalidate {
     if (_invalidated)
         return;
+    [self waitForPresent];
     _invalidated = YES;
-    [_context release];
-    _context = nil;
+    [self releaseContext];
     [_delegate platformWindowDidInvalidateCGContext: self];
     _delegate = nil;
     struct pocket_window_id message = {[self number]};
@@ -241,8 +266,7 @@ static int createSharedMemory(size_t size) {
     if (NSEqualRects(frame, _frame))
         return;
     if (!NSEqualSizes(frame.size, _frame.size)) {
-        [_context release];
-        _context = nil;
+        [self releaseContext];
         [_delegate platformWindowDidInvalidateCGContext: self];
     }
     _frame = frame;
@@ -251,8 +275,7 @@ static int createSharedMemory(size_t size) {
 
 // The screen's scale or size changed.
 - (void) screenChanged {
-    [_context release];
-    _context = nil;
+    [self releaseContext];
     [_delegate platformWindowDidInvalidateCGContext: self];
     [self sendState];
     [_delegate display];
@@ -268,6 +291,8 @@ static int createSharedMemory(size_t size) {
 #pragma mark - Drawing
 
 - (O2Context *) cgContext {
+    // Not while a present still copies from it (a context fetched earlier waits in -clipToState:).
+    [self waitForPresent];
     if (_context == nil) {
         CGFloat scale = [_display scale];
         NSSize logical = NSMakeSize(ceil(_frame.size.width), ceil(_frame.size.height));
@@ -287,6 +312,7 @@ static int createSharedMemory(size_t size) {
                                                    bitmapInfo: kO2ImageAlphaPremultipliedFirst | kO2BitmapByteOrder32Little];
         O2ColorSpaceRelease(colorSpace);
         _context = [[PocketDrawingContext alloc] initWithSurface: surface logicalSize: logical];
+        [(PocketDrawingContext *) _context setWindow: self];
         [surface release];
     }
     return _context;
@@ -296,6 +322,7 @@ static int createSharedMemory(size_t size) {
 - (BOOL) ensureBufferWidth: (uint32_t) width height: (uint32_t) height {
     if (_pixels != NULL && _bufferWidth == width && _bufferHeight == height)
         return YES;
+    [self waitForPresent];
     if (_pixels != NULL)
         munmap(_pixels, _bufferSize);
     _pixels = NULL;
@@ -328,27 +355,46 @@ static int createSharedMemory(size_t size) {
     return YES;
 }
 
-- (void) present {
+- (void) waitForPresent {
+    dispatch_group_wait(_presenting, DISPATCH_TIME_FOREVER);
+}
+
+// Copies the surface rows into the shared buffer, which has no row padding.
+static void copyFrame(uint8_t *shared, const uint8_t *pixels, size_t width, size_t height, size_t stride) {
+    if (stride == width * 4)
+        memcpy(shared, pixels, width * height * 4);
+    else
+        for (size_t row = 0; row < height; row++)
+            memcpy(shared + row * width * 4, pixels + row * stride, width * 4);
+}
+
+// Takes what is to be presented: the surface's pixels and the message for the host, with the shared
+// buffer made to fit and the frame marked in flight. NO when there is nothing to present now.
+- (BOOL) takeFrame: (struct pocket_present *) message pixels: (const uint8_t **) pixels stride: (size_t *) stride {
     if (!_needsPresent || _busy || !_visible || _context == nil || _invalidated)
-        return;
+        return NO;
     O2Surface *surface = [_context surface];
     size_t width = O2SurfaceGetWidth(surface);
     size_t height = O2SurfaceGetHeight(surface);
-    size_t stride = O2SurfaceGetBytesPerRow(surface);
-    const uint8_t *pixels = O2SurfaceGetPixelBytes(surface);
-    if (pixels == NULL || ![self ensureBufferWidth: (uint32_t) width height: (uint32_t) height])
-        return;
-
-    if (stride == width * 4)
-        memcpy(_pixels, pixels, width * height * 4);
-    else
-        for (size_t row = 0; row < height; row++)
-            memcpy((uint8_t *) _pixels + row * width * 4, pixels + row * stride, width * 4);
-
-    struct pocket_present message = {[self number], 0, 0, (int32_t) width, (int32_t) height};
-    [_display send: POCKET_PRESENT bytes: &message length: sizeof(message)];
+    *stride = O2SurfaceGetBytesPerRow(surface);
+    *pixels = O2SurfaceGetPixelBytes(surface);
+    if (*pixels == NULL || ![self ensureBufferWidth: (uint32_t) width height: (uint32_t) height])
+        return NO;
+    *message = (struct pocket_present){[self number], 0, 0, (int32_t) width, (int32_t) height};
     _busy = YES;
     _needsPresent = NO;
+    return YES;
+}
+
+- (void) present {
+    [self waitForPresent];
+    struct pocket_present message;
+    const uint8_t *pixels;
+    size_t stride;
+    if (![self takeFrame: &message pixels: &pixels stride: &stride])
+        return;
+    copyFrame(_pixels, pixels, message.width, message.height, stride);
+    [_display send: POCKET_PRESENT bytes: &message length: sizeof(message)];
 }
 
 - (void) flushBuffer {
@@ -356,13 +402,46 @@ static int createSharedMemory(size_t size) {
         return;
     O2ContextFlush(_context);
     _needsPresent = YES;
+    _presentsAsync = NO;
     [self present];
     [_display updateKeyboard];
 }
 
+- (void) flushBufferAsync {
+    if (_context == nil)
+        return;
+    [self waitForPresent];
+    O2ContextFlush(_context);
+    _needsPresent = YES;
+    _presentsAsync = YES;
+    [self presentAsync];
+    // The first responder seldom changes while a game draws.
+    if (_asyncFlushes++ % 15 == 0)
+        [_display updateKeyboard];
+}
+
+- (void) presentAsync {
+    // When the host releases the last frame, -bufferReleased presents this one.
+    struct pocket_present message;
+    const uint8_t *pixels;
+    size_t stride;
+    if (![self takeFrame: &message pixels: &pixels stride: &stride])
+        return;
+    uint8_t *shared = _pixels;
+    PocketDisplay *display = [_display retain];
+    dispatch_group_async(_presenting, _presentQueue, ^{
+        copyFrame(shared, pixels, message.width, message.height, stride);
+        [display send: POCKET_PRESENT bytes: &message length: sizeof(message)];
+        [display release];
+    });
+}
+
 - (void) bufferReleased {
     _busy = NO;
-    [self present];
+    if (_presentsAsync)
+        [self presentAsync];
+    else
+        [self present];
 }
 
 @end
