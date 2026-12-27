@@ -3,6 +3,7 @@
 
  Licensed under the MIT license, the same as the rest of this project.
 */
+// CFLAGS: -framework Foundation -framework AppKit
 // -[NSWindow orderWindow:relativeTo:] with a window number orders the window directly above or below that
 // window, also when a window manager has put the two windows in frames of their own: the stacking request
 // must go to the windows the X server stacks together, not to the client windows inside the frames (which are
@@ -80,6 +81,19 @@ int main(void) {
         CHECK(indexOf(c) < indexOf(b), "c stays in front of b");
         CHECK(numberIndexOf(c) == numberIndexOf(a) + 1, "the window numbers list c directly below a");
 
+        // Windows that were never on the screen. Front to back: a, c, b.
+        NSWindow *d = makeWindow(@"order-d", 200);
+        NSWindow *e = makeWindow(@"order-e", 450);
+        [d orderWindow: NSWindowAbove relativeTo: [b windowNumber]];
+        spin(0.7);
+        CHECK(numberIndexOf(d) == numberIndexOf(b) - 1 && numberIndexOf(c) < numberIndexOf(d),
+              "a new window ordered above b sits directly above it");
+        [e orderWindow: NSWindowBelow relativeTo: [a windowNumber]];
+        spin(0.7);
+        CHECK(numberIndexOf(e) == numberIndexOf(a) + 1, "a new window ordered below a sits directly below it");
+
+        [d close];
+        [e close];
         [a close];
         [b close];
         [c close];

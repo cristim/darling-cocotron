@@ -1125,17 +1125,27 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
     _keyRequested = NO;
 }
 
+// A window manager chooses the place of a window as it maps it, so a window that was not shown is put next to
+// the other one after that.
+- (void) ensureMappedNextTo: (X11Window *) other mode: (CGSWindowOrderingMode) mode {
+    BOOL wasMapped = _mapped;
+
+    [self ensureMappedIfVisible];
+    if (!wasMapped && _mapped && other != nil)
+        [_cgsWindow orderWindow: mode relativeTo: other->_cgsWindow];
+}
+
 // Stacks this window directly above or below another top-level window, or in front of or behind all of them.
 // Ordering in front also applies the order by level (see -[CGSWindow orderToplevelAbove:]).
 - (void) placeAboveWindow: (NSInteger) otherNumber {
     X11Window *other = [X11Window windowWithWindowNumber: otherNumber];
-    [self ensureMappedIfVisible];
+    [self ensureMappedNextTo: other mode: kCGSOrderAbove];
     [_cgsWindow orderToplevelAbove: other != nil ? other->_cgsWindow : nil];
 }
 
 - (void) placeBelowWindow: (NSInteger) otherNumber {
     X11Window *other = [X11Window windowWithWindowNumber: otherNumber];
-    [self ensureMappedIfVisible];
+    [self ensureMappedNextTo: other mode: kCGSOrderBelow];
     [_cgsWindow orderToplevelBelow: other != nil ? other->_cgsWindow : nil];
 }
 
