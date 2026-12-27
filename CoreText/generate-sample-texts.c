@@ -61,10 +61,22 @@ static void sample(const char *language)
 {
     UErrorCode error = U_ZERO_ERROR;
     USet *index = exemplars(language, ULOCDATA_ES_INDEX, &error);
-    // Chinese: the characters only one of the two ways of writing has.
     USet *set = exemplars(language, ULOCDATA_ES_STANDARD, &error);
+    // Letters only names and loanwords have, which fonts for Chinese, Japanese and Korean lack.
+    if (strcmp(language, "fr") == 0)
+        uset_remove(set, 0xff);
+    if (strcmp(language, "fi") == 0) {
+        uset_remove(set, 0x161);
+        uset_remove(set, 0x17e);
+    }
+    // Chinese: the characters only one of the two ways of writing has.
     if (strncmp(language, "zh", 2) == 0)
         uset_removeAll(set, exemplars(strcmp(language, "zh-Hans") == 0 ? "zh-Hant" : "zh-Hans", ULOCDATA_ES_STANDARD, &error));
+    // Japanese: hiragana, then characters Chinese does not have.
+    if (strcmp(language, "ja") == 0) {
+        uset_removeAll(set, exemplars("zh-Hans", ULOCDATA_ES_STANDARD, &error));
+        uset_removeAll(set, exemplars("zh-Hant", ULOCDATA_ES_STANDARD, &error));
+    }
     static UChar32 letters[30000];
     int count = 0;
     for (int32_t i = 0; i < uset_getItemCount(set); i++) {
@@ -74,7 +86,7 @@ static void sample(const char *language)
             continue; // letters of several characters
         for (UChar32 c = start; c <= end; c++) {
             if ((U_GET_GC_MASK(c) & (U_GC_LU_MASK | U_GC_LL_MASK | U_GC_LO_MASK)) &&
-                !(strcmp(language, "ja") == 0 && uscript_getScript(c, &itemError) != USCRIPT_HIRAGANA) &&
+                !(strcmp(language, "ja") == 0 && uscript_getScript(c, &itemError) == USCRIPT_KATAKANA) &&
                 !(strcmp(language, "ko") == 0 && !isPlainSyllable(c)))
                 letters[count++] = c;
         }
@@ -86,6 +98,8 @@ static void sample(const char *language)
     }
     ucol_setStrength(collator, UCOL_TERTIARY);
     qsort(letters, count, sizeof(*letters), compare);
+    if (strcmp(language, "ja") == 0)
+        count = 8 * kLettersPerLine;
     int step = (count + kMostLetters - 1) / kMostLetters;
     UChar32 first = letters[0];
     for (int i = count - 1; i >= 0; i--) {

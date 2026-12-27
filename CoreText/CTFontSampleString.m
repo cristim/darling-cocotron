@@ -4,18 +4,19 @@
 #import "KTCoreTextInternal.h"
 #import <Foundation/Foundation.h>
 
-// The letters of a language: a short and a full sample. A font supports the language if it has the letters of the full one.
+// The letters of a language: a short and a full sample. A font supports the language if it has all of the full one but its
+// last line: digits, or more symbols.
 struct SampleText {
     NSString *language; // empty for symbols
     const char *shortText;
-    const char *fullText; // the last line has digits
+    const char *fullText;
 };
 
 // The next two tables are written by generate-sample-texts.c.
 static const struct SampleText samples[] = {
     { @"en", "Aa", "AaBbCcDdEeFfGgHhIiJj\nKkLlMmNnOoPpQqRrSsTt\nUuVvWwXxYyZz\n0123456789" },
     { @"ca", "Aa", "AaÀàBbCcÇçDdEeÉéÈèFf\nGgHhIiÍíÏïJjKkLlMmNn\nOoÓóÒòPpQqRrSsTtUuÚú\nÜüVvWwXxYyZz\n0123456789" },
-    { @"fr", "Aa", "AaÀàÂâÆæBbCcÇçDdEeÉé\nÈèÊêËëFfGgHhIiÎîÏïJj\nKkLlMmNnOoÔôŒœPpQqRr\nSsTtUuÙùÛûÜüVvWwXxYy\nŸÿZz\n0123456789" },
+    { @"fr", "Aa", "AaÀàÂâÆæBbCcÇçDdEeÉé\nÈèÊêËëFfGgHhIiÎîÏïJj\nKkLlMmNnOoÔôŒœPpQqRr\nSsTtUuÙùÛûÜüVvWwXxYy\nZz\n0123456789" },
     { @"id", "Aa", "AaBbCcDdEeFfGgHhIiJj\nKkLlMmNnOoPpQqRrSsTt\nUuVvWwXxYyZz\n0123456789" },
     { @"it", "Aa", "AaÀàBbCcDdEeÉéÈèFfGg\nHhIiÌìJjKkLlMmNnOoÒò\nPpQqRrSsTtUuÙùVvWwXx\nYyZz\n0123456789" },
     { @"ms", "Aa", "AaBbCcDdEeFfGgHhIiJj\nKkLlMmNnOoPpQqRrSsTt\nUuVvWwXxYyZz\n0123456789" },
@@ -25,7 +26,7 @@ static const struct SampleText samples[] = {
     { @"nb", "Aa", "AaÀàBbCcDdEeÉéFfGgHh\nIiJjKkLlMmNnOoÓóÒòÔô\nPpQqRrSsTtUuVvWwXxYy\nZzÆæØøÅå\n0123456789" },
     { @"nn", "Aa", "AaÀàBbCcDdEeÉéFfGgHh\nIiJjKkLlMmNnOoÓóÒòÔô\nPpQqRrSsTtUuVvWwXxYy\nZzÆæØøÅå\n0123456789" },
     { @"no", "Aa", "AaÀàBbCcDdEeÉéFfGgHh\nIiJjKkLlMmNnOoÓóÒòÔô\nPpQqRrSsTtUuVvWwXxYy\nZzÆæØøÅå\n0123456789" },
-    { @"fi", "Aa", "AaBbCcDdEeFfGgHhIiJj\nKkLlMmNnOoPpQqRrSsŠš\nTtUuVvWwXxYyZzŽžÅåÄä\nÖö\n0123456789" },
+    { @"fi", "Aa", "AaBbCcDdEeFfGgHhIiJj\nKkLlMmNnOoPpQqRrSsTt\nUuVvWwXxYyZzÅåÄäÖö\n0123456789" },
     { @"sv", "Aa", "AaÀàBbCcDdEeÉéFfGgHh\nIiJjKkLlMmNnOoPpQqRr\nSsTtUuVvWwXxYyZzÅåÄä\nÖö\n0123456789" },
     { @"cs", "Aa", "AaÁáBbCcČčDdĎďEeÉéĚě\nFfGgHhIiÍíJjKkLlMmNn\nŇňOoÓóPpQqRrŘřSsŠšTt\nŤťUuÚúŮůVvWwXxYyÝýZz\nŽž\n0123456789" },
     { @"hu", "Aa", "AaÁáBbCcDdEeÉéFfGgHh\nIiÍíJjKkLlMmNnOoÓóÖö\nŐőPpRrSsTtUuÚúÜüŰűVv\nZz\n0123456789" },
@@ -47,7 +48,7 @@ static const struct SampleText samples[] = {
 static const struct SampleText scriptSamples[] = {
     { @"ko", "가", "가거고구그기나너노누느니\n다더도두드디라러로루르리\n마머모무므미바버보부브비\n사서소수스시아어오우으이\n자저조주즈지차처초추츠치\n카커코쿠크키타터토투트티\n파퍼포푸프피하허호후흐히\n0123456789" },
     { @"zh-Hans", "爱", "爱帮笔辩补曹阐趁虫词翠胆\n岛顶断额范奋伏盖给关规号\n护唤会鸡记价简讲羯晋剧开\n裤腊篮垒坜恋淋浏录络麦闷\n灭娜涅盘飘谱迁抢寝驱绕萨\n烧圣势书双塑贪讨听弯伟问\n牺峡现销刑学鸭扬业忆饮哟\n娱园孕责长针织锺筑兹佐\n0123456789" },
-    { @"ja", "あ", "ぁあぃいぅうぇえぉおかが\nきぎくぐけげこごさざしじ\nすずせぜそぞただちぢっつ\nづてでとどなにぬねのはば\nぱひびぴふぶぷへべぺほぼ\nぽまみむめもゃやゅゆょよ\nらりるれろゎわゐゑをん\n0123456789" },
+    { @"ja", "あ", "ぁあぃいぅうぇえぉおかが\nきぎくぐけげこごさざしじ\nすずせぜそぞただちぢっつ\nづてでとどなにぬねのはば\nぱひびぴふぶぷへべぺほぼ\nぽまみむめもゃやゅゆょよ\nらりるれろゎわゐゑをん亜\n挨悪圧扱闇囲尉畏胃萎壱稲\n0123456789" },
     { @"zh-Hant", "卜", "卜佈壯見妳爭則拏計個島書\n納訓閃務婁從敘現組訪連麥\n喬悶殼稅華買開順僅媽業煙\n經裡資達飾壽慘漸禍網蓋趙\n銘麼噴廢撐樞碼練誕諸賭銳\n駛學擇橫積褲輸錫龍應濫禪\n膽賽闊壘禮藍鎮騎獸藝邊麗\n繼釋屬譽權邏廳\n0123456789" },
     { @"ar", "ا", "ءأؤإئاآبةتثج\nحخدذرزسشصضطظ\nعغفقكلمنهوىي\n0123456789" },
     { @"fa", "آ", "آاءأؤئبپتثجچ\nحخدذرزژسشصضط\nظعغفقکگلمنوه\nةی\n۰۱۲۳۴۵۶۷۸۹" },
