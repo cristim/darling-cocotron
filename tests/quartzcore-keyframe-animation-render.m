@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework AppKit -framework QuartzCore
 // CARenderer follows a CAKeyframeAnimation (documented behaviour of
 // https://developer.apple.com/documentation/quartzcore/cakeyframeanimation):
 // linear mode interpolates between neighbouring values, keyTimes place the
