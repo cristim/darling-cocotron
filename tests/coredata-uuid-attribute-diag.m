@@ -226,8 +226,12 @@ static void checkModel(void) {
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    signal(SIGSEGV, crashed);
-    signal(SIGBUS, crashed);
+    static char stack[65536];
+    stack_t alternate = { .ss_sp = stack, .ss_size = sizeof(stack) };
+    sigaltstack(&alternate, NULL);
+    struct sigaction action = { .sa_handler = crashed, .sa_flags = SA_ONSTACK };
+    sigaction(SIGSEGV, &action, NULL);
+    sigaction(SIGBUS, &action, NULL);
     T; @autoreleasepool {
         T; first = [[NSUUID alloc] initWithUUIDString:@"11111111-1111-1111-1111-111111111111"];
         T; second = [[NSUUID alloc] initWithUUIDString:@"22222222-ABCD-2222-2222-222222222222"];
