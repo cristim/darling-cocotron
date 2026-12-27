@@ -173,9 +173,9 @@ int main(void)
 		});
 		allowed = YES;
 
-		// Commands. A second record of one would take more away on undo.
+		// Commands. A second record of one would take more away on undo. Backspace does not ask through the public methods here yet.
 		check("insertText:replacementRange:", after, before, ^(NSTextView *v, NSTextStorage *t) { [v insertText: @"XYZ" replacementRange: bc]; });
-		check("deleteBackward:", @"adefgh", before, ^(NSTextView *v, NSTextStorage *t) { [v deleteBackward: nil]; });
+		check("Backspace", @"adefgh", before, ^(NSTextView *v, NSTextStorage *t) { [v deleteBackward: nil]; });
 		check("delete:", @"adefgh", before, ^(NSTextView *v, NSTextStorage *t) { [v delete: nil]; });
 		check("underline:", @"ab_c_defgh", before, ^(NSTextView *v, NSTextStorage *t) { [v underline: nil]; });
 		check("performValidatedReplacementInRange:withAttributedString:", after, before, ^(NSTextView *v, NSTextStorage *t) {
