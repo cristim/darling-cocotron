@@ -1,7 +1,7 @@
 // CFLAGS: -framework AppKit -framework Foundation -framework CoreGraphics -Wno-deprecated-declarations
 // NSFrameRect paints a frame 1 wide inside the rect, in the fill colour, replacing what is below, whatever the
 // line width; an empty rect paints nothing. Expected values are from a macOS 26 probe (x86_64) into a 40x40
-// bitmap, except the flipped context and the 1x1 rect, which follow from the same rule.
+// bitmap, except the flipped context and the 9x1 and 1x1 rects, which follow from the same rule.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +56,7 @@ int main(void) {
         checkFrame("clear", r, 0, NO, 10, 23, 12, 9);
         checkFrame("flipped", r, 1, YES, 10, 8, 12, 9);
         checkFrame("1x9", NSMakeRect(10, 8, 1, 9), 1, NO, 10, 23, 1, 9);
+        checkFrame("9x1", NSMakeRect(10, 8, 9, 1), 1, NO, 10, 31, 9, 1);
         checkFrame("2x2", NSMakeRect(10, 8, 2, 2), 1, NO, 10, 30, 2, 2);
         checkFrame("1x1", NSMakeRect(10, 8, 1, 1), 1, NO, 10, 31, 1, 1);
         checkFrame("0x9", NSMakeRect(10, 8, 0, 9), 1, NO, 0, 0, 0, 0);
