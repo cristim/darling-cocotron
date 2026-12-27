@@ -27,7 +27,9 @@ set(QuartzCore_sources
 	CADisplay.m
 	CADisplayMode.m
 	CADisplayLink.m
+	CADynamicProperties.m
 	CAPackage.m
+	CAPathSegments.m
 	CAState.m
 	CAStateController.m
 	CAWindowServer.m

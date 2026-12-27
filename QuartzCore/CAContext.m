@@ -246,7 +246,7 @@ static BOOL frameRectForExtent(CGRect extent, CGRect *frame) {
         [layer layoutIfNeeded];
         extent = [_renderer _drawnExtentOfLayerTree: layer
                                           rootFrame: &rootFrame
-                                             atTime: CACurrentMediaTime()];
+                                             atTime: [_renderer _renderTime]];
     }
 
     if (!frameRectForExtent(extent, &frame)) {
