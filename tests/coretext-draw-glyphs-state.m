@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreText -framework CoreGraphics -framework CoreFoundation -framework Foundation -framework AppKit
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *

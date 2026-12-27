@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreText -framework CoreGraphics -framework CoreFoundation
 /* Copyright (C) 2026 Lubos Dolezel */
 /* CTFontCreateForString / CTFontCreateForStringWithLanguage: the current font
  * is returned when it covers the string, explicit cascade-list descriptors are
