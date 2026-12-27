@@ -307,20 +307,32 @@ void O2PathAddLines(O2MutablePathRef self, const O2AffineTransform *matrix,
         appendLineTo(self, matrix, points[i].x, points[i].y);
 }
 
+// A shape with a negative width or height has the path of the normalized
+// rectangle, as on macOS. A size that is not a number stays as it is.
+static O2Rect normalizedRect(O2Rect rect) {
+    if (rect.size.width < 0) {
+        rect.origin.x += rect.size.width;
+        rect.size.width = -rect.size.width;
+    }
+    if (rect.size.height < 0) {
+        rect.origin.y += rect.size.height;
+        rect.size.height = -rect.size.height;
+    }
+    return rect;
+}
+
 void O2PathAddRect(O2MutablePathRef self, const O2AffineTransform *matrix,
                    O2Rect rect)
 {
-    // A negative width or height gives the path of the normalized rectangle.
-    O2Float x0 = fmin(O2RectGetMinX(rect), O2RectGetMaxX(rect));
-    O2Float x1 = fmax(O2RectGetMinX(rect), O2RectGetMaxX(rect));
-    O2Float y0 = fmin(O2RectGetMinY(rect), O2RectGetMaxY(rect));
-    O2Float y1 = fmax(O2RectGetMinY(rect), O2RectGetMaxY(rect));
-
+    rect = normalizedRect(rect);
     // The line order is correct per documentation, do not change.
-    appendMoveTo(self, matrix, x0, y0);
-    appendLineTo(self, matrix, x1, y0);
-    appendLineTo(self, matrix, x1, y1);
-    appendLineTo(self, matrix, x0, y1);
+    appendMoveTo(self, matrix, O2RectGetMinX(rect), O2RectGetMinY(rect));
+    appendLineTo(self, matrix, O2RectGetMaxX(rect),
+                         O2RectGetMinY(rect));
+    appendLineTo(self, matrix, O2RectGetMaxX(rect),
+                         O2RectGetMaxY(rect));
+    appendLineTo(self, matrix, O2RectGetMinX(rect),
+                         O2RectGetMaxY(rect));
     appendClose(self);
 }
 
@@ -570,11 +582,11 @@ void O2PathAddArcToPoint(O2MutablePathRef self, const O2AffineTransform *matrix,
 void O2PathAddEllipseInRect(O2MutablePathRef self,
                             const O2AffineTransform *matrix, O2Rect rect)
 {
-    // A negative width or height gives the path of the normalized rectangle.
-    O2Float xradius = fabs(rect.size.width) / 2;
-    O2Float yradius = fabs(rect.size.height) / 2;
-    O2Float x = rect.origin.x + rect.size.width / 2;
-    O2Float y = rect.origin.y + rect.size.height / 2;
+    rect = normalizedRect(rect);
+    O2Float xradius = rect.size.width / 2;
+    O2Float yradius = rect.size.height / 2;
+    O2Float x = rect.origin.x + xradius;
+    O2Float y = rect.origin.y + yradius;
     O2Point cp[13];
     size_t i;
 

@@ -112,6 +112,9 @@ int main(void) {
     printf("%s overlap is filled\n", inside ? "ok  " : "FAIL");
     failures += !inside;
     CGPathRelease(two);
+    // A width that is not a number is kept.
+    Elements odd = elements(RECT, CGRectMake(10, 8, NAN, 12), NULL);
+    report(odd.count == 5 && odd.e[0].c[0] == 10 && isnan(odd.e[1].c[0]) && isnan(odd.e[2].c[0]) && odd.e[3].c[0] == 10, "AddRect", "NaN width", &odd);
     printf("%s, %d failures\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }
