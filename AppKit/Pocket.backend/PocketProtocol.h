@@ -190,7 +190,7 @@ struct pocket_touch {
     uint32_t phase;  // POCKET_TOUCH_*
     uint32_t finger; // the same while the finger is down, reused afterwards
     float x, y;      // pixels
-    double time;     // seconds, any epoch
+    double time;     // seconds on the host's uptime clock
 };
 
 struct pocket_key {
@@ -242,6 +242,32 @@ static inline int pocket_unpack(const uint8_t *in, size_t length, struct pocket_
     if (header->size > POCKET_MAX_MESSAGE)
         return -1;
     return length - sizeof(*header) >= header->size ? 1 : 0;
+}
+
+// Whether the message at the start of `in` is a touch move that a later one makes stale: the
+// bytes received so far hold, after it and before any other kind of message, a move of the same
+// finger. An application that draws more slowly than the touch screen reports would otherwise
+// fall further and further behind the finger. Returns 0 for anything else, also when the bytes
+// end before the answer is known.
+static inline int pocket_touch_move_is_stale(const uint8_t *in, size_t length) {
+    struct pocket_header header;
+    struct pocket_touch touch, later;
+    if (pocket_unpack(in, length, &header) != 1 || header.type != POCKET_TOUCH || header.size < sizeof(touch))
+        return 0;
+    memcpy(&touch, in + sizeof(header), sizeof(touch));
+    if (touch.phase != POCKET_TOUCH_MOVED)
+        return 0;
+    for (size_t offset = sizeof(header) + header.size; offset < length; offset += sizeof(header) + header.size) {
+        if (pocket_unpack(in + offset, length - offset, &header) != 1 || header.type != POCKET_TOUCH ||
+            header.size < sizeof(later))
+            return 0;
+        memcpy(&later, in + offset + sizeof(header), sizeof(later));
+        if (later.phase != POCKET_TOUCH_MOVED)
+            return 0;
+        if (later.finger == touch.finger)
+            return 1;
+    }
+    return 0;
 }
 
 #endif
