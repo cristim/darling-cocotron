@@ -89,6 +89,23 @@ int main(void) {
         [view deleteForward: nil];
         check("CR LF", "deleteForward:", [[view string] length], 2);
 
+        [view setString: @"a\r\nb"];
+        [view setSelectedRange: NSMakeRange(1, 0)];
+        [view moveForward: nil];
+        check("CR LF", "moveForward:", [view selectedRange].location, 3);
+        [view moveBackward: nil];
+        check("CR LF", "moveBackward:", [view selectedRange].location, 2);
+
+        // Forward Delete takes one consonant of a conjunct, with what joins it to the next one.
+        NSString *conjuncts[] = {@"\u0915\u094D\u0937", @"\u0915\u093C\u094D\u0937", @"\u0915\u094D\u200D\u0937", @"\u1780\u17D2\u1781"};
+        NSUInteger first[] = {2, 3, 3, 2};
+        for (int i = 0; i < 4; i++) {
+            [view setString: conjuncts[i]];
+            [view setSelectedRange: NSMakeRange(0, 0)];
+            [view deleteForward: nil];
+            check("conjunct", "deleteForward:", [conjuncts[i] length] - [[view string] length], first[i]);
+        }
+
         // The ends of the text.
         [view setString: @"\U0001F600"];
         [view setSelectedRange: NSMakeRange(0, 0)];

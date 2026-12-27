@@ -1596,19 +1596,22 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     [self _setAndScrollToRange: range upstream: YES];
 }
 
-// Characters are composed character sequences here: a base with its marks, an emoji, a flag.
+static BOOL isLineBreakPair(NSString *string, NSUInteger index) {
+    return index + 1 < [string length] && [string characterAtIndex: index] == '\r' && [string characterAtIndex: index + 1] == '\n';
+}
+
+// Characters are composed character sequences here: a base with its marks, an emoji, a flag. Forward, CR LF is one too; backward
+// the caret stops between the two, as on macOS.
 static NSUInteger endOfCharacterAt(NSString *string, NSUInteger index) {
     NSUInteger length = [string length];
+    if (isLineBreakPair(string, index))
+        return index + 2;
     return index < length ? NSMaxRange([string rangeOfComposedCharacterSequenceAtIndex: index]) : length;
 }
 
 static NSUInteger startOfCharacterBefore(NSString *string, NSUInteger index) {
     index = MIN(index, [string length]);
     return index > 0 ? [string rangeOfComposedCharacterSequenceAtIndex: index - 1].location : 0;
-}
-
-static BOOL isLineBreakPair(NSString *string, NSUInteger index) {
-    return index + 1 < [string length] && [string characterAtIndex: index] == '\r' && [string characterAtIndex: index + 1] == '\n';
 }
 
 // Where Backspace deletes from: a whole character, but only the last letter or mark in the scripts from Hebrew to Khmer, where
@@ -1623,6 +1626,25 @@ static NSUInteger startOfBackspaceBefore(NSString *string, NSUInteger index) {
             return i - 1;
     }
     return start;
+}
+
+// Forward Delete takes a whole character, but of consonants that a virama joins only the first, with its virama (as measured on
+// macOS 26).
+static NSUInteger endOfForwardDeleteAt(NSString *string, NSUInteger index) {
+    static const unichar viramas[] = {0x094D, 0x09CD, 0x0A4D, 0x0ACD, 0x0B4D, 0x0BCD, 0x0C4D, 0x0CCD,
+                                      0x0D4D, 0x0DCA, 0x0E3A, 0x0F84, 0x1039, 0x103A, 0x17D2};
+    NSUInteger end = endOfCharacterAt(string, index);
+    for (NSUInteger i = index; i + 1 < end; i++) {
+        unichar c = [string characterAtIndex: i], next = [string characterAtIndex: i + 1];
+        BOOL virama = NO;
+        for (size_t k = 0; k < sizeof(viramas) / sizeof(viramas[0]); k++)
+            virama |= c == viramas[k];
+        if (virama && next == 0x200D) // a zero width joiner belongs to the virama
+            return i + 2;
+        if (virama && ![[NSCharacterSet nonBaseCharacterSet] characterIsMember: next])
+            return i + 1;
+    }
+    return end;
 }
 
 - (void) moveForward: sender {
@@ -2073,8 +2095,7 @@ static NSUInteger startOfBackspaceBefore(NSString *string, NSUInteger index) {
     if (range.length == 0) {
         if (range.location >= [[self string] length])
             return;
-        range.length = isLineBreakPair([self string], range.location)
-                ? 2 : endOfCharacterAt([self string], range.location) - range.location;
+        range.length = endOfForwardDeleteAt([self string], range.location) - range.location;
     }
     if (![self _commandShouldChangeTextInRange: range replacementString: @""])
         return;
