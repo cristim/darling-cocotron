@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // guest test: NSToolbar centeredItemIdentifier and centeredItemIdentifiers. The toolbar is laid out as

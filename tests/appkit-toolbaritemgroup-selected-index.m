@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework AppKit
 // Copyright (C) 2026 fr4nck
 //
 // NSToolbarItemGroup selectedIndex (macOS 10.15): "the most recently selected item of the group, or -1 if nothing is

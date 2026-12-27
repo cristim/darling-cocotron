@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 #import <Foundation/Foundation.h>
 #import <AppKit/NSImage.h>
 #import <AppKit/NSScrollEdgeEffectStyle.h>

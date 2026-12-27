@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit -framework QuartzCore
 /*
  * Copyright (C) 2026 Darling Developers
  *

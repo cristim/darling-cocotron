@@ -142,6 +142,7 @@ const NSNotificationName NSToolbarChangeAppearanceNotification =
     if (NS_EXTRA_ALLOCATED(NSToolbar, self)) {
         [NS_EXTRA(NSToolbar, self)->_centeredItemIdentifier release];
         [NS_EXTRA(NSToolbar, self)->_centeredItemIdentifiers release];
+        [NS_EXTRA(NSToolbar, self)->_delegateItemIdentifiers release];
     }
     NS_EXTRA_FREE(NSToolbar, self);
 
@@ -251,6 +252,13 @@ const NSNotificationName NSToolbarChangeAppearanceNotification =
     return dictionary;
 }
 
+static NSUInteger indexOfItemWithIdentifier(NSArray *items, NSString *identifier) {
+    for (NSUInteger i = 0; i < [items count]; i++)
+        if ([[[items objectAtIndex: i] itemIdentifier] isEqualToString: identifier])
+            return i;
+    return NSNotFound;
+}
+
 static BOOL isStandardItemIdentifier(NSString *identifier) {
     if ([identifier isEqualToString: NSToolbarCustomizeToolbarItemIdentifier])
         return YES;
@@ -292,9 +300,10 @@ static BOOL isDuplicateStandardItemIdentifier(NSString *identifier) {
 
     BOOL standardItem = isStandardItemIdentifier(identifier);
     NSToolbarItem *newItem = nil;
+    BOOL asksDelegate = _delegate != nil && !standardItem &&
+        [_delegate respondsToSelector: @selector(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:)];
 
-    if (_delegate != nil && !standardItem &&
-        [_delegate respondsToSelector: @selector(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:)]) {
+    if (asksDelegate) {
         newItem = [_delegate toolbar: self
                itemForItemIdentifier: identifier
            willBeInsertedIntoToolbar: intoToolbar];
@@ -306,8 +315,14 @@ static BOOL isDuplicateStandardItemIdentifier(NSString *identifier) {
     }
 
     if (newItem != nil) {
-        if (item == nil && (_delegate == nil || ![newItem allowsDuplicatesInToolbar]))
+        if (item == nil && (_delegate == nil || ![newItem allowsDuplicatesInToolbar])) {
             [_identifiedItems setObject: newItem forKey: identifier];
+            if (asksDelegate) {
+                if (NS_EXTRA(NSToolbar, self)->_delegateItemIdentifiers == nil)
+                    NS_EXTRA(NSToolbar, self)->_delegateItemIdentifiers = [[NSMutableSet alloc] init];
+                [NS_EXTRA(NSToolbar, self)->_delegateItemIdentifiers addObject: identifier];
+            }
+        }
         [newItem _setToolbar: self];
     }
 
@@ -334,16 +349,24 @@ static BOOL isDuplicateStandardItemIdentifier(NSString *identifier) {
                           object: self
                         userInfo: [NSDictionary dictionaryWithObjectsAndKeys: item, @"item", [NSNumber numberWithInteger: index], @"index", nil]];
 
+    [self willChangeValueForKey: @"itemIdentifiers"];
     [_items insertObject: item atIndex: index];
     [_view _insertItem: item atIndex: index];
+    [self didChangeValueForKey: @"itemIdentifiers"];
 }
 
 - (void) _removeItemAtIndex: (NSInteger) index {
     NSToolbarItem *item = [[[_items objectAtIndex: index] retain] autorelease];
 
+    [self willChangeValueForKey: @"itemIdentifiers"];
     [_items removeObjectAtIndex: index];
     [_view _removeItemAtIndex: index];
+    [self didChangeValueForKey: @"itemIdentifiers"];
 
+    [self _postDidRemoveItem: item atIndex: index];
+}
+
+- (void) _postDidRemoveItem: (NSToolbarItem *) item atIndex: (NSInteger) index {
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSToolbarDidRemoveItemNotification
                           object: self
@@ -399,10 +422,51 @@ static BOOL isDuplicateStandardItemIdentifier(NSString *identifier) {
         [self saveConfiguration];
 }
 
-// called from drag&drop
-- (void) _setItemsWithIdentifiersFromArray: (NSArray *) identifiers {
+// Behaviour measured on macOS 26 through the public API: items whose identifier stays are kept, only new ones are
+// asked for (as inserted) and announced, the removed ones are announced last (as macOS does in a window), and nil
+// raises.
+// Test: tests/appkit-toolbar-item-identifiers.m
+- (void) setItemIdentifiers: (NSArray *) identifiers {
+    if (identifiers == nil)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"NSToolbar item identifiers cannot be nil"];
+
+    NSArray *oldItems = [[_items copy] autorelease];
+    NSMutableArray *unused = [NSMutableArray arrayWithArray: _items];
     [_items removeAllObjects];
-    [_items addObjectsFromArray: [self _itemsWithIdentifiers: identifiers]];
+
+    for (NSString *identifier in identifiers) {
+        NSUInteger i = indexOfItemWithIdentifier(unused, identifier);
+        if (i != NSNotFound) {
+            [_items addObject: [unused objectAtIndex: i]];
+            [unused removeObjectAtIndex: i];
+            continue;
+        }
+        i = indexOfItemWithIdentifier(_items, identifier);
+        // macOS drops duplicates only outside a window and raises in one; Darling always drops them.
+        if (i != NSNotFound && ![[_items objectAtIndex: i] allowsDuplicatesInToolbar])
+            continue;
+        NSToolbarItem *item = [self _itemForItemIdentifier: identifier
+                                 willBeInsertedIntoToolbar: YES];
+        if (item != nil)
+            [self _insertItem: item atIndex: [_items count]];
+    }
+
+    // Only the views of removed items leave: a kept one may hold the focus.
+    for (NSToolbarItem *item in unused) {
+        [[item _enclosingView] removeFromSuperview];
+
+        // As on macOS, the delegate is asked again if the item comes back. Items from a nib stay cached: the
+        // cache is their only source.
+        NSString *identifier = [item itemIdentifier];
+        if ([NS_EXTRA(NSToolbar, self)->_delegateItemIdentifiers containsObject: identifier] &&
+            indexOfItemWithIdentifier(_items, identifier) == NSNotFound)
+            [_identifiedItems removeObjectForKey: identifier];
+    }
+    [_view layoutViews];
+
+    for (NSToolbarItem *item in unused)
+        [self _postDidRemoveItem: item atIndex: [oldItems indexOfObjectIdenticalTo: item]];
 
     if ([self autosavesConfiguration])
         [self saveConfiguration];

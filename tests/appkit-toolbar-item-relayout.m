@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 /*
  * Guest test: NSToolbar relayout when item sizing, label, visibility priority,
  * or a descendant view's intrinsic content size changes after attachment.

@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // When a toolbar asks its delegate for its default items. On macOS 10.14.4 and 26.7.3 (black-box):

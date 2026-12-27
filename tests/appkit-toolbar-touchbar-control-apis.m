@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <limits.h>

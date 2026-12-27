@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // https://developer.apple.com/documentation/appkit/nstoolbaritem/visibilitypriority-swift.property
 // https://developer.apple.com/documentation/appkit/nstoolbaritem/visibilitypriority-swift.struct
 // When a toolbar lacks the room for all its items, it keeps the items of the higher visibilityPriority
