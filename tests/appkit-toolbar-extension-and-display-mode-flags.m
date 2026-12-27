@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // NSToolbar allowsDisplayModeCustomization and allowsExtensionItems, NSToolbarItem and

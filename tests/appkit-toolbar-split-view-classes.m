@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // NSTrackingSeparatorToolbarItem keeps the split view and divider index it is
 // made with; NSSplitViewItemAccessoryViewController keeps its two flags and
 // starts with automaticallyAppliesContentInsets YES and hidden NO.

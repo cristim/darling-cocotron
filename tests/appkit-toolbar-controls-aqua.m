@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The controls of toolbars look like the Aqua ones of macOS 10.14 in the light appearance: textured (rounded and

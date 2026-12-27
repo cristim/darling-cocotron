@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework AppKit
 // Copyright (C) 2026 fr4nck
 //
 // -[NSToolbar _logicalWindow], a private accessor that applications read by key-value coding (valueForKey:@"_logicalWindow") to find the window

@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The size of a toolbar item that has a view. Observed black-box on macOS 26.7.3 (x86_64):

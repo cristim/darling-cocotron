@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // NSToolbarItemGroup controlRepresentation. The documentation (macOS 10.15) declares it as a

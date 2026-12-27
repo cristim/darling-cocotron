@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 /*
  * Guest test: NSToolbarView layoutViews must not re-add enclosing item views
  * that are already subviews of the toolbar view, so fast-enumerating
