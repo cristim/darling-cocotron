@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // QUIRK test. Not documented, observed on macOS 26.7.3 and 10.14.4 (x86_64 and
