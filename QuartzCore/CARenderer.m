@@ -474,6 +474,7 @@ typedef struct {
     CFTimeInterval begin;
     CFTimeInterval time;
     CFTimeInterval duration;
+    BOOL groupIsOver;
 } CARendererAnimation;
 
 // How long an animation is active, in its own time, given how long a cycle of it takes
@@ -548,22 +549,37 @@ static CGFloat mediaTimingScale(const CARendererAnimation *entry)
                            : zeroToOne;
 }
 
+static BOOL animationEnded(const CARendererAnimation *entry)
+{
+    CAAnimation *animation = entry->animation;
+    float speed = [animation speed];
+    CFTimeInterval cycle = [animation autoreverses] ? entry->duration * 2 : entry->duration;
+    CFTimeInterval total = activeDuration(animation, cycle);
+
+    // The tolerance is for the members of a group, whose times are sums
+    return entry->begin != 0 && speed > 0 && total > 0 &&
+           (entry->time - entry->begin) * speed + [animation timeOffset] > total + 1e-6;
+}
+
 // Whether an animation shows at its time: before it begins and after it has ended only if its fillMode says so.
 static BOOL animationShows(const CARendererAnimation *entry)
 {
     CAAnimation *animation = entry->animation;
     NSString *fill = [animation fillMode];
-    float speed = [animation speed];
-    CFTimeInterval cycle = [animation autoreverses] ? entry->duration * 2 : entry->duration;
-    CFTimeInterval total = activeDuration(animation, cycle);
 
-    if (entry->begin == 0 || speed == 0)
+    if (entry->begin == 0 || [animation speed] == 0)
         return YES;
     if (entry->time < entry->begin)
         return [fill isEqualToString: kCAFillModeBackwards] || [fill isEqualToString: kCAFillModeBoth];
-    // The tolerance is for the members of a group, whose times are sums
-    return !(speed > 0 && total > 0 && (entry->time - entry->begin) * speed + [animation timeOffset] > total + 1e-6) ||
-           [fill isEqualToString: kCAFillModeForwards] || [fill isEqualToString: kCAFillModeBoth];
+    return !animationEnded(entry) || [fill isEqualToString: kCAFillModeForwards] || [fill isEqualToString: kCAFillModeBoth];
+}
+
+// Whether the value of an animation that shows does not change any more. The clock of a group stops at
+// the group's end, so a member may never get past its own.
+static BOOL animationIsOver(const CARendererAnimation *entry)
+{
+    return entry->groupIsOver || animationEnded(entry) ||
+           (entry->duration <= 0 && entry->begin != 0 && entry->time >= entry->begin && [entry->animation speed] > 0);
 }
 
 enum { kMaxRendererAnimations = 64, kMaxGroupDepth = 4 };
@@ -594,7 +610,7 @@ static NSUInteger addGroupMembers(CAAnimationGroup *group,
 
         // Shifted by one so that a member starting with the group is not
         // taken for one that has not begun.
-        CARendererAnimation entry = {member, nil, begin + 1, elapsed + 1, duration};
+        CARendererAnimation entry = {member, nil, begin + 1, elapsed + 1, duration, animationIsOver(parent)};
 
         if (!animationShows(&entry))
             continue;
@@ -1244,16 +1260,14 @@ static CGPathRef blendPaths(CGPathRef from, CGPathRef to, CGFloat fraction) {
     return path;
 }
 
-static CGPathRef interpolatePathInLayerKey(CALayer *layer, NSString *key, BOOL hasAnimations,
-                                           CGPathRef defaultValue, CFTimeInterval currentTime)
+// The two values that the last animation of the property is between, which is the one that shows.
+// NO if there is none; an animation without a value starts from or ends at the property's own.
+static BOOL lastAnimationSpan(CALayer *layer, NSString *key, id value, CFTimeInterval currentTime,
+                              id *from, id *to, CGFloat *fraction)
 {
     CARendererAnimation list[kMaxRendererAnimations], entry = {0};
     CARendererSpan span;
 
-    if (!hasAnimations)
-        return defaultValue;
-
-    // The last animation of the property is the one that shows.
     NSUInteger animations = rendererAnimations(layer, currentTime, list);
     for (NSUInteger i = 0; i < animations; i++) {
         CAAnimation *animation = list[i].animation;
@@ -1261,17 +1275,85 @@ static CGPathRef interpolatePathInLayerKey(CALayer *layer, NSString *key, BOOL h
             [([(CAPropertyAnimation *) animation keyPath] ?: list[i].key) isEqualToString: key])
             entry = list[i];
     }
-    if (entry.animation == nil)
-        return defaultValue;
     if ([entry.animation isKindOfClass: [CABasicAnimation class]]) {
         CABasicAnimation *basic = (CABasicAnimation *) entry.animation;
-        CGPathRef from = (CGPathRef) [basic fromValue], to = (CGPathRef) [basic toValue];
-        return blendPaths(from != NULL ? from : defaultValue, to != NULL ? to : defaultValue,
-                          mediaTimingScale(&entry));
+        *from = [basic fromValue] ?: value;
+        *to = [basic toValue] ?: value;
+        *fraction = mediaTimingScale(&entry);
+        return YES;
     }
-    if ([entry.animation isKindOfClass: [CAKeyframeAnimation class]] && keyframeSpan(&entry, NULL, &span))
-        return blendPaths((CGPathRef) span.from, (CGPathRef) span.to, span.fraction);
-    return defaultValue;
+    if ([entry.animation isKindOfClass: [CAKeyframeAnimation class]] && keyframeSpan(&entry, NULL, &span)) {
+        *from = span.from;
+        *to = span.to;
+        *fraction = span.fraction;
+        return YES;
+    }
+    return NO;
+}
+
+static CGPathRef interpolatePathInLayerKey(CALayer *layer, NSString *key, BOOL hasAnimations,
+                                           CGPathRef defaultValue, CFTimeInterval currentTime)
+{
+    id from, to;
+    CGFloat fraction;
+
+    if (!hasAnimations || !lastAnimationSpan(layer, key, (id) defaultValue, currentTime, &from, &to, &fraction))
+        return defaultValue;
+    return blendPaths((CGPathRef) from, (CGPathRef) to, fraction);
+}
+
+CGFloat _CALayerAnimatedNumber(CALayer *layer, NSString *key, CGFloat value, CFTimeInterval time)
+{
+    return interpolateFloatInLayerKey(layer, key, YES, value, time);
+}
+
+CGPoint _CALayerAnimatedPoint(CALayer *layer, NSString *key, CGPoint value, CFTimeInterval time)
+{
+    return interpolatePointInLayerKey(layer, key, YES, value, time);
+}
+
+CGColorRef _CALayerAnimatedColor(CALayer *layer, NSString *key, CGColorRef value, CFTimeInterval time)
+{
+    return interpolateColorInLayerKey(layer, key, YES, value, time);
+}
+
+CGPathRef _CALayerAnimatedPath(CALayer *layer, NSString *key, CGPathRef value, CFTimeInterval time)
+{
+    return interpolatePathInLayerKey(layer, key, YES, value, time);
+}
+
+// GUESS: arrays of different lengths, and elements of other kinds, are not blended: the second one shows.
+// byValue, additive and cumulative animations of arrays are not covered.
+NSArray *_CALayerAnimatedArray(CALayer *layer, NSString *key, NSArray *value, CFTimeInterval time)
+{
+    id from, to;
+    CGFloat fraction;
+
+    if (!lastAnimationSpan(layer, key, value, time, &from, &to, &fraction))
+        return value;
+    if (to != nil && ![to isKindOfClass: [NSArray class]])
+        return value;
+    if (![from isKindOfClass: [NSArray class]] || [from count] != [to count])
+        return to;
+
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity: [to count]];
+    for (NSUInteger i = 0; i < [to count]; i++) {
+        id first = [from objectAtIndex: i], last = [to objectAtIndex: i];
+        double a[4], b[4];
+
+        if (readNumbers(first, a, 1) && readNumbers(last, b, 1)) {
+            [result addObject: [NSNumber numberWithDouble: a[0] + (b[0] - a[0]) * fraction]];
+        } else if (readColor(first, a, 4) && readColor(last, b, 4)) {
+            for (int c = 0; c < 4; c++)
+                a[c] = MIN(MAX(a[c] + (b[c] - a[c]) * fraction, 0.0), 1.0);
+            CGColorRef color = CGColorCreateGenericRGB(a[0], a[1], a[2], a[3]);
+            [result addObject: (id) color];
+            CGColorRelease(color);
+        } else {
+            return to;
+        }
+    }
+    return result;
 }
 
 // Transforms between from and to. Affine transforms of the plane are taken apart
@@ -1513,21 +1595,26 @@ static NSString *animatedKey(CAAnimation *animation, NSString *key)
     return dot.location != NSNotFound ? [path substringToIndex: dot.location] : path;
 }
 
-BOOL _CALayerRedrawsForAnimations(CALayer *layer, CFTimeInterval time)
+BOOL _CALayerRedrawsForAnimations(CALayer *layer, CFTimeInterval time, BOOL *ended)
 {
     if (![layer _hasAnyAnimations])
         return NO;
 
     CARendererAnimation list[kMaxRendererAnimations];
     NSUInteger count = rendererAnimations(layer, time, list);
+    BOOL redraws = NO, running = NO;
 
     for (NSUInteger i = 0; i < count; i++) {
         NSString *key = animatedKey(list[i].animation, list[i].key);
 
-        if (key != nil && [[layer class] needsDisplayForKey: key])
-            return YES;
+        if (key != nil && [[layer class] _redrawsForAnimationOfKey: key]) {
+            redraws = YES;
+            running = running || !animationIsOver(&list[i]);
+        }
     }
-    return NO;
+    if (ended != NULL)
+        *ended = redraws && !running;
+    return redraws;
 }
 
 // The animated values of the @dynamic properties of a subclass: numbers, points, sizes,
@@ -1617,6 +1704,7 @@ void _CALayerApplyAnimations(CALayer *model, CALayer *presentation,
             model, @"shadowOffset", YES, model.shadowOffset, time)];
     [presentation setShadowPath: interpolatePathInLayerKey(
             model, @"shadowPath", YES, model.shadowPath, time)];
+    [presentation _takeAnimatedValuesOf: model atTime: time];
     applyDynamicAnimations(model, presentation, time);
 }
 
