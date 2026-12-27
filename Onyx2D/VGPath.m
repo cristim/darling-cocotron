@@ -876,13 +876,24 @@ void VGPathStroke(VGPath *self, O2AffineTransform pathToSurface,
 
     BOOL dashing = YES;
 
-    if (dashPatternSize & 1)
-        dashPatternSize--; // odd number of dash pattern entries, discard the
-                           // last one
+    // An odd number of entries counts twice, so that dashes and gaps swap on
+    // the repeat; a pattern with a negative entry is no pattern. Observed on
+    // macOS 26.7.3 (black box). Test: tests/coregraphics-dash-odd-count.c
+    O2Float *repeated = NULL;
     O2Float dashPatternLength = 0.0f;
     int i;
     for (i = 0; i < dashPatternSize; i++)
-        dashPatternLength += RI_MAX(dashPattern[i], 0.0f);
+        if (dashPattern[i] < 0)
+            dashPatternSize = 0;
+    if (dashPatternSize & 1) {
+        repeated = NSZoneMalloc(NULL, sizeof(O2Float) * dashPatternSize * 2);
+        for (i = 0; i < dashPatternSize * 2; i++)
+            repeated[i] = dashPattern[i % dashPatternSize];
+        dashPattern = repeated;
+        dashPatternSize *= 2;
+    }
+    for (i = 0; i < dashPatternSize; i++)
+        dashPatternLength += dashPattern[i];
     if (!dashPatternSize || dashPatternLength == 0.0f)
         dashing = NO;
     dashPatternLength = RI_MIN(dashPatternLength, RI_FLOAT_MAX);
@@ -1280,6 +1291,9 @@ void VGPathStroke(VGPath *self, O2AffineTransform pathToSurface,
             v0 = v1;
         }
     }
+
+    if (repeated != NULL)
+        NSZoneFree(NULL, repeated);
 }
 
 // Tessellates a path, and returns a position and a tangent on the path given a

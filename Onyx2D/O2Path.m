@@ -716,7 +716,7 @@ O2PathRef O2PathCreateCopyByStrokingPath(O2PathRef self,
     FT_Library library = NULL;
     FT_Stroker stroker = NULL;
     FT_Outline outline = {0};
-    BOOL allocated = NO;
+    BOOL allocated = NO, skipped = NO;
     O2MutablePathRef path = nil;
     O2PathRef result = nil;
     @try {
@@ -777,8 +777,18 @@ O2PathRef O2PathCreateCopyByStrokingPath(O2PathRef self,
                     if (llround((points[i].x - origin.x) * scale) != start.x ||
                         llround((points[i].y - origin.y) * scale) != start.y)
                         collapsed = NO;
-                if (collapsed)
-                    return nil;
+                if (collapsed) {
+                    // Too short for a direction. The rest of the path counts: a dash pattern can leave such a piece.
+                    if (cap == 1)
+                        O2PathAddEllipseInRect(path, transform,
+                            O2RectMake(current.x - radius, current.y + radius, width, -width));
+                    skipped = YES;
+                    current = points[endPoint - 1];
+                    pointIndex = endPoint;
+                    index = end + (closed ? 1 : 0);
+                    closedPreviously = closed;
+                    continue;
+                }
                 if (FT_Stroker_BeginSubPath(stroker, &start, !closed))
                     return nil;
                 for (size_t i = index; i < end; i++) {
@@ -801,16 +811,37 @@ O2PathRef O2PathCreateCopyByStrokingPath(O2PathRef self,
                 }
                 if (FT_Stroker_EndSubPath(stroker))
                     return nil;
+                // One subpath at a time: an FT_Outline holds at most SHRT_MAX points.
+                FT_UInt count, contours;
+                if (FT_Stroker_GetCounts(stroker, &count, &contours) ||
+                    count > SHRT_MAX || contours > SHRT_MAX)
+                    return nil;
+                if (count != 0) {
+                    if (FT_Outline_New(library, count, contours, &outline))
+                        return nil;
+                    allocated = YES;
+                    outline.n_points = outline.n_contours = 0;
+                    FT_Stroker_Export(stroker, &outline);
+                    O2StrokeOutput output = {path, origin, scale, transform, NO};
+                    FT_Outline_Funcs functions = {ELFCALLS_STRIP(O2StrokeMove), ELFCALLS_STRIP(O2StrokeLine),
+                        ELFCALLS_STRIP(O2StrokeQuad), ELFCALLS_STRIP(O2StrokeCubic), 0, 0};
+                    if (FT_Outline_Decompose(&outline, &functions, &output))
+                        return nil;
+                    if (output.contour)
+                        O2PathCloseSubpath(path);
+                    FT_Outline_Done(library, &outline);
+                    allocated = NO;
+                }
+                FT_Stroker_Rewind(stroker);
                 if (!closed)
                     current = points[endPoint - 1];
             }
             index = end + (closed ? 1 : 0);
             closedPreviously = closed;
         }
-        FT_UInt count, contours;
-        if (FT_Stroker_GetCounts(stroker, &count, &contours) ||
-            count > SHRT_MAX || contours > SHRT_MAX)
+        if (skipped && O2PathIsEmpty(path))
             return nil;
+<<<<<<< c1d80febf89397f80b5b3f518c9d6c7253153d1f
         if (count != 0) {
             if (FT_Outline_New(library, count, contours, &outline))
                 return nil;
@@ -825,6 +856,8 @@ O2PathRef O2PathCreateCopyByStrokingPath(O2PathRef self,
             if (output.contour)
                 O2PathCloseSubpath(path);
         }
+=======
+>>>>>>> 32527541986f80f0ea4f5e14e209d070f04ccbf0
         const O2Point *outputPoints = O2PathPoints(path);
         for (size_t i = 0; i < O2PathNumberOfPoints(path); i++)
             if (!isfinite(outputPoints[i].x) || !isfinite(outputPoints[i].y))

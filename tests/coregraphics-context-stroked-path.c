@@ -111,6 +111,49 @@ int main(void) {
     expect(CGContextIsPathEmpty(c), "no path stays no path");
     CGContextRelease(c);
 
+    // rounding leaves a piece without length at the end of this line
+    c = context(4);
+    CGContextScaleCTM(c, 1.1, 1.1);
+    line(c, 10, 20, 50, 20);
+    CGContextSetLineDash(c, 0, dash, 2);
+    modes(c, 15, 21, "00111", "in a dash, scaled by 1.1");
+    CGContextReplacePathWithStrokedPath(c);
+    box(c, 10, 18, 30, 4, "its outline");
+    CGContextRelease(c);
+
+    const CGFloat odd[1] = { 5 }, negative[2] = { 5, -5 }, one[2] = { 1, 1 };
+    c = context(4);
+    line(c, 0, 20, 65, 20);
+    CGContextSetLineDash(c, 0, odd, 1);
+    modes(c, 7, 21, "00000", "in the gap of a pattern of one length");
+    modes(c, 12, 21, "00111", "in its next dash");
+    CGContextSetLineDash(c, 0, negative, 2);
+    modes(c, 7, 21, "00111", "a negative length is no pattern");
+    CGContextRelease(c);
+
+    // 20000 dashes
+    c = context(0.2);
+    for (int i = 0; i < 400; i++)
+        line(c, 0, i, 100, i);
+    CGContextSetLineDash(c, 0, one, 2);
+    modes(c, 50.5, 300.05, "00111", "in one of many dashes");
+    modes(c, 51.5, 300.05, "00000", "in one of many gaps");
+    CGContextRelease(c);
+
+    c = context(4);
+    line(c, 10, 10, 50, 10);
+    CGContextAddLineToPoint(c, 50, 50);
+    CGContextSetMiterLimit(c, 100000);
+    CGContextSetLineCap(c, kCGLineCapButt);
+    modes(c, 51.5, 8.5, "00111", "a corner with a huge miter limit");
+    CGContextRelease(c);
+
+    c = context(4);
+    CGContextSetLineJoin(c, kCGLineJoinRound);
+    CGContextAddEllipseInRect(c, CGRectMake(49, 49, 2, 2));
+    expect(CGContextPathContainsPoint(c, CGPointMake(52, 50), kCGPathStroke), "outside a circle smaller than the line");
+    CGContextRelease(c);
+
     c = context(0);
     line(c, 20, 20, 60, 20);
     modes(c, 40, 20.3, "00000", "a width of 0 paints nothing");
