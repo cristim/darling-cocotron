@@ -3138,11 +3138,25 @@ NSString *const NSImageNameTouchBarCloseTemplate = @"NSTouchBarCloseTemplate";
 #if __OBJC2__ && __BLOCKS__
 @implementation NSImage (NSItemProvider)
 
-// QUIRK: only the types of image files are listed, not public.image, so a provider that has registered nothing more
-// specific cannot give an image. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test:
-// tests/appkit-image-item-provider.m
+// QUIRK: these are the image types without the vector formats PDF and SVG, JPEG, PNG and GIF first. public.image is not
+// listed, so a provider that has registered nothing more specific cannot give an image. Undocumented; black-box
+// observation on macOS 26.7.3 (tier 2). Test: tests/appkit-image-item-provider.m
 + (NSArray<NSString *> *) readableTypeIdentifiersForItemProvider {
-    return [self imageTypes];
+    // The order decides what is read, and +imageTypes has none.
+    NSMutableArray *rest = [NSMutableArray arrayWithArray: [self imageTypes]];
+    [rest removeObject: @"com.adobe.pdf"];
+    [rest removeObject: @"public.svg-image"];
+    [rest sortUsingSelector: @selector(compare:)];
+    NSMutableArray *types = [NSMutableArray array];
+    for (NSString *type in [NSArray arrayWithObjects: @"public.jpeg", @"public.png", @"com.compuserve.gif",
+                                                      @"public.tiff", nil]) {
+        if ([rest containsObject: type]) {
+            [types addObject: type];
+            [rest removeObject: type];
+        }
+    }
+    [types addObjectsFromArray: rest];
+    return types;
 }
 
 // QUIRK: data that is not an image gives NSItemProviderUnavailableCoercionError. Undocumented; black-box observation on
@@ -3168,11 +3182,19 @@ NSString *const NSImageNameTouchBarCloseTemplate = @"NSTouchBarCloseTemplate";
 - (NSProgress *) loadDataWithTypeIdentifier: (NSString *) typeIdentifier
            forItemProviderCompletionHandler: (void (^)(NSData *, NSError *)) completionHandler
 {
-    NSData *data = [self TIFFRepresentation];
-    if (data != nil && ![typeIdentifier isEqualToString: @"public.tiff"]) {
-        NSBitmapImageFileType type = [typeIdentifier isEqualToString: @"public.png"] ? NSPNGFileType : NSJPEGFileType;
-        data = [[NSBitmapImageRep imageRepWithData: data] representationUsingType: type
-                                                                       properties: [NSDictionary dictionary]];
+    NSData *data = nil;
+    BOOL png = [typeIdentifier isEqualToString: @"public.png"];
+    if ([typeIdentifier isEqualToString: @"public.tiff"])
+        data = [self TIFFRepresentation];
+    else if (png || [typeIdentifier isEqualToString: @"public.jpeg"]) {
+        // These hold one bitmap: the one with the most pixels.
+        NSBitmapImageRep *best = nil;
+        for (NSBitmapImageRep *rep in [NSBitmapImageRep imageRepsWithData: [self TIFFRepresentation]]) {
+            if (best == nil || [rep pixelsWide] * [rep pixelsHigh] > [best pixelsWide] * [best pixelsHigh])
+                best = rep;
+        }
+        data = [best representationUsingType: png ? NSPNGFileType : NSJPEGFileType
+                                  properties: [NSDictionary dictionary]];
     }
     NSError *error = nil;
     if (data == nil)

@@ -4,7 +4,7 @@
 // https://developer.apple.com/documentation/foundation/nsitemproviderwriting
 // The readable types and the error for unreadable data are black-box observations on macOS 26.7.3.
 //
-// Build: clang -fobjc-arc -framework AppKit appkit-image-item-provider.m
+// Build: clang -fobjc-arc -framework AppKit appkit-image-item-provider.m (in Darling with -DDARLING)
 #import <AppKit/AppKit.h>
 
 static int failures;
@@ -41,17 +41,39 @@ static NSImage *load(NSItemProvider *provider, NSInteger *code)
     return image;
 }
 
+static NSBitmapImageRep *bitmap(NSInteger width, NSInteger height)
+{
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width pixelsHigh:height bitsPerSample:8
+        samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    memset(rep.bitmapData, 0xFF, rep.bytesPerRow * height);
+    return rep;
+}
+
+static NSData *loadData(NSItemProvider *provider, NSString *type)
+{
+    __block NSData *data = nil;
+    await(^(void (^done)(void)) {
+        [provider loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *loaded, NSError *error) {
+            data = loaded;
+            done();
+        }];
+    });
+    return data;
+}
+
 int main(void)
 {
     @autoreleasepool {
-        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:4 pixelsHigh:3 bitsPerSample:8
-            samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-        memset(rep.bitmapData, 0xFF, rep.bytesPerRow * 3);
+        NSBitmapImageRep *rep = bitmap(4, 3);
         NSDictionary *samples = @{@"public.png": [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}],
                                   @"public.jpeg": [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{}],
                                   @"public.tiff": rep.TIFFRepresentation};
         CHECK([NSImage conformsToProtocol:@protocol(NSItemProviderReading)] && [NSImage conformsToProtocol:@protocol(NSItemProviderWriting)]);
-        CHECK([NSImage.readableTypeIdentifiersForItemProvider isEqual:NSImage.imageTypes]);
+        NSArray *readable = NSImage.readableTypeIdentifiersForItemProvider;
+        NSMutableSet *bitmapTypes = [NSMutableSet setWithArray:NSImage.imageTypes];
+        [bitmapTypes minusSet:[NSSet setWithObjects:@"com.adobe.pdf", @"public.svg-image", nil]];
+        CHECK([[NSSet setWithArray:readable] isEqual:bitmapTypes]);
+        CHECK([[readable subarrayWithRange:NSMakeRange(0, 3)] isEqual:(@[@"public.jpeg", @"public.png", @"com.compuserve.gif"])]);
         CHECK(![NSImage.readableTypeIdentifiersForItemProvider containsObject:@"public.image"]);
         NSInteger code = 0;
         for (NSString *type in samples) {
@@ -68,16 +90,33 @@ int main(void)
         NSItemProvider *written = [[NSItemProvider alloc] initWithObject:image];
         for (NSString *type in samples) {
             CHECK([written.registeredTypeIdentifiers containsObject:type]);
-            __block NSData *data = nil;
-            await(^(void (^done)(void)) {
-                [written loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *loaded, NSError *error) {
-                    data = loaded;
-                    done();
-                }];
-            });
-            CHECK(NSEqualSizes([[NSImage alloc] initWithData:data].size, NSMakeSize(4, 3)));
+            CHECK(NSEqualSizes([[NSImage alloc] initWithData:loadData(written, type)].size, NSMakeSize(4, 3)));
         }
         CHECK(NSEqualSizes(load(written, &code).size, NSMakeSize(4, 3)));
+
+        // The order of the class decides; Foundation has to look at it first.
+        NSItemProvider *two = provider(@"public.tiff", bitmap(8, 6).TIFFRepresentation);
+        [two registerDataRepresentationForTypeIdentifier:@"public.png" visibility:NSItemProviderRepresentationVisibilityAll
+                                             loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
+                                                 done(samples[@"public.png"], nil);
+                                                 return nil;
+                                             }];
+        CHECK(NSEqualSizes(load(two, &code).size, NSMakeSize(4, 3)));
+
+#ifdef DARLING
+        // This implementation writes each type in its own format, from the bitmap with the most pixels.
+        const unsigned char start[][2] = {{0x89, 'P'}, {0xFF, 0xD8}};
+        NSBitmapImageRep *large = bitmap(8, 6);
+        large.size = rep.size;
+        [image addRepresentation:large];
+        for (int i = 0; i < 2; i++) {
+            NSData *data = loadData(written, i ? @"public.jpeg" : @"public.png");
+            CHECK(data.length > 2 && memcmp(data.bytes, start[i], 2) == 0 && [(NSImageRep *)[NSBitmapImageRep imageRepWithData:data] pixelsWide] == 8);
+        }
+        __block NSError *reported = nil;
+        [image loadDataWithTypeIdentifier:@"com.compuserve.gif" forItemProviderCompletionHandler:^(NSData *data, NSError *e) { reported = data ? nil : e; }];
+        CHECK(reported.code == NSItemProviderItemUnavailableError);
+#endif
     }
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures != 0;
