@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <stdlib.h>

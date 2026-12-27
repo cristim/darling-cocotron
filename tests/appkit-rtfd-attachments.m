@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 /*
  * Writing and reading RTFD documents with attachments. The first argument is
  * the directory with the RTFD fixtures written by macOS (rtfd/Attachment*.rtfd
