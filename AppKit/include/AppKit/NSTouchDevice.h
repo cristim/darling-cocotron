@@ -22,7 +22,4 @@
 
 @interface NSTouchDevice : NSObject
 
-// AppKit's own SPI, not in the SDK. The argument's type is a guess; it is not used.
-+ (instancetype)touchDeviceFromDeviceID:(NSInteger)deviceID;
-
 @end

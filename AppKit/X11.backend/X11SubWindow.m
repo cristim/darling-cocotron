@@ -214,10 +214,8 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
         [_parent releaseLayerDrawable: self];
     // Invalidating the parent already destroyed its X window with all its children.
     // Destroying this one again is a BadWindow error, and the id may be reused.
-    if ([_parent windowHandle] != None) {
+    if ([_parent windowHandle] != None)
         XDestroyWindow(_display, _window);
-        [self tellParentOfChange];
-    }
     [_backdropPixels release];
     [_parent forgetSubWindow: self];
     [_parent release];
@@ -282,13 +280,6 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
         XMapWindow(_display, _window);
     else
         XUnmapWindow(_display, _window);
-    [self tellParentOfChange];
-}
-
-// The parent asks the server about its children on its own connection, which has to have this change by then.
-- (void) tellParentOfChange {
-    XSync(_display, False);
-    [_parent subWindowsDidChange];
 }
 
 - (void) show {
@@ -318,7 +309,6 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
     XMoveResizeWindow(_display, _window, device.origin.x, device.origin.y,
                       device.size.width, device.size.height);
     [self updateClipShape];
-    [self tellParentOfChange];
 }
 
 // What the owner clips the frame to (a clip view above the view) is cut out of the child window with the shape
@@ -330,7 +320,6 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
         return;
     _clipRect = clip;
     [self updateClipShape];
-    [self tellParentOfChange];
 }
 
 - (void) updateClipShape {

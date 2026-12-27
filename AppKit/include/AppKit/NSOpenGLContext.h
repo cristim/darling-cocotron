@@ -28,7 +28,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <OpenGL/OpenGL.h>
 #endif
 
-@class NSOpenGLPixelFormat, NSOpenGLPixelBuffer, NSView, NSWindow;
+@class NSOpenGLPixelFormat, NSOpenGLPixelBuffer, NSView;
 
 typedef NS_ENUM(NSInteger, NSOpenGLContextParameter) {
     NSOpenGLContextParameterSwapRectangle = 200,
@@ -62,7 +62,6 @@ static const NSOpenGLContextParameter NSOpenGLCPStateValidation = NSOpenGLContex
     void *_glContext;
     NS_EXTRA_IVARS_BEGIN(NSOpenGLContext)
         NSView *_view;
-        NSWindow *_subwindowWindow;
         CGSubWindow *_subwindow;
 #ifdef DARLING
         CGLWindowRef _cglWindow;

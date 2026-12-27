@@ -125,8 +125,7 @@ static Class _fontPanelFactory;
 
     for (i = 0; i < count; i++) {
         NSString *familyName = [families objectAtIndex: i];
-        NSFontFamily *family =
-                [NSFontFamily installedFontFamilyWithName: familyName];
+        NSFontFamily *family = [NSFontFamily fontFamilyWithName: familyName];
         NSArray *typefaces = [family typefaces];
         int t, tcount = [typefaces count];
 
@@ -167,9 +166,14 @@ static Class _fontPanelFactory;
 
         for (i = 0; i < count; i++) {
             NSString *familyName = [families objectAtIndex: i];
-            for (NSArray *member in
-                 [self availableMembersOfFontFamily: familyName]) {
-                NSString *name = [member objectAtIndex: 0];
+            NSFontFamily *family =
+                    [NSFontFamily fontFamilyWithName: familyName];
+            NSArray *typefaces = [family typefaces];
+            int t, tcount = [typefaces count];
+
+            for (t = 0; t < tcount; t++) {
+                NSFontTypeface *typeface = [typefaces objectAtIndex: t];
+                NSString *name = [typeface name];
 
                 if ([_delegate fontManager: self willIncludeFont: name]) {
                     [result addObject: familyName];
@@ -188,17 +192,15 @@ static Class _fontPanelFactory;
         return result;
     // -fontFamilyWithName: pretends to have any family, which would list the
     // fallback font's faces for a name that is not installed.
-    NSFontFamily *family =
-            [NSFontFamily installedFontFamilyWithName: familyName];
-    if (family == nil) {
+    if (![[NSFontFamily allFontFamilyNames] containsObject: familyName]) {
         // The families every macOS provides (Times, Helvetica, ...) have members
         // when an installed family stands in for them.
         NSString *installed = O2FontCopyInstalledFamilyForStandardFamily(familyName);
         if (installed == nil)
             return result;
         familyName = [installed autorelease];
-        family = [NSFontFamily installedFontFamilyWithName: familyName];
     }
+    NSFontFamily *family = [NSFontFamily fontFamilyWithName: familyName];
     NSArray *typefaces = [family typefaces];
     int i, count = [typefaces count];
 
@@ -251,8 +253,7 @@ static Class _fontPanelFactory;
         return result;
 
     for (NSString *familyName in [NSFontFamily allFontFamilyNames]) {
-        NSFontFamily *family =
-                [NSFontFamily installedFontFamilyWithName: familyName];
+        NSFontFamily *family = [NSFontFamily fontFamilyWithName: familyName];
 
         for (NSFontTypeface *typeface in [family typefaces])
             if (([typeface traits] & traits) == traits)

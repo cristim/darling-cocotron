@@ -965,15 +965,16 @@ void NSColorInitializeDynamicSystemColors(void) {
 }
 
 // A System catalog color that display backends may not know: the value a
-// backend registered in the catalog, else the given default, returned as
-// the shared System catalog instance.
+// backend registered in the catalog, else the given default.
 static NSColor *systemCatalogColor(NSColorName name, NSColor *fallback) {
     NSColorInitializeDynamicSystemColors();
-    if (NSColorGetCatalogColor(@"System", name) == nil) {
-        NSColor *color = [[NSDisplay currentDisplay] colorWithName: name];
-        NSColorSetCatalogColor(@"System", name, color ? color : fallback);
-    }
-    return [NSColor colorWithCatalogName: @"System" colorName: name];
+    NSColor *color = [[NSDisplay currentDisplay] colorWithName: name];
+
+    if (color == nil)
+        color = NSColorGetCatalogColor(@"System", name);
+    return [NSColor_catalog colorWithCatalogName: @"System"
+                                       colorName: name
+                                           color: color ? color : fallback];
 }
 
 // Label text at decreasing emphasis: black with less alpha than labelColor.

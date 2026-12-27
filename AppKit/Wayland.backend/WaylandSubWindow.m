@@ -153,7 +153,6 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
     return self;
 }
 - (void) removeRole {
-    _synchronized = NO;
     if (_subsurface) {
         request(_subsurface, WP_SUBSURFACE_DESTROY, WL_MARSHAL_FLAG_DESTROY);
         _subsurface = NULL;
@@ -425,8 +424,6 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
         WaylandViewportTrackerOnFlush(&_viewportTracker, width, height,
             x, y, w, h, (int32_t)_pendingRect.size.width, (int32_t)_pendingRect.size.height,
             _surfaceStatePending ? 1 : 0, &needsCommit, &trailingUnset);
-        if (needsCommit)
-            [self synchronizeWithParent];
         if (needsCommit) {
             union wl_argument source[] = {{.f = x}, {.f = y}, {.f = w}, {.f = h}};
             WaylandMarshal(_viewport, WP_VIEWPORT_SET_SOURCE, NULL, 0, source);
@@ -442,9 +439,8 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
                                     {.o = (struct wl_object *)parentSurface}};
         _subsurface = WaylandCreateObject([_parent waylandDisplay]->_subcompositor,
             WP_SUBCOMPOSITOR_GET_SUBSURFACE, &wl_subsurface_interface, args, 0, nil);
-        _synchronized = YES;
-    } else if (!CGRectEqualToRect(_presentedRect, _pendingRect)) {
-        [self synchronizeWithParent];
+        // Default synchronized mode: the parent commit presents the cached
+        // EGL buffer, viewport crop, scale and position as one transaction.
     }
     union wl_argument position[] = {{.i = (int)_pendingRect.origin.x}, {.i = (int)_pendingRect.origin.y}};
     WaylandMarshal(_subsurface, WP_SUBSURFACE_SET_POSITION, NULL, 0, position);
@@ -456,25 +452,6 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
     if (needsTrailingUnset)
         *needsTrailingUnset = trailingUnset != 0;
     return YES;
-}
-
-// The subsurface is synchronized only while the main thread changes its geometry, so that
-// the parent's commit presents the cached buffer, crop, scale and position as one
-// transaction, and desynchronized otherwise: a swap on another thread is then shown, and
-// its buffers released, without the main thread, which may be waiting for that thread.
-// Test: tests/appkit-opengl-swap-while-main-thread-waits.m
-- (void) synchronizeWithParent {
-    if (!_subsurface || _synchronized)
-        return;
-    request(_subsurface, WP_SUBSURFACE_SET_SYNC, 0);
-    _synchronized = YES;
-}
-
-- (void) parentSurfaceCommitted {
-    if (!_subsurface || !_synchronized)
-        return;
-    request(_subsurface, WP_SUBSURFACE_SET_DESYNC, 0);
-    _synchronized = NO;
 }
 
 - (void) completeAfterParentCommit: (BOOL) needsTrailingUnset {

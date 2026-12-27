@@ -141,8 +141,6 @@ extern NSString *const X11WindowBackingDidFlushNotification;
 // The subwindows in the order they are drawn, the lowest first.
 - (NSArray *) orderedSubWindows;
 - (void) forgetSubWindow: (id) subwindow;
-// A subwindow's X window was mapped, moved, reshaped or destroyed.
-- (void) subWindowsDidChange;
 
 - (void) setStyleMaskInternal: (NSUInteger) styleMask force: (BOOL) force;
 

@@ -539,10 +539,8 @@ struct wl_proxy *WaylandCreateObject(struct wl_proxy *proxy, uint32_t opcode,
     NSArray *blocks = [_afterDispatch copy];
     [_afterDispatch removeAllObjects];
     _pendingCursorMotionWindow = nil;
-    NSUInteger next = 0, count = [blocks count];
     @try {
-        while (next < count) {
-            id entry = [blocks objectAtIndex: next++];
+        for (id entry in blocks) {
 #if __BLOCKS__
             if (![entry isKindOfClass: [WaylandDeferredCall class]]) {
                 ((void (^)(void)) entry)();
@@ -552,11 +550,6 @@ struct wl_proxy *WaylandCreateObject(struct wl_proxy *proxy, uint32_t opcode,
             [(WaylandDeferredCall *) entry run];
         }
     } @finally {
-        // After a call that raised, the ones behind it still have to run: a window's configure may be among them.
-        if (next < count)
-            [_afterDispatch replaceObjectsInRange: NSMakeRange(0, 0)
-                             withObjectsFromArray: blocks
-                                            range: NSMakeRange(next, count - next)];
         [blocks release];
         if ([_afterDispatch count] > 0)
             [self scheduleAfterDispatchRun];

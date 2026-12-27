@@ -9,8 +9,6 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
     NSRollbackMergePolicyType = 0x04
 };
 
-@class NSArray, NSError;
-
 @interface NSMergePolicy : NSObject {
     NSMergePolicyType _mergeType;
 }
@@ -24,11 +22,6 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
 @property (readonly) NSMergePolicyType mergeType;
 
 - (instancetype)initWithMergeType:(NSMergePolicyType)ty;
-
-// A save calls resolveConflicts:error:, which calls resolveOptimisticLockingVersionConflicts:error:.
-- (BOOL)resolveConflicts:(NSArray *)list error:(NSError **)error;
-- (BOOL)resolveOptimisticLockingVersionConflicts:(NSArray *)list error:(NSError **)error;
-- (BOOL)resolveConstraintConflicts:(NSArray *)list error:(NSError **)error;
 
 @end
 

@@ -1377,9 +1377,8 @@ static CGFloat constrainTo(CGFloat value, CGFloat min, CGFloat max) {
         return;
     }
 
-    // A subview that comes back spans the split view across the split axis, as -_adjustSubviewLengths lays it out
-    NSRect frame0 = subview0Expanded ? [subview0 frame] : [self bounds];
-    NSRect frame1 = subview1Expanded ? [subview1 frame] : [self bounds];
+    NSRect frame0 = subview0Expanded ? [subview0 frame] : NSZeroRect;
+    NSRect frame1 = subview1Expanded ? [subview1 frame] : NSZeroRect;
 
     // The divider moves within the room of the two subviews. A collapsed subview takes no room and its frame still
     // holds the place it had, so the divider is where -_leadingEdgeOfDividerAtIndex: says, not at the edge of a frame.

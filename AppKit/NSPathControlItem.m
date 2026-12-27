@@ -20,7 +20,6 @@
 #import <AppKit/NSPathControlItem.h>
 #import <AppKit/NSPathControlItem-Private.h>
 #import <AppKit/NSImage.h>
-#import <Foundation/NSLegacyIvarAccess.h>
 
 // title and attributedTitle describe the same text: setting either updates the other. The header requires nonnull
 // values, so a nil title is taken as the empty string (macOS raises NSInternalInconsistencyException for it).
@@ -30,30 +29,29 @@
 
 - (instancetype) init {
     if ((self = [super init]) != nil) {
-        NS_EXTRA(NSPathControlItem, self)->_title = @"Field";
-        NS_EXTRA(NSPathControlItem, self)->_attributedTitle = [[NSAttributedString alloc] initWithString: @"Field"];
+        _title = @"Field";
+        _attributedTitle = [[NSAttributedString alloc] initWithString: @"Field"];
     }
     return self;
 }
 
 - (instancetype) _initWithURL: (NSURL *) url {
     if ((self = [self init]) != nil)
-        NS_EXTRA(NSPathControlItem, self)->_URL = [url copy];
+        _URL = [url copy];
     return self;
 }
 
 - (void) dealloc {
-    [NS_EXTRA(NSPathControlItem, self)->_title release];
-    [NS_EXTRA(NSPathControlItem, self)->_attributedTitle release];
-    [NS_EXTRA(NSPathControlItem, self)->_image release];
-    [NS_EXTRA(NSPathControlItem, self)->_URL release];
-    NS_EXTRA_FREE(NSPathControlItem, self);
+    [_title release];
+    [_attributedTitle release];
+    [_image release];
+    [_URL release];
     [super dealloc];
 }
 
 - (NSString *) title {
     @synchronized (self) {
-        return [[NS_EXTRA(NSPathControlItem, self)->_title retain] autorelease];
+        return [[_title retain] autorelease];
     }
 }
 
@@ -61,16 +59,16 @@
     NSString *copy = [(title != nil ? title : @"") copy];
     NSAttributedString *attributed = [[NSAttributedString alloc] initWithString: copy];
     @synchronized (self) {
-        [NS_EXTRA(NSPathControlItem, self)->_title release];
-        NS_EXTRA(NSPathControlItem, self)->_title = copy;
-        [NS_EXTRA(NSPathControlItem, self)->_attributedTitle release];
-        NS_EXTRA(NSPathControlItem, self)->_attributedTitle = attributed;
+        [_title release];
+        _title = copy;
+        [_attributedTitle release];
+        _attributedTitle = attributed;
     }
 }
 
 - (NSAttributedString *) attributedTitle {
     @synchronized (self) {
-        return [[NS_EXTRA(NSPathControlItem, self)->_attributedTitle retain] autorelease];
+        return [[_attributedTitle retain] autorelease];
     }
 }
 
@@ -78,30 +76,30 @@
     NSAttributedString *copy = [(attributedTitle != nil ? attributedTitle : [[[NSAttributedString alloc] initWithString: @""] autorelease]) copy];
     NSString *string = [[copy string] copy];
     @synchronized (self) {
-        [NS_EXTRA(NSPathControlItem, self)->_attributedTitle release];
-        NS_EXTRA(NSPathControlItem, self)->_attributedTitle = copy;
-        [NS_EXTRA(NSPathControlItem, self)->_title release];
-        NS_EXTRA(NSPathControlItem, self)->_title = string;
+        [_attributedTitle release];
+        _attributedTitle = copy;
+        [_title release];
+        _title = string;
     }
 }
 
 - (NSImage *) image {
     @synchronized (self) {
-        return [[NS_EXTRA(NSPathControlItem, self)->_image retain] autorelease];
+        return [[_image retain] autorelease];
     }
 }
 
 - (void) setImage: (NSImage *) image {
     @synchronized (self) {
-        if (image == NS_EXTRA(NSPathControlItem, self)->_image)
+        if (image == _image)
             return;
-        [NS_EXTRA(NSPathControlItem, self)->_image release];
-        NS_EXTRA(NSPathControlItem, self)->_image = [image retain];
+        [_image release];
+        _image = [image retain];
     }
 }
 
 - (NSURL *) URL {
-    return NS_EXTRA(NSPathControlItem, self)->_URL;
+    return _URL;
 }
 
 @end

@@ -18,7 +18,6 @@
 */
 
 #import <Foundation/Foundation.h>
-#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSImage;
 
@@ -27,12 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
 // Public API: macOS 10.10. Behaviour from the public NSPathControlItem.h header and documentation.
 // Not subclassable, per the documentation.
 @interface NSPathControlItem : NSObject {
-    NS_EXTRA_IVARS_BEGIN(NSPathControlItem)
     NSString *_title;
     NSAttributedString *_attributedTitle;
     NSImage *_image;
     NSURL *_URL;
-    NS_EXTRA_IVARS_END(NSPathControlItem)
 }
 
 @property(copy) NSString *title;

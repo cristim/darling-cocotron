@@ -33,8 +33,7 @@
 - initWithPrintInfo: (NSPrintInfo *) printInfo options: (NSPrintPanelOptions) options {
     NSDictionary *attributes = [printInfo dictionary];
     NSNumber *copies = [attributes objectForKey: NSPrintCopies];
-    NSURL *url = [attributes objectForKey: NSPrintJobSavingURL];
-    NSString *path = [url isFileURL] ? [url path] : [attributes objectForKey: NSPrintSavePath];
+    NSString *path = [attributes objectForKey: NSPrintSavePath];
     BOOL allPages = [attributes objectForKey: NSPrintAllPages] == nil || [[attributes objectForKey: NSPrintAllPages] boolValue];
     NSString *title = [attributes objectForKey: @"_title"];
     NSView *content;
@@ -125,9 +124,7 @@
         }
     }
     [attributes setObject: NSPrintSaveJob forKey: NSPrintJobDisposition];
-    NSString *path = [[_path stringValue] stringByExpandingTildeInPath];
-    [attributes setObject: path forKey: NSPrintSavePath];
-    [attributes setObject: [NSURL fileURLWithPath: path] forKey: NSPrintJobSavingURL];
+    [attributes setObject: [[_path stringValue] stringByExpandingTildeInPath] forKey: NSPrintSavePath];
     [NSApp stopModalWithCode: NSOKButton];
 }
 

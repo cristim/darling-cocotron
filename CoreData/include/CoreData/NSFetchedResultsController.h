@@ -27,7 +27,6 @@ typedef NS_ENUM(NSUInteger, NSFetchedResultsChangeType) {
     id<NSFetchedResultsControllerDelegate> _delegate;
     NSArray *_fetchedObjects;
     NSArray *_sections;
-    NSMapTable *_sortValues; // of a sectioned controller: each object's sort and section values at the last fetch
     BOOL _observing;
 }
 

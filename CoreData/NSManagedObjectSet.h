@@ -5,13 +5,9 @@
 @interface NSManagedObjectSet : NSSet {
     NSManagedObjectContext *_context;
     NSSet *_set;
-    NSMutableSet *_unfired;
-    NSString *_key;
 }
 
 - initWithManagedObjectContext: (NSManagedObjectContext *) context
-                           set: (NSSet *) set
-                       unfired: (NSMutableSet *) unfired
-                           key: (NSString *) key;
+                           set: (NSSet *) set;
 
 @end

@@ -1,5 +1,4 @@
 #import <Foundation/Foundation.h>
-#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSManagedObjectContext, NSManagedObjectModel;
 @class NSPersistentStoreCoordinator, NSPersistentStoreDescription;
@@ -8,10 +7,8 @@
     NSString *_name;
     NSManagedObjectModel *_managedObjectModel;
     NSPersistentStoreCoordinator *_persistentStoreCoordinator;
-    NS_EXTRA_IVARS_BEGIN(NSPersistentContainer)
     NSManagedObjectContext *_viewContext;
     NSArray *_persistentStoreDescriptions;
-    NS_EXTRA_IVARS_END(NSPersistentContainer)
 }
 
 + (NSURL *)defaultDirectoryURL;

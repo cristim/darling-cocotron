@@ -27,16 +27,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSStatusItem.h>
 #import <AppKit/NSWindow.h>
 #import "NSStatusItemNotifier.h"
-#import <Foundation/NSLegacyIvarAccess.h>
 
 @implementation NSStatusBarButton
 
 - (BOOL) appearsDisabled {
-    return NS_EXTRA(NSStatusBarButton, self)->_appearsDisabled;
+    return _appearsDisabled;
 }
 
 - (void) setAppearsDisabled: (BOOL) flag {
-    NS_EXTRA(NSStatusBarButton, self)->_appearsDisabled = flag;
+    _appearsDisabled = flag;
     [self setNeedsDisplay: YES];
 }
 
@@ -44,30 +43,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // changes it, the item or the application through its button.
 - (void) setImage: (NSImage *) image {
     [super setImage: image];
-    [NS_EXTRA(NSStatusBarButton, self)->_statusItem _contentChanged: NSStatusItemNotifierIcon];
+    [_statusItem _contentChanged: NSStatusItemNotifierIcon];
 }
 
 - (void) setTitle: (NSString *) title {
     [super setTitle: title];
-    [NS_EXTRA(NSStatusBarButton, self)->_statusItem _contentChanged: NSStatusItemNotifierTitle];
+    [_statusItem _contentChanged: NSStatusItemNotifierTitle];
 }
 
 - (void) setAttributedTitle: (NSAttributedString *) title {
     [super setAttributedTitle: title];
-    [NS_EXTRA(NSStatusBarButton, self)->_statusItem _contentChanged: NSStatusItemNotifierTitle];
+    [_statusItem _contentChanged: NSStatusItemNotifierTitle];
 }
 
 - (void) setToolTip: (NSString *) toolTip {
     [super setToolTip: toolTip];
-    [NS_EXTRA(NSStatusBarButton, self)->_statusItem _contentChanged: NSStatusItemNotifierToolTip];
+    [_statusItem _contentChanged: NSStatusItemNotifierToolTip];
 }
 
 - (void) _setStatusItem: (NSStatusItem *) item {
-    NS_EXTRA(NSStatusBarButton, self)->_statusItem = item;
+    _statusItem = item;
 }
 
-
-NS_EXTRA_DEALLOC(NSStatusBarButton)
 @end
 
 @implementation NSStatusItem
@@ -86,7 +83,7 @@ NS_EXTRA_DEALLOC(NSStatusBarButton)
         // their action when the left button goes up (as observed on macOS 10.14 and 26).
         _visible = YES;
         _highlightMode = YES;
-        NS_EXTRA(NSStatusItem, self)->_actionMask = NSLeftMouseUpMask;
+        _actionMask = NSLeftMouseUpMask;
         // The item's image, title, target and action live in its button, which exists from the start.
         _button = [[NSStatusBarButton alloc] initWithFrame: NSMakeRect(0, 0, 16, 22)];
         // A status item shows nothing until the application gives it a title or an image, unlike a plain NSButton.
@@ -97,18 +94,18 @@ NS_EXTRA_DEALLOC(NSStatusBarButton)
 }
 
 - (void) _attachToStatusBar {
-    if (NS_EXTRA(NSStatusItem, self)->_notifier == nil)
-        NS_EXTRA(NSStatusItem, self)->_notifier = [[NSStatusItemNotifier alloc] initWithStatusItem: self];
+    if (_notifier == nil)
+        _notifier = [[NSStatusItemNotifier alloc] initWithStatusItem: self];
 }
 
 - (void) _detachFromStatusBar {
-    [NS_EXTRA(NSStatusItem, self)->_notifier invalidate];
-    [NS_EXTRA(NSStatusItem, self)->_notifier release];
-    NS_EXTRA(NSStatusItem, self)->_notifier = nil;
+    [_notifier invalidate];
+    [_notifier release];
+    _notifier = nil;
 }
 
 - (void) _contentChanged: (NSUInteger) aspects {
-    [NS_EXTRA(NSStatusItem, self)->_notifier itemChanged: aspects];
+    [_notifier itemChanged: aspects];
 }
 
 // The click that the system tray calls the primary one is the left click, the
@@ -116,7 +113,7 @@ NS_EXTRA_DEALLOC(NSStatusBarButton)
 // to send it on that kind of click (the left button going up, unless
 // sendActionOn: says otherwise).
 - (void) _sendActionForClick: (BOOL) secondary {
-    NSInteger mask = NS_EXTRA(NSStatusItem, self)->_actionMask;
+    NSInteger mask = _actionMask;
     NSInteger wanted = secondary ? (NSRightMouseDownMask | NSRightMouseUpMask)
                                  : (NSLeftMouseDownMask | NSLeftMouseUpMask);
 
@@ -222,8 +219,8 @@ NS_EXTRA_DEALLOC(NSStatusBarButton)
 }
 
 - (NSInteger) sendActionOn: (NSInteger) mask {
-    int previousMask = NS_EXTRA(NSStatusItem, self)->_actionMask;
-    NS_EXTRA(NSStatusItem, self)->_actionMask = mask;
+    int previousMask = _actionMask;
+    _actionMask = mask;
     return previousMask;
 }
 
@@ -285,7 +282,6 @@ NS_EXTRA_DEALLOC(NSStatusBarButton)
     [_button release];
     [_autosaveName release];
     [_defaultAutosaveName release];
-    NS_EXTRA_FREE(NSStatusItem, self);
     [super dealloc];
 }
 

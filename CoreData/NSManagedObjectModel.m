@@ -24,7 +24,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
-#import <Foundation/NSFileManager.h>
 #import <Foundation/NSKeyedUnarchiver.h>
 #import <Foundation/NSPredicate.h>
 #import <Foundation/NSRaise.h>
@@ -42,12 +41,6 @@ static NSMutableSet *LiveModels;
 
 @implementation NSManagedObjectModel
 
-- (void)_inheritProperties {
-    for (NSEntityDescription *entity in [_entities allValues])
-        if ([entity superentity] == nil)
-            [entity _inheritProperties];
-}
-
 - (void)_registerLiveModel {
     @synchronized([NSManagedObjectModel class]) {
         if (!LiveModels) LiveModels = [NSMutableSet new];
@@ -55,22 +48,22 @@ static NSMutableSet *LiveModels;
     }
 }
 
-+ (NSEntityDescription *)_entityForManagedClass:(Class)managedClass entityName:(NSString **)entityName {
-    NSMutableArray *matches = [NSMutableArray array];
++ (NSEntityDescription *)_entityForManagedClass:(Class)managedClass {
     @synchronized(self) {
-        for (NSValue *reference in LiveModels)
-            for (NSEntityDescription *entity in [[reference nonretainedObjectValue] entities])
-                if (NSClassFromString([entity managedObjectClassName]) == managedClass)
-                    [matches addObject:entity];
+        NSEntityDescription *match = nil;
+        for (NSValue *reference in LiveModels) {
+            NSManagedObjectModel *model = [reference nonretainedObjectValue];
+            for (NSEntityDescription *entity in [model entities]) {
+                if (NSClassFromString([entity managedObjectClassName]) == managedClass) {
+                    if (match && match != entity)
+                        [NSException raise:NSInvalidArgumentException format:@"Multiple live entities represent this managed class."];
+                    match = entity;
+                }
+            }
+        }
+        if (!match) [NSException raise:NSInvalidArgumentException format:@"No live entity represents this managed class."];
+        return [[match retain] autorelease];
     }
-    NSSet *names = [NSSet setWithArray:[matches valueForKey:@"name"]];
-    if (entityName)
-        *entityName = [names count] == 1 ? [names anyObject] : @"";
-    if ([matches count] == 1)
-        return [matches lastObject];
-    NSLog(@"CoreData: error: +[%@ entity] %@", managedClass, [matches count] == 0
-          ? @"no model in use has an entity of this class" : @"several entities of models in use have this class");
-    return nil;
 }
 
 - (void)dealloc {
@@ -121,18 +114,12 @@ static NSMutableSet *LiveModels;
             if ([mappedSubs count] > 0)
                 [dst setSubentities: mappedSubs];
         }
-    }
-
-    // Wired only when every entity has its sub-entities, and through own properties only, whatever the order of the
-    // entities: the copies the sub-entities hold are brought up to date at the end.
-    for (NSUInteger i = 0; i < [sourceEntities count]; i++) {
-        NSEntityDescription *src = [sourceEntities objectAtIndex: i];
-        NSEntityDescription *dst = [entities objectAtIndex: i];
 
         NSDictionary *srcRels = [src relationshipsByName];
+        NSDictionary *dstRels = [dst relationshipsByName];
         for (NSString *relName in srcRels) {
             NSRelationshipDescription *srcRel = [srcRels objectForKey: relName];
-            NSRelationshipDescription *dstRel = [[dst _ownPropertiesByName] objectForKey: relName];
+            NSRelationshipDescription *dstRel = [dstRels objectForKey: relName];
             NSString *destName = [[srcRel destinationEntity] name];
             if (![destName length])
                 destName = [srcRel _destinationEntityName];
@@ -142,7 +129,7 @@ static NSMutableSet *LiveModels;
                 [dstRel setDestinationEntity: mappedDest];
         }
 
-        for (NSPropertyDescription *prop in [[dst _ownPropertiesByName] allValues]) {
+        for (NSPropertyDescription *prop in [dst properties]) {
             if ([prop isKindOfClass: [NSFetchedPropertyDescription class]]) {
                 NSFetchedPropertyDescription *fetched =
                         (NSFetchedPropertyDescription *) prop;
@@ -173,19 +160,13 @@ static NSMutableSet *LiveModels;
                 for (NSEntityDescription *e = mappedDest;
                      e != nil && mappedInv == nil;
                      e = [e superentity]) {
-                    // the declaring entity's property, not a sub-entity's copy of it
-                    mappedInv = [[e _ownPropertiesByName] objectForKey: invName];
+                    mappedInv = [[e relationshipsByName] objectForKey: invName];
                 }
                 if (mappedInv != nil)
                     [dstRel setInverseRelationship: mappedInv];
             }
         }
     }
-
-    NSMutableSet *identifiers = [NSMutableSet set];
-    for (NSManagedObjectModel *merge in models)
-        [identifiers unionSet: [merge versionIdentifiers]];
-    [result setVersionIdentifiers: identifiers];
 
     for (NSManagedObjectModel *merge in models) {
         for (NSString *tplName in merge->_fetchRequestTemplates) {
@@ -213,9 +194,6 @@ static NSMutableSet *LiveModels;
             [result setEntities: mergedCfg forConfiguration: cfg];
         }
     }
-
-    // the relationships were wired after the sub-entities took their copies
-    [result _inheritProperties];
 
     return result;
 }
@@ -260,6 +238,7 @@ static NSMutableSet *LiveModels;
     _entities = [[NSMutableDictionary alloc] init];
     _fetchRequestTemplates = [[NSMutableDictionary alloc] init];
     _configurations = [[NSMutableDictionary alloc] init];
+    [self _registerLiveModel];
     return self;
 }
 
@@ -289,8 +268,7 @@ static NSMutableSet *LiveModels;
         if ([members isKindOfClass: [NSSet class]])
             [_configurations setObject: [members allObjects] forKey: name];
     }
-    // not in -[NSEntityDescription initWithCoder:]: entities refer to each other and are complete only now
-    [self _inheritProperties];
+    [self _registerLiveModel];
     return self;
 }
 
@@ -309,18 +287,6 @@ static NSMutableSet *LiveModels;
     }
 }
 
-static NSString *soleModelNameInPackage(NSURL *url) {
-    NSString *found = nil;
-    for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath: [url path] error: NULL]) {
-        if (![[name pathExtension] isEqualToString: @"mom"])
-            continue;
-        if (found != nil)
-            return nil;
-        found = [name stringByDeletingPathExtension];
-    }
-    return found;
-}
-
 - initWithContentsOfURL: (NSURL *) url {
     [self dealloc];
 
@@ -328,13 +294,6 @@ static NSString *soleModelNameInPackage(NSURL *url) {
         NSURL *versionInfoURL = [url URLByAppendingPathComponent: @"VersionInfo.plist"];
         NSDictionary *versionInfo = [NSDictionary dictionaryWithContentsOfURL: versionInfoURL];
         NSString *version = [versionInfo objectForKey: @"NSManagedObjectModel_CurrentVersionName"];
-        if (version == nil) {
-            // A package of one model version has no current version name (momc writes only the
-            // version hashes then): its one .mom is the model.
-            version = soleModelNameInPackage(url);
-            if (version == nil)
-                return nil;
-        }
         if (![version isKindOfClass: [NSString class]] || [version length] == 0 ||
             ![version isEqualToString: [version lastPathComponent]] ||
             [version isEqualToString: @"."] || [version isEqualToString: @".."])
@@ -361,20 +320,6 @@ static NSString *soleModelNameInPackage(NSURL *url) {
 
 - (NSArray *) entities {
     return [_entities allValues];
-}
-
-- (NSSet *) versionIdentifiers {
-    return _versionIdentifiers != nil ? _versionIdentifiers : [NSSet set];
-}
-
-- (void) setVersionIdentifiers: (NSSet *) identifiers {
-    identifiers = [identifiers copy];
-    [_versionIdentifiers release];
-    _versionIdentifiers = identifiers;
-}
-
-- (NSDictionary *) fetchRequestTemplatesByName {
-    return [NSDictionary dictionaryWithDictionary: _fetchRequestTemplates];
 }
 
 - copyWithZone: (NSZone *) zone {
@@ -425,16 +370,9 @@ static NSString *soleModelNameInPackage(NSURL *url) {
 }
 
 - (void)_setInUse {
-    // Coordinators may be made for one model on several threads: none returns before the entities are complete.
-    @synchronized(self) {
-        // a parent's property may have changed since the sub-entities took their copies
-        if (!_inUse)
-            [self _inheritProperties];
-        _inUse = YES;
-        for (NSEntityDescription *entity in [_entities allValues])
-            [entity _setInUse];
-        [self _registerLiveModel];
-    }
+    _inUse = YES;
+    for (NSEntityDescription *entity in [_entities allValues])
+        [entity _setInUse];
 }
 
 - (void) setLocalizationDictionary: (NSDictionary *) dictionary {

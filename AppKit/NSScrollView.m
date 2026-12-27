@@ -406,14 +406,10 @@ static Class _rulerViewClass = nil;
         NS_EXTRA(NSScrollView, self)->_verticalPageScroll = 10.0;
         NS_EXTRA(NSScrollView, self)->_horizontalLineScroll = 10.0;
         NS_EXTRA(NSScrollView, self)->_verticalLineScroll = 10.0;
-        // Four floats as bytes, stored inline in the archive (not an object).
-        NSUInteger amountsLength = 0;
-        const uint8_t *amountBytes =
-                [keyed decodeBytesForKey: @"NSScrollAmts"
-                          returnedLength: &amountsLength];
-        if (amountsLength == 4 * sizeof(NSSwappedFloat)) {
-            NSSwappedFloat amts[4];
-            memcpy(amts, amountBytes, sizeof(amts));
+        id scrollAmts = [keyed decodeObjectForKey: @"NSScrollAmts"];
+        if ([scrollAmts isKindOfClass: [NSData class]] &&
+            [scrollAmts length] == 4 * sizeof(NSSwappedFloat)) {
+            NSSwappedFloat *amts = (NSSwappedFloat *) [scrollAmts bytes];
             NS_EXTRA(NSScrollView, self)->_horizontalPageScroll = NSSwapBigFloatToHost(amts[0]);
             NS_EXTRA(NSScrollView, self)->_verticalPageScroll = NSSwapBigFloatToHost(amts[1]);
             NS_EXTRA(NSScrollView, self)->_horizontalLineScroll = NSSwapBigFloatToHost(amts[2]);
@@ -1556,6 +1552,12 @@ static CGFloat clampMagnification(NSScrollView *self, CGFloat value) {
     frame = [self verticalRulerFrame];
     [NS_EXTRA(NSScrollView, self)->_verticalRuler setFrame: frame];
 
+    frame = [_clipView bounds];
+    if (![self hasVerticalScroller])
+        frame.origin.y = 0;
+    if (![self hasHorizontalScroller])
+        frame.origin.x = 0;
+    [_clipView setBoundsOrigin: frame.origin];
     [self _updateFloatingSubviewContainers];
 
     [self reflectScrolledClipView: _clipView];

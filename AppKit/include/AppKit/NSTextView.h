@@ -29,7 +29,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSDragging.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSText.h>
-#import <AppKit/NSTextContent.h>
 #import <AppKit/NSTextInput.h>
 #import <AppKit/NSTextInputClient.h>
 #import <AppKit/NSLayoutManager.h>
@@ -107,8 +106,7 @@ typedef NS_ENUM(NSUInteger, NSFindPanelSubstringMatchType) {
 // Legacy ObjC ABI (i386): instance size must stay 0x54, Apple's. All state
 // is in the extra struct, which NSText holds the pointer to. Add new state to
 // the extra struct, never as an ivar.
-@interface NSTextView : NSText <NSTextInput, NSTextInputClient, NSTextLayoutOrientationProvider, NSUserInterfaceValidations,
-        NSTextContent> {
+@interface NSTextView : NSText <NSTextInput, NSTextInputClient, NSTextLayoutOrientationProvider, NSUserInterfaceValidations> {
     NS_EXTRA_IVARS_BEGIN(NSTextView)
         NSTextStorage *_textStorage;
         NSTextContainer *_textContainer;
@@ -212,7 +210,6 @@ typedef NS_ENUM(NSUInteger, NSFindPanelSubstringMatchType) {
         NSInteger _mathExpressionCompletionType;
         NSTextFinder *_textFinder;
         NSAttributedString *_placeholderForEmptyText;
-        NSString *_contentType;
     NS_EXTRA_IVARS_END_IN_SUPER(NSTextView)
 }
 

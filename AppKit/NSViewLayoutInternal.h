@@ -47,6 +47,4 @@
 // when the subview is removed: -removeFromSuperview deactivates only the constraints -constraints lists.
 - (NSArray *) _layoutEngineGuides;
 - (NSArray *) _layoutEngineConstraints;
-// Whether the guide is the one -safeAreaLayoutGuide made.
-- (BOOL) _isSafeAreaGuide: (NSLayoutGuide *) guide;
 @end

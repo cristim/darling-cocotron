@@ -150,7 +150,7 @@ static CGRect contentsRectForGravity(NSString *gravity, CGRect bounds,
     [self displayIfNeeded];
 
     CGRect bounds = [self bounds];
-    CGFloat radius = [self _renderedCornerRadius];
+    CGFloat radius = [self cornerRadius];
     CACornerMask corners = [self maskedCorners];
 
     CGContextSaveGState(context);
@@ -179,7 +179,7 @@ static CGRect contentsRectForGravity(NSString *gravity, CGRect bounds,
     }
 
     CGContextSaveGState(context);
-    if ([self _clipsContents]) {
+    if ([self masksToBounds]) {
         CGContextBeginPath(context);
         addRoundedRect(context, bounds, radius, corners);
         CGContextClip(context);

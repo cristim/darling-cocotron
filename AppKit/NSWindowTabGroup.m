@@ -21,43 +21,41 @@
 #import <AppKit/NSWindowTabGroup+Private.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSString.h>
-#import <Foundation/NSLegacyIvarAccess.h>
 
 @implementation NSWindowTabGroup
 
 - (instancetype) _initWithWindow: (NSWindow *) window {
     if ((self = [super init]) != nil) {
-        NS_EXTRA(NSWindowTabGroup, self)->_window = window;
-        NS_EXTRA(NSWindowTabGroup, self)->_identifier = [[window tabbingIdentifier] copy];
+        _window = window;
+        _identifier = [[window tabbingIdentifier] copy];
     }
     return self;
 }
 
 - (void) dealloc {
-    [NS_EXTRA(NSWindowTabGroup, self)->_identifier release];
-    NS_EXTRA_FREE(NSWindowTabGroup, self);
+    [_identifier release];
     [super dealloc];
 }
 
 - (void) _windowWillDeallocate {
-    NS_EXTRA(NSWindowTabGroup, self)->_window = nil;
+    _window = nil;
 }
 
 - (NSWindowTabbingIdentifier) identifier {
-    return NS_EXTRA(NSWindowTabGroup, self)->_identifier;
+    return _identifier;
 }
 
 - (NSArray<NSWindow *> *) windows {
-    return NS_EXTRA(NSWindowTabGroup, self)->_window != nil ? [NSArray arrayWithObject: NS_EXTRA(NSWindowTabGroup, self)->_window] : [NSArray array];
+    return _window != nil ? [NSArray arrayWithObject: _window] : [NSArray array];
 }
 
 - (BOOL) isOverviewVisible {
-    return NS_EXTRA(NSWindowTabGroup, self)->_overviewVisible;
+    return _overviewVisible;
 }
 
 // There is no tab overview to show; the value is kept for callers to read.
 - (void) setOverviewVisible: (BOOL) visible {
-    NS_EXTRA(NSWindowTabGroup, self)->_overviewVisible = visible;
+    _overviewVisible = visible;
 }
 
 - (BOOL) isTabBarVisible {
@@ -65,7 +63,7 @@
 }
 
 - (NSWindow *) selectedWindow {
-    return NS_EXTRA(NSWindowTabGroup, self)->_window;
+    return _window;
 }
 
 // The group's only window is always the selected one.

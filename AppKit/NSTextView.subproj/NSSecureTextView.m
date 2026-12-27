@@ -24,10 +24,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSTextStorage.h>
 
-@interface NSTextView (NSSecureTextViewBackingLayoutManager)
-- (NSLayoutManager *) _backingLayoutManager;
-@end
-
 @implementation NSSecureTextView
 
 - initWithFrame: (NSRect) frame {
@@ -37,7 +33,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
     [super initWithFrame: frame];
 
-    removeManager = [self _backingLayoutManager];
+    removeManager = [self layoutManager];
 
     [[self textStorage] addLayoutManager: secureManager];
     [secureManager addTextContainer: [self textContainer]];
@@ -47,7 +43,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setEchosBullets: (BOOL) yorn {
-    [(NSSecureLayoutManager *) [self _backingLayoutManager] setEchosBullets: yorn];
+    [(NSSecureLayoutManager *) [self layoutManager] setEchosBullets: yorn];
 }
 
 - (BOOL) writeSelectionToPasteboard: (NSPasteboard *) pboard

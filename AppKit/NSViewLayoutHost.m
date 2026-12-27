@@ -88,10 +88,4 @@
     [self setFrame: frame];
 }
 
-// Insets wider than the view give a safe area guide a negative size (macOS 26.7.3).
-- (BOOL) _layoutHasSizeFloor {
-    NSView *owner = [self owningView];
-    return ![owner _isSafeAreaGuide: self];
-}
-
 @end

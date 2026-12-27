@@ -24,15 +24,14 @@
 #import <Foundation/NSPredicate.h>
 #import <Foundation/NSString.h>
 #import "NSBatchRequests-Private.h"
-#import <Foundation/NSLegacyIvarAccess.h>
 
 @implementation NSBatchUpdateRequest
 
 @synthesize entityName = _entityName;
 @synthesize predicate = _predicate;
-NS_EXTRA_SYNTHESIZE_COPY(NSBatchUpdateRequest, propertiesToUpdate, _propertiesToUpdate, NSDictionary *, propertiesToUpdate, setPropertiesToUpdate:)
-NS_EXTRA_SYNTHESIZE_ASSIGN(NSBatchUpdateRequest, resultType, _resultType, NSBatchUpdateRequestResultType, resultType, setResultType:)
-NS_EXTRA_SYNTHESIZE_ASSIGN(NSBatchUpdateRequest, includesSubentities, _includesSubentities, BOOL, includesSubentities, setIncludesSubentities:)
+@synthesize propertiesToUpdate = _propertiesToUpdate;
+@synthesize resultType = _resultType;
+@synthesize includesSubentities = _includesSubentities;
 
 + (instancetype) batchUpdateRequestWithEntityName: (NSString *) entityName {
     return [[[self alloc] initWithEntityName: entityName] autorelease];
@@ -41,7 +40,7 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSBatchUpdateRequest, includesSubentities, _includesS
 - (instancetype) initWithEntityName: (NSString *) entityName {
     if ((self = [super init]) != nil) {
         _entityName = [entityName copy];
-        NS_EXTRA(NSBatchUpdateRequest, self)->_includesSubentities = YES;
+        _includesSubentities = YES;
     }
     return self;
 }
@@ -73,9 +72,9 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSBatchUpdateRequest, includesSubentities, _includesS
     copy->_entityName = [_entityName copy];
     copy->_entity = [_entity retain];
     copy->_predicate = [_predicate retain];
-    NS_EXTRA(NSBatchUpdateRequest, copy)->_propertiesToUpdate = [NS_EXTRA(NSBatchUpdateRequest, self)->_propertiesToUpdate copy];
-    NS_EXTRA(NSBatchUpdateRequest, copy)->_resultType = NS_EXTRA(NSBatchUpdateRequest, self)->_resultType;
-    NS_EXTRA(NSBatchUpdateRequest, copy)->_includesSubentities = NS_EXTRA(NSBatchUpdateRequest, self)->_includesSubentities;
+    copy->_propertiesToUpdate = [_propertiesToUpdate copy];
+    copy->_resultType = _resultType;
+    copy->_includesSubentities = _includesSubentities;
     return copy;
 }
 
@@ -83,8 +82,7 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSBatchUpdateRequest, includesSubentities, _includesS
     [_entityName release];
     [_entity release];
     [_predicate release];
-    [NS_EXTRA(NSBatchUpdateRequest, self)->_propertiesToUpdate release];
-    NS_EXTRA_FREE(NSBatchUpdateRequest, self);
+    [_propertiesToUpdate release];
     [super dealloc];
 }
 

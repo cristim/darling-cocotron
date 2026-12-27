@@ -1,7 +1,5 @@
-#import "NSManagedObjectContext-Private.h"
 #import "NSXMLPersistentStore.h"
 #import "NSManagedObjectID-Private.h"
-#import "NSManagedObject-Private.h"
 #import <CoreData/NSAtomicStoreCacheNode.h>
 #import <CoreData/NSAttributeDescription.h>
 #import <CoreData/NSEntityDescription.h>
@@ -19,13 +17,6 @@
    - date formatting
    - binary data??
  */
-
-#import <CoreData/CoreDataErrors.h>
-
-@interface NSAtomicStore (DarlingSaveState)
-- (id) _stateOfObjectID: (NSManagedObjectID *) objectID;
-- (void) _restoreState: (id) state ofObjectID: (NSManagedObjectID *) objectID;
-@end
 
 @implementation NSXMLPersistentStore
 
@@ -261,17 +252,13 @@
                     [NSNumber numberWithInteger: [stringValue integerValue]];
             break;
 
-        case NSDecimalAttributeType: {
-            NSDecimalNumber *exact = [NSDecimalNumber decimalNumberWithString: stringValue locale: nil];
-            NSDecimal decimal = [exact decimalValue];
-            NSDecimalCompact(&decimal);
-            // Text that a decimal does not give back, such as the "1e+200" of a plain number or more than 38 digits, is
-            // read as a double.
-            objectValue = [NSDecimalString(&decimal, nil) isEqualToString: stringValue]
-                    ? (id) exact
-                    : [NSNumber numberWithDouble: [stringValue doubleValue]];
+        case NSDecimalAttributeType:
+            // decimal types not supported right now, use double
+            objectValue =
+                    [NSNumber numberWithDouble: [stringValue doubleValue]];
+            //      objectValue=[NSDecimalNumber
+            //      decimalNumberWithString:stringValue];
             break;
-        }
 
         case NSDoubleAttributeType:
             objectValue =
@@ -371,17 +358,6 @@
     int i, count = [objects count];
     NSMutableSet *newNodes = [NSMutableSet set];
 
-    // First every node with the entity of its own element: a relationship names only the entity it was declared
-    // with, and its target may be of a sub-entity.
-    for (i = 0; i < count; i++) {
-        NSXMLElement *element = [objects objectAtIndex: i];
-        NSEntityDescription *entity =
-                [[model entitiesByName] objectForKey: [[element attributeForName: @"type"] stringValue]];
-
-        if (entity != nil)
-            [self cacheNodeForEntity: entity referenceObject: [[element attributeForName: @"id"] stringValue]];
-    }
-
     for (i = 0; i < count; i++) {
         NSXMLElement *element = [objects objectAtIndex: i];
         NSAtomicStoreCacheNode *node = [self loadEntityElement: element
@@ -400,11 +376,7 @@
 
     NSData *data = [_document XMLData];
 
-    if ([data writeToURL: [self URL] atomically: YES])
-        return YES;
-    if (error != NULL)
-        *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSPersistentStoreSaveError userInfo: nil];
-    return NO;
+    return [data writeToURL: [self URL] atomically: YES];
 }
 
 - (NSXMLElement *) entityElementForObjectID: (NSManagedObjectID *) objectID {
@@ -454,11 +426,6 @@
         case NSDecimalAttributeType:
             type = @"decimal";
             stringValue = [value description];
-            if ([value isKindOfClass: [NSDecimalNumber class]]) {
-                NSDecimal decimal = [value decimalValue];
-                NSDecimalCompact(&decimal);
-                stringValue = NSDecimalString(&decimal, nil);
-            }
             break;
 
         case NSDoubleAttributeType:
@@ -522,8 +489,7 @@
                                   (unsigned long)[relationshipDescription maxCount]];
         NSEntityDescription *destinationEntity =
                 [relationshipDescription destinationEntity];
-        id value = [[managedObject managedObjectContext]
-                _storableIDs: [managedObject _primitiveIDsForKey: relationshipName]];
+        id value = [managedObject primitiveValueForKey: relationshipName];
         NSSet *valueSet;
         NSMutableSet *cacheNodeSet = [NSMutableSet set];
 
@@ -556,7 +522,7 @@
             [idrefArray addObject: referenceObject];
 
             NSAtomicStoreCacheNode *relNode =
-                    [self cacheNodeForEntity: [objectID entity]
+                    [self cacheNodeForEntity: destinationEntity
                              referenceObject: referenceObject];
 
             if (relNode != nil)
@@ -687,32 +653,6 @@
 
         // Should really be maintaining our own set for this
         [_cacheNodes removeObject: node];
-    }
-}
-
-// Also the object's element: a copy, as an update replaces what is in it.
-- (id) _stateOfObjectID: (NSManagedObjectID *) objectID {
-    NSXMLElement *element = [[[self entityElementForObjectID: objectID] copy] autorelease];
-
-    return [NSArray arrayWithObjects: [super _stateOfObjectID: objectID], element, nil];
-}
-
-- (void) _restoreState: (id) state ofObjectID: (NSManagedObjectID *) objectID {
-    [super _restoreState: [state objectAtIndex: 0] ofObjectID: objectID];
-
-    id reference = [self referenceObjectForObjectID: objectID];
-    NSXMLElement *current = [_referenceToElement objectForKey: reference];
-
-    if (current != nil) {
-        NSUInteger index = [[[self databaseElement] children] indexOfObjectIdenticalTo: current];
-        if (index != NSNotFound)
-            [[self databaseElement] removeChildAtIndex: index];
-        [_referenceToElement removeObjectForKey: reference];
-    }
-    if ([state count] > 1) {
-        NSXMLElement *element = [state objectAtIndex: 1];
-        [[self databaseElement] addChild: element];
-        [_referenceToElement setObject: element forKey: reference];
     }
 }
 

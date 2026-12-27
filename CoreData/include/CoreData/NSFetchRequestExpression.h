@@ -19,19 +19,6 @@
 
 #import <Foundation/NSExpression.h>
 
-static const NSExpressionType NSFetchRequestExpressionType = (NSExpressionType) 50;
-
-// The result of a fetch request run in a context, both given by expressions: the objects, or their count.
-@interface NSFetchRequestExpression : NSExpression {
-    NSExpression *_requestExpression;
-    NSExpression *_contextExpression;
-    BOOL _countOnlyRequest;
-}
-
-+ (NSExpression *) expressionForFetch: (NSExpression *) fetch context: (NSExpression *) context countOnly: (BOOL) countOnly;
-
-@property(readonly, retain) NSExpression *requestExpression;
-@property(readonly, retain) NSExpression *contextExpression;
-@property(readonly, getter=isCountOnlyRequest) BOOL countOnlyRequest;
+@interface NSFetchRequestExpression : NSExpression
 
 @end

@@ -60,7 +60,6 @@
 #import <X11/keysym.h>
 #import <fcntl.h>
 #import <fontconfig/fontconfig.h>
-#include <elfcalls.h>
 #import <stddef.h>
 
 void NSColorSetCatalogColor(NSColorListName catalogName, NSColorName colorName, NSColor *color);
@@ -87,7 +86,7 @@ static int errorHandler(Display *display, XErrorEvent *errorEvent) {
             return nil;
         }
 
-        XSetErrorHandler(ELFCALLS_STRIP(errorHandler));
+        XSetErrorHandler(errorHandler);
         CGLRegisterNativeDisplay(_display);
 
         _windowsByID = [NSMutableDictionary new];

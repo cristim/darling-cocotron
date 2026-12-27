@@ -35,16 +35,12 @@ static void *NSKVOBinderChangeContext;
 static BOOL NSKVOBinderKeyIsScalar(id object, NSString *key) {
     if ([key length] == 0 || [key rangeOfString: @"."].location != NSNotFound)
         return NO;
-    NSString *name = [NSString
-            stringWithFormat: @"%@%@",
+    NSString *setter = [NSString
+            stringWithFormat: @"set%@%@:",
                               [[key substringToIndex: 1] uppercaseString],
                               [key substringFromIndex: 1]];
     Method method = class_getInstanceMethod(object_getClass(object),
-                                            NSSelectorFromString([NSString stringWithFormat: @"set%@:", name]));
-    // Key-value coding also takes the underscored setter, the only one of a pop-up button's selection keys
-    if (method == NULL)
-        method = class_getInstanceMethod(object_getClass(object),
-                                         NSSelectorFromString([NSString stringWithFormat: @"_set%@:", name]));
+                                            NSSelectorFromString(setter));
     if (method == NULL)
         return NO;
     char type[16];

@@ -41,7 +41,6 @@
 
 NSString *const kCARendererColorSpace = @"kCARendererColorSpace";
 NSString *const kCARendererMetalCommandQueue = @"kCARendererMetalCommandQueue";
-NSString *const kCARendererClearsDestination = @"kCARendererClearsDestination";
 
 // The order of the positions of sublayers (NSNumbers) by depth; the context is the depths. The array position is the
 // tie-break.
@@ -1610,16 +1609,7 @@ static void roundedRectOutline(CGRect r, CGFloat radius, BOOL continuous,
                      matrix: (const GLdouble *) matrix
                       frame: (CARendererFrameState *) frame
 {
-    if (width <= 0)
-        return;
-    /* A border narrower than a pixel would miss the pixel centres along some
-     * of the edges: draw it a pixel wide and as faint as it covers. */
-    CGFloat scale = hypot(matrix[0], matrix[1]);
-    if (scale > 0 && width * scale < 1) {
-        opacity *= width * scale;
-        width = 1 / scale;
-    }
-    if (!setPremultipliedColor(color, opacity))
+    if (width <= 0 || !setPremultipliedColor(color, opacity))
         return;
 
     ensureModelviewLoaded(frame, matrix);
@@ -2787,9 +2777,9 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
     // A masking layer clips its contents and its sublayers to its bounds. A
     // transform layer renders only its sublayers and does not mask.
     BOOL isTransformLayer = [layer isKindOfClass: [CATransformLayer class]];
-    BOOL masks = [layer _clipsContents] && !isTransformLayer;
+    BOOL masks = layer.masksToBounds && !isTransformLayer;
     CGFloat cornerRadius = interpolateFloatInLayerKey(layer, @"cornerRadius", hasAnims,
-                                                      [layer _renderedCornerRadius], currentTime);
+                                                      layer.cornerRadius, currentTime);
     CARendererClip saved = *clip;
     CARendererOffscreen offscreen;
     BOOL rounded = NO;
@@ -2989,7 +2979,7 @@ static CGRect drawnExtentOfLayer(CALayer *layer, CATransform3D superlayerToRoot,
     }
 
     // The sublayers of a masking layer show only inside its bounds.
-    if ([layer _clipsContents])
+    if (layer.masksToBounds)
         return extent;
 
     // Sublayers are positioned relative to the bounds origin, and the
