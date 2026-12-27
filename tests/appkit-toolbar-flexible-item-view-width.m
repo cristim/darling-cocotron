@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // guest test: the view of a toolbar item that allows a range of widths (maxSize wider than minSize) fills the

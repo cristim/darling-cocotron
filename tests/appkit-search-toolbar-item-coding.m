@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 #import <AppKit/AppKit.h>
 #import <AppKit/NSSearchToolbarItem.h>
 

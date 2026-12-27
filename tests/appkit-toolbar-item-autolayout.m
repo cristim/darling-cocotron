@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 // A custom NSToolbarItem view with translatesAutoresizingMaskIntoConstraints = NO stays
 // positioned inside its enclosing toolbar item view after Auto Layout runs (observed on

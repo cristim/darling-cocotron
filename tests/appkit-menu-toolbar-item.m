@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // NSMenuToolbarItem: a subclassable NSToolbarItem with a menu and an indicator flag.
 #import <AppKit/AppKit.h>
 #include <objc/runtime.h>

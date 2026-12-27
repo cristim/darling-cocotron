@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Views of toolbar items in an icon-only toolbar are shown whole and centred vertically on a common line,
