@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // An area made with NSTrackingInVisibleRect stays in step with the view's visibleRect, and the rect it was created

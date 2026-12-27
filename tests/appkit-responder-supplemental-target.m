@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // -[NSResponder supplementalTargetForAction:sender:] (public since macOS 10.7). The base
