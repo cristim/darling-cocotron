@@ -556,6 +556,10 @@ static void O2ContextDeviceClipToMask_builtin(O2Context_builtin *self,
             break;
         }
     }
+
+    O2ClipPhase *softMask = [O2GStateClipState(gState) softMask];
+    if (softMask != nil)
+        O2ContextDeviceClipToMask_builtin(self, softMask);
 }
 
 ONYX2D_STATIC O2ColorRef matchColorToSurface(O2Context_builtin *self, O2ColorRef color,
@@ -2760,6 +2764,12 @@ void O2ContextSetupPaintAndBlendMode(O2Context_builtin *self, O2PaintRef paint,
         self->_blend_argb8u_PRE = O2BlendSpanPlusLighter_8888;
         self->_blend_argb32f_PRE = O2BlendSpanPlusLighter_ffff;
         break;
+    }
+
+    // A surface with more than 8 bits a component is painted in floats, which keeps them
+    if (O2ImageGetBitsPerComponent(self->_surface) == 16) {
+        self->_blend_argb8u_PRE = NULL;
+        self->_writeCoverage_argb8u_PRE = NULL;
     }
 
     if (self->_writeCoverage_argb8u_PRE != NULL) {

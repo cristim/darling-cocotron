@@ -44,28 +44,32 @@
 #import <GL/glx.h>
 #endif
 #include <math.h>
+#include <elfcalls.h>
 
 static BOOL X11HasWindowManager(Display* display);
 
-// Arguments after the eighth go on the stack. The Apple arm64 convention this code is compiled with packs two 4-byte
-// ones into one 8-byte slot, while the Linux AAPCS64 gives each its own slot. On an arm64 Linux host this code calls the
-// host's Xlib directly, which then reads the last argument of XCreateImage() (bytes_per_line) and of XPutImage()
-// (height) from the wrong word, so there these two calls declare their last two arguments as long, which lie the same
-// in both. Everywhere else the real prototypes are used: on x86_64 and i386, and for arm64 code that mldr runs on an
-// x86_64 host, whose host-library bridge reads the arguments by the Apple convention.
-#if defined(__arm64__) && defined(DARLING_HOST_XLIB_AAPCS64)
+// Arguments after the eighth go on the stack. XCreateImage() and XPutImage() have two 4-byte ones there. The Apple arm64
+// convention packs both into one 8-byte slot, while the Linux AAPCS64 gives each its own slot and ignores its upper half.
+// On an arm64 Linux host this code calls the host's Xlib directly, which reads them the Linux way; on an x86_64 host,
+// mldr's host-library bridge reads them the Apple way. The same binaries run on both (the packages with the Mach-O code
+// are built once for all hosts), so pass a first slot with both values and a second one with the last value: that is
+// right for either reader.
+#ifdef __arm64__
+#define STACK_INTS(first, last) \
+	((uint64_t) (uint32_t) (first) | (uint64_t) (uint32_t) (last) << 32), ((uint64_t) (uint32_t) (last))
+
 static XImage* createImage(Display* display, Visual* visual, unsigned depth, char* data, unsigned width,
 	unsigned height, size_t rowBytes)
 {
-	typedef XImage* (*Call)(Display*, Visual*, unsigned, int, int, char*, unsigned, unsigned, long, long);
-	return ((Call) XCreateImage)(display, visual, depth, ZPixmap, 0, data, width, height, 32, (long) rowBytes);
+	typedef XImage* (*Call)(Display*, Visual*, unsigned, int, int, char*, unsigned, unsigned, uint64_t, uint64_t);
+	return ((Call) XCreateImage)(display, visual, depth, ZPixmap, 0, data, width, height, STACK_INTS(32, rowBytes));
 }
 
 static void putImage(Display* display, Window window, GC gc, XImage* image, CGRect part)
 {
-	typedef int (*Call)(Display*, Drawable, GC, XImage*, int, int, int, int, unsigned long, unsigned long);
+	typedef int (*Call)(Display*, Drawable, GC, XImage*, int, int, int, int, uint64_t, uint64_t);
 	((Call) XPutImage)(display, window, gc, image, (int) part.origin.x, (int) part.origin.y, (int) part.origin.x,
-		(int) part.origin.y, (unsigned long) part.size.width, (unsigned long) part.size.height);
+		(int) part.origin.y, STACK_INTS(part.size.width, part.size.height));
 }
 #else
 static XImage* createImage(Display* display, Visual* visual, unsigned depth, char* data, unsigned width,
@@ -246,6 +250,7 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 
 	[_title release];
 	[_contentsOutline release];
+	[_contentsShape release];
 	[_menuService release];
 	[_menuPath release];
 
@@ -651,15 +656,58 @@ static void presentContents(const void* bytes, size_t rowBytes, CGSize size, voi
 	XRectangle* rects = X11AlphaOutlineCreate(bytes, rowBytes, (int) size.width, (int) size.height, &count);
 	if (rects == NULL)
 		return;
-	NSData* outline = [[NSData alloc] initWithBytesNoCopy: rects length: count * sizeof(XRectangle) freeWhenDone: YES];
-	if (!_contentsShaped || ![outline isEqualToData: _contentsOutline])
+	[_contentsOutline release];
+	_contentsOutline = [[NSData alloc] initWithBytesNoCopy: rects length: count * sizeof(XRectangle) freeWhenDone: YES];
+	[self _applyContentsShape];
+}
+
+// The outline of the window's own pixels, and what its child windows show (the drawables of layer-backed and OpenGL
+// views): those are not among the window's pixels, and a parent's shape cuts its children off.
+// Test: tests/appkit-layer-backed-translucent-window-x11.sh
+-(void) _applyContentsShape
+{
+	NSMutableData* shape = [NSMutableData dataWithData: _contentsOutline];
+	Window root, parent, *children = NULL;
+	unsigned int childCount = 0;
+	if (XQueryTree(_display, _window, &root, &parent, &children, &childCount))
 	{
-		XShapeCombineRectangles(_display, _window, ShapeBounding, 0, 0, rects, (int) count, ShapeSet, YXBanded);
-		_contentsShaped = YES;
-		[_contentsOutline release];
-		_contentsOutline = [outline retain];
+		for (unsigned int i = 0; i < childCount; i++)
+		{
+			XWindowAttributes attributes;
+			if (!XGetWindowAttributes(_display, children[i], &attributes) || attributes.map_state == IsUnmapped)
+				continue;
+			int rectCount = 0, ordering;
+			XRectangle* rects = XShapeGetRectangles(_display, children[i], ShapeBounding, &rectCount, &ordering);
+			for (int j = 0; rects != NULL && j < rectCount; j++)
+			{
+				XRectangle rect = rects[j];
+				rect.x += attributes.x;
+				rect.y += attributes.y;
+				[shape appendBytes: &rect length: sizeof(rect)];
+			}
+			if (rects != NULL)
+				XFree(rects);
+		}
+		if (children != NULL)
+			XFree(children);
 	}
-	[outline release];
+
+	if (!_contentsShaped || ![shape isEqualToData: _contentsShape])
+	{
+		XShapeCombineRectangles(_display, _window, ShapeBounding, 0, 0, (XRectangle*) [shape bytes],
+			(int) ([shape length] / sizeof(XRectangle)), ShapeSet, Unsorted);
+		_contentsShaped = YES;
+		[_contentsShape release];
+		_contentsShape = [shape copy];
+	}
+}
+
+-(void) childWindowsDidChange
+{
+	if (_window == None || !_contentsShaped || _contentsOutline == nil || _shapeEmpty)
+		return;
+	[self _applyContentsShape];
+	XFlush(_display);
 }
 
 // The window's shape no longer follows its contents: it is the whole rectangle again.
@@ -750,7 +798,7 @@ static int ignoreBadWindow(Display* display, XErrorEvent* errorEvent)
 {
 	if (errorEvent->error_code == BadWindow || g_previousErrorHandler == NULL)
 		return 0;
-	return g_previousErrorHandler(display, errorEvent);
+	return ((XErrorHandler) ELFCALLS_SIGN(g_previousErrorHandler))(display, errorEvent);
 }
 
 // A window manager that does not answer keeps reports back no longer than this.
@@ -1407,7 +1455,7 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
 	if (_window == None)
 		return;
 
-	g_previousErrorHandler = XSetErrorHandler(ignoreBadWindow);
+	g_previousErrorHandler = XSetErrorHandler(ELFCALLS_STRIP(ignoreBadWindow));
 	Window root, child;
 	int x, y, rootX = 0, rootY = 0;
 	unsigned int width, height, border, depth;
