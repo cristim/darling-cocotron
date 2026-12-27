@@ -26,7 +26,7 @@ static BOOL isCurve(NSBezierPath *b, NSInteger i, double cx, double cy, double x
 }
 
 typedef struct {
-    int red;
+    int red, high;
 } Ink;
 
 static Ink ink(NSBezierPath *path, BOOL stroke) {
@@ -45,7 +45,10 @@ static Ink ink(NSBezierPath *path, BOOL stroke) {
     Ink result = { 0 };
     for (int y = 0; y < 32; y++)
         for (int x = 0; x < 32; x++)
-            result.red += data[y][x][0] > 127;
+            if (data[y][x][0] > 127) {
+                result.red++;
+                result.high += y < 28; // the first row is the highest
+            }
     return result;
 }
 
@@ -73,7 +76,7 @@ int main(void) {
             lines = lines && [r elementAtIndex:i] == NSBezierPathElementLineTo;
         expect(lines, "flattened");
         expect(ink(b, NO).red > 40 && ink(b, NO).red < 56, "filled: about 48 pixels");
-        expect(ink(b, YES).red > 8, "stroked");
+        expect(ink(b, YES).high > 3, "stroked, up to the top of the curve");
         [b relativeCurveToPoint:NSMakePoint(12, 0) controlPoint:NSMakePoint(6, 12)];
         expect(isCurve(b, 2, 18, 12, 24, 0), "relative");
         NSAffineTransform *t = [NSAffineTransform transform];
@@ -94,6 +97,22 @@ int main(void) {
         r = [b copy];
         expect(isCurve(r, 2, 16, 12, 22, 0), "copied");
         [r release];
+
+        // the O of any outline font is round
+        NSFont *font = [NSFont fontWithName:@"Helvetica" size:20] ?: [NSFont systemFontOfSize:20];
+        UniChar letter = 'O';
+        CGGlyph glyph = 0;
+        CTFontGetGlyphsForCharacters((CTFontRef)font, &letter, &glyph, 1);
+        b = [NSBezierPath bezierPath];
+        [b moveToPoint:NSMakePoint(5, 5)];
+        [b appendBezierPathWithGlyph:glyph inFont:font];
+        int curves = 0;
+        for (NSInteger i = 0; i < b.elementCount; i++) {
+            NSBezierPathElement type = [b elementAtIndex:i];
+            curves += type == NSBezierPathElementQuadraticCurveTo || type == NSBezierPathElementCurveTo;
+        }
+        printf("     %d curves, %.3g high\n", curves, b.bounds.size.height);
+        expect(curves >= 8 && b.bounds.size.height > 10, "a glyph keeps its curves");
     }
     printf("%s, %d failures\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;

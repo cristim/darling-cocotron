@@ -54,7 +54,8 @@ static BOOL curveIsFlat(CGFloat desiredFlatness, CGPoint start, CGPoint cp1,
         ux = vx;
     if (uy < vy)
         uy = vy;
-    return (ux + uy <= desiredFlatness);
+    // a curve with points that are not finite never gets flat
+    return !isfinite(ux + uy) || ux + uy <= desiredFlatness;
 }
 
 static void appendClose(NSBezierPath *self);
@@ -282,7 +283,8 @@ static void appendSegment(NSMutableData *data, uint8_t type, NSPoint point) {
 // "iiifffi": winding rule, line cap, line join, line width, miter limit,
 // flatness and dash count, followed, when the count is not 0, by the dash phase
 // and then the dash lengths as single floats. A curve is three groups: control
-// point 1, control point 2, end point; a quadratic curve is two. Not documented.
+// point 1, control point 2, end point. That a
+// quadratic curve is two groups is inferred from the keyed form. Not documented.
 // Evidence: archive written by NSArchiver on macOS 27 for a path with a curve,
 // a close, two subpaths and a dash pattern (tier 2, MC13.7 and its fixture
 // bezierpath.typedstream); the phase-before-lengths order is confirmed by
