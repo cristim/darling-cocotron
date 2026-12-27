@@ -1792,8 +1792,15 @@ static BOOL isLineBreak(unichar c) {
     NSSize inset = NS_EXTRA(NSTextView, self)->_textContainerInset;
     NSUInteger index = [self _insertionIndexForPoint: NSMakePoint(x + inset.width, NSMidY(rect) + inset.height)];
     index = index == NSNotFound ? first : MIN(MAX(index, first), last);
-    if (index == first ||
-        fabs([self _xOfInsertionPoint: index] - x) <= fabs([self _xOfInsertionPoint: startOfCharacterBefore(string, index)] - x))
+    if (index == first)
+        return index;
+    // In a right-to-left line the end can measure the same as the place before it.
+    CGFloat found = [self _xOfInsertionPoint: index], before = found;
+    for (NSUInteger i = index; before == found && i > first;) {
+        i = startOfCharacterBefore(string, i);
+        before = [self _xOfInsertionPoint: i];
+    }
+    if (fabs(found - x) <= fabs(before - x))
         return index;
 
     // The layout manager finds nothing at a tab and beside the glyph of an attachment, and answers a place further on.
