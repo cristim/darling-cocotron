@@ -8,7 +8,7 @@
 
 static int failures;
 
-static void check(const char *what, const char *step, NSUInteger got, NSUInteger expected) {
+static void expect(const char *what, const char *step, NSUInteger got, NSUInteger expected) {
     if (got != expected) {
         failures++;
         printf("FAIL %s, %s: %lu, expected %lu\n", what, step, (unsigned long) got, (unsigned long) expected);
@@ -24,38 +24,38 @@ static void character(NSTextView *view, const char *what, NSString *character, N
     [view setString: string];
     [view setSelectedRange: before];
     [view moveForward: nil];
-    check(what, "moveForward:", [view selectedRange].location, 1 + length);
+    expect(what, "moveForward:", [view selectedRange].location, 1 + length);
     [view moveBackward: nil];
-    check(what, "moveBackward:", [view selectedRange].location, 1);
+    expect(what, "moveBackward:", [view selectedRange].location, 1);
     [view moveRight: nil];
-    check(what, "moveRight:", [view selectedRange].location, 1 + length);
+    expect(what, "moveRight:", [view selectedRange].location, 1 + length);
     [view moveLeft: nil];
-    check(what, "moveLeft:", [view selectedRange].location, 1);
+    expect(what, "moveLeft:", [view selectedRange].location, 1);
 
     [view moveForwardAndModifySelection: nil];
-    check(what, "extend forward", [view selectedRange].length, length);
+    expect(what, "extend forward", [view selectedRange].length, length);
     [view moveBackwardAndModifySelection: nil];
-    check(what, "shrink back", [view selectedRange].length, 0);
+    expect(what, "shrink back", [view selectedRange].length, 0);
     [view setSelectedRange: after];
     [view moveBackwardAndModifySelection: nil];
-    check(what, "extend backward", [view selectedRange].length, length);
+    expect(what, "extend backward", [view selectedRange].length, length);
     [view moveForwardAndModifySelection: nil];
-    check(what, "shrink forward", [view selectedRange].length, 0);
+    expect(what, "shrink forward", [view selectedRange].length, 0);
 
     [view setSelectedRange: before];
     [view deleteForward: nil];
-    check(what, "deleteForward:", [string length] - [[view string] length], length);
+    expect(what, "deleteForward:", [string length] - [[view string] length], length);
 
     [view setString: string];
     [view setSelectedRange: after];
     [view deleteBackward: nil];
-    check(what, "deleteBackward:", [string length] - [[view string] length], back);
-    check(what, "caret after deleteBackward:", [view selectedRange].location, 1 + length - back);
+    expect(what, "deleteBackward:", [string length] - [[view string] length], back);
+    expect(what, "caret after deleteBackward:", [view selectedRange].location, 1 + length - back);
 
     [view setString: string];
     [view setSelectedRange: after];
     [view deleteBackwardByDecomposingPreviousCharacter: nil];
-    check(what, "deleteBackwardByDecomposing...", [string length] - [[view string] length], part);
+    expect(what, "deleteBackwardByDecomposing...", [string length] - [[view string] length], part);
 }
 
 int main(void) {
@@ -83,18 +83,18 @@ int main(void) {
         [view setString: @"a\r\nb"];
         [view setSelectedRange: NSMakeRange(3, 0)];
         [view deleteBackward: nil];
-        check("CR LF", "deleteBackward:", [[view string] length], 2);
+        expect("CR LF", "deleteBackward:", [[view string] length], 2);
         [view setString: @"a\r\nb"];
         [view setSelectedRange: NSMakeRange(1, 0)];
         [view deleteForward: nil];
-        check("CR LF", "deleteForward:", [[view string] length], 2);
+        expect("CR LF", "deleteForward:", [[view string] length], 2);
 
         [view setString: @"a\r\nb"];
         [view setSelectedRange: NSMakeRange(1, 0)];
         [view moveForward: nil];
-        check("CR LF", "moveForward:", [view selectedRange].location, 3);
+        expect("CR LF", "moveForward:", [view selectedRange].location, 3);
         [view moveBackward: nil];
-        check("CR LF", "moveBackward:", [view selectedRange].location, 2);
+        expect("CR LF", "moveBackward:", [view selectedRange].location, 2);
 
         // Forward Delete takes one consonant of a conjunct, with what joins it to the next one.
         NSString *conjuncts[] = {@"\u0915\u094D\u0937", @"\u0915\u093C\u094D\u0937", @"\u0915\u094D\u200D\u0937", @"\u1780\u17D2\u1781"};
@@ -103,7 +103,7 @@ int main(void) {
             [view setString: conjuncts[i]];
             [view setSelectedRange: NSMakeRange(0, 0)];
             [view deleteForward: nil];
-            check("conjunct", "deleteForward:", [conjuncts[i] length] - [[view string] length], first[i]);
+            expect("conjunct", "deleteForward:", [conjuncts[i] length] - [[view string] length], first[i]);
         }
 
         // The ends of the text.
@@ -112,12 +112,12 @@ int main(void) {
         [view moveBackward: nil];
         [view deleteBackward: nil];
         [view deleteBackwardByDecomposingPreviousCharacter: nil];
-        check("start", "caret", [view selectedRange].location, 0);
+        expect("start", "caret", [view selectedRange].location, 0);
         [view moveForward: nil];
         [view moveForward: nil];
         [view deleteForward: nil];
-        check("end", "caret", [view selectedRange].location, 2);
-        check("ends", "text", [[view string] length], 2);
+        expect("end", "caret", [view selectedRange].location, 2);
+        expect("ends", "text", [[view string] length], 2);
 
         // Repeated Backspace is undone at once.
         NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 300, 200) styleMask: NSTitledWindowMask
@@ -129,9 +129,9 @@ int main(void) {
         [[view undoManager] removeAllActions];
         [view deleteBackward: nil];
         [view deleteBackward: nil];
-        check("undo", "deleted", [[view string] length], 1);
+        expect("undo", "deleted", [[view string] length], 1);
         [[view undoManager] undo];
-        check("undo", "restored", [[view string] isEqualToString: @"a\U0001F600\U0001F1E9\U0001F1EA"], YES);
+        expect("undo", "restored", [[view string] isEqualToString: @"a\U0001F600\U0001F1E9\U0001F1EA"], YES);
     }
     printf(failures == 0 ? "PASS\n" : "%d failures\n", failures);
     return failures == 0 ? 0 : 1;
