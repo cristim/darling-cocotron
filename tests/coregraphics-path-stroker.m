@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework Foundation
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <float.h>

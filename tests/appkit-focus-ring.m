@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation -framework AppKit -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Keyboard focus rings. A control that has the keyboard focus in the key window is surrounded by the soft blue Aqua

@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Contract: a stroked curve covers the whole band its line width gives it. A
 // circle of radius 30 stroked 3, 8 or 20 pixels wide covers every pixel whose
 // centre lies more than a pixel inside its ring, and covers the area of the ring

@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // CGPathAddArcToPoint with arguments that cannot form an arc: a zero radius, a first tangent point equal to the

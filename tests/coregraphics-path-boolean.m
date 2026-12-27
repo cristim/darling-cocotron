@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Copyright (C) 2026 Darling Developers
 //
 // The CGPath boolean operations (union, intersection, subtraction, symmetric difference, normalizing, the

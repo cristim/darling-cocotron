@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreGraphics -framework CoreFoundation
 // Copyright (C) 2026 Lubos Dolezel
 //
 // CGPathAddRelativeArc and CGPathCreateCopyByDashingPath.
