@@ -102,6 +102,18 @@ int main(void) {
         check("the end of a wrapped line", down, 9, 0);
         [view setFrameSize: NSMakeSize(400, 300)];
 
+        // Tabs, also in the last line.
+        setText(@"ab\n\tcd\nef\n\t\tgh");
+        [view setSelectedRange: NSMakeRange(0, 0)];
+        check("before a tab", down, 3, 0);
+        check("after a tab line", down, 7, 0);
+        check("before two tabs", down, 10, 0);
+        [view setSelectedRange: NSMakeRange(6, 0)];
+        check("from the end of a tab line", down, 9, 0);
+        check("past two tabs", down, 12, 0);
+        check("up from two tabs", up, 9, 0);
+        check("up to the tab line", up, 6, 0);
+
         // Hebrew runs from the right, and its first letter is above the first one of the next line. macOS goes one letter further
         // except from the end of the line; the letter below is right too.
         setText(@"\u05D0\u05D0\u05D0\u05D0\n\u05D0\u05D0\u05D0\u05D0\n");

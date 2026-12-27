@@ -1765,32 +1765,49 @@ static BOOL isLineBreak(unichar c) {
     return [[self layoutManager] _softLineRangeForCharacterAtIndex: index];
 }
 
+// The x position in the text container of an insertion point, at the start of its line if it is also the end of a wrapped one.
+- (CGFloat) _xOfInsertionPoint: (NSUInteger) index {
+    __auto_type extra = NS_EXTRA(NSTextView, self);
+    NSSelectionAffinity affinity = extra->_selectionAffinity;
+    extra->_selectionAffinity = NSSelectionAffinityDownstream;
+    @try {
+        return NSMinX([self _viewRectForCharacterRange: NSMakeRange(index, 0)]) - [self textContainerOrigin].x;
+    } @finally {
+        extra->_selectionAffinity = affinity;
+    }
+}
+
 // The insertion point in the line that is nearest to the x position in the text container.
 - (NSUInteger) _insertionPointInLine: (NSRange) line nearestTo: (CGFloat) x {
     NSString *string = [self string];
     if (line.length == 0)
         return line.location;
 
-    NSRect rect = [[self layoutManager] lineFragmentRectForGlyphAtIndex: line.location effectiveRange: NULL];
-    NSSize inset = NS_EXTRA(NSTextView, self)->_textContainerInset;
-    NSUInteger end = NSMaxRange(line);
-    NSUInteger index = [self _insertionIndexForPoint: NSMakePoint(x + inset.width, NSMidY(rect) + inset.height)];
-    if (index == NSNotFound || index < line.location)
-        return line.location;
     // The end of a wrapped line is the start of the next one, and the end of a paragraph is before its line break.
-    if (index >= end && (end < [string length] || isLineBreak([string characterAtIndex: end - 1])))
-        return end >= 2 && isLineBreakPair(string, end - 2) ? end - 2 : startOfCharacterBefore(string, end);
-    return MIN(index, end);
-}
+    NSUInteger first = line.location, last = NSMaxRange(line);
+    if (last < [string length] || isLineBreak([string characterAtIndex: last - 1]))
+        last = last >= 2 && isLineBreakPair(string, last - 2) ? last - 2 : startOfCharacterBefore(string, last);
 
-// The x position in the text container of an insertion point, at the start of its line if it is also the end of a wrapped one.
-- (CGFloat) _xOfInsertionPoint: (NSUInteger) index {
-    __auto_type extra = NS_EXTRA(NSTextView, self);
-    NSSelectionAffinity affinity = extra->_selectionAffinity;
-    extra->_selectionAffinity = NSSelectionAffinityDownstream;
-    NSRect rect = [self _viewRectForCharacterRange: NSMakeRange(index, 0)];
-    extra->_selectionAffinity = affinity;
-    return NSMinX(rect) - [self textContainerOrigin].x;
+    NSRect rect = [[self layoutManager] lineFragmentRectForGlyphAtIndex: first effectiveRange: NULL];
+    NSSize inset = NS_EXTRA(NSTextView, self)->_textContainerInset;
+    NSUInteger index = [self _insertionIndexForPoint: NSMakePoint(x + inset.width, NSMidY(rect) + inset.height)];
+    index = index == NSNotFound ? first : MIN(MAX(index, first), last);
+    if (index == first ||
+        fabs([self _xOfInsertionPoint: index] - x) <= fabs([self _xOfInsertionPoint: startOfCharacterBefore(string, index)] - x))
+        return index;
+
+    // The layout manager finds nothing at a tab and beside the glyph of an attachment, and answers a place further on.
+    BOOL ascending = [self _xOfInsertionPoint: first] <= [self _xOfInsertionPoint: last];
+    while (endOfCharacterAt(string, first) < last) {
+        NSUInteger middle = [string rangeOfComposedCharacterSequenceAtIndex: first + (last - first) / 2].location;
+        if (middle <= first)
+            middle = endOfCharacterAt(string, first);
+        if (([self _xOfInsertionPoint: middle] <= x) == ascending)
+            first = middle;
+        else
+            last = middle;
+    }
+    return fabs([self _xOfInsertionPoint: last] - x) < fabs([self _xOfInsertionPoint: first] - x) ? last : first;
 }
 
 // As on macOS, the caret goes to the insertion point nearest to the x position where the movement began, also past shorter lines;
