@@ -888,7 +888,7 @@ NSString *O2FontCopyInstalledFamilyForStandardFamily(NSString *family) {
 BOOL O2FontHasFaceForName(NSString *name) {
     if (name == nil)
         return NO;
-    if (O2FontIsSystemName(name) || standardFamilyPattern(name, NULL) != nil || standardFacePattern(name) != nil)
+    if (standardFamilyPattern(name, NULL) != nil)
         return YES;
     O2FontRef registered = copyRegisteredGraphicsFont(name);
     if (registered != NULL) {
