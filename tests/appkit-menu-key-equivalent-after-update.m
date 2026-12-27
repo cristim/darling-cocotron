@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// CFLAGS: -framework Foundation -framework AppKit
 //
 // What a menu does when it is asked for a key equivalent, as observed on macOS 26.7.3 and recorded in the
 // scenarios below (the contract is NSMenu performKeyEquivalent:; the order of the calls is not documented, so each

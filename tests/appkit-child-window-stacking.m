@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // A child window ordered above its parent stays in front of it when the parent is ordered to the front again (the

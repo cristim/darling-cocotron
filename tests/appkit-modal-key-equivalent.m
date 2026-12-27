@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// CFLAGS: -framework Foundation -framework AppKit
 //
 // Which main-menu key equivalents work during a modal session (documented AppKit behaviour): an item of the main
 // menu stays usable only when its action lands in the modal window (or a sheet on it), that is its target is nil and

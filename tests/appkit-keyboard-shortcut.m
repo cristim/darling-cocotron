@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// CFLAGS: -framework Foundation -framework AppKit
 //
 // Guest test: NSKeyboardShortcut, AppKit's shortcut description class.
 // Expected values were observed on macOS 26.7.3 (x86_64) with the same calls:

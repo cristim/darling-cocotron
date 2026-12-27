@@ -1,4 +1,5 @@
 /*
+// CFLAGS: -framework Foundation -framework AppKit
  * Copyright (C) 2026 Lubos Dolezel
  *
  * NSWindowWillOrderOnScreenNotification and NSWindowWillOrderOffScreenNotification,
