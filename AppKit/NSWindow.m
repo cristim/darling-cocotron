@@ -208,6 +208,8 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
 - (void) _updateMenuViewForInvisibleTitlebar;
 - (NSRect) _restoredFrameFromSavedFrame: (NSRect) saved;
 - (void) _sizeLimitsChanged;
+- (CGFloat) _tabBarContentInset;
+- (void) _forgetTabBarPointer;
 - (void) _updateMenuViewForFullScreen;
 - (BOOL) _participatesInTabbing;
 - (void) _titlebarVisibilityChanged;
@@ -215,6 +217,10 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
 - (BOOL) _hasEstablishedKeyViewLoop;
 - (void) _makeFirstResponder: (NSResponder *) responder selecting: (NSSelectionDirection) direction;
 - (void) _passKeyToFrontmostWindow;
+@end
+
+@interface NSWindow (NSWindowTabMerging)
+- (NSArray *) _windowsForMerging;
 @end
 
 @interface NSApplication (private)
@@ -688,6 +694,7 @@ static NSRect contentRectInFrame(NSWindow *window, NSRect frameRect) {
     if ([toolbar _view] != nil && ![[toolbar _view] isHidden]) {
         result.size.height -= [[toolbar _view] frame].size.height;
     }
+    result.size.height -= [window _tabBarContentInset];
 
     return result;
 }
@@ -1306,6 +1313,11 @@ static NSArray *onScreenWindowDescriptions(void) {
     [NS_EXTRA(NSWindow, self)->_tabbingIdentifier release];
     [NS_EXTRA(NSWindow, self)->_sessionToplevelName release];
     [NS_EXTRA(NSWindow, self)->_subtitle release];
+    // The children do not retain their parent.
+    for (NSWindow *child in NS_EXTRA(NSWindow, self)->_childWindows) {
+        if ([child parentWindow] == self)
+            [child setParentWindow: nil];
+    }
     [NS_EXTRA(NSWindow, self)->_childWindows release];
     [NS_EXTRA(NSWindow, self)->_representedFilename release];
     [_representedURL release];
@@ -2100,6 +2112,8 @@ static NSArray *onScreenWindowDescriptions(void) {
 
     if ([self _isApplicationWindow])
         [NSApp changeWindowsItem: self title: title filename: NO];
+    // Every tab of the group shows this title.
+    [NS_EXTRA(NSWindow, self)->_tabGroup _redrawTabBars];
 }
 
 - (void) setTitleWithRepresentedFilename: (NSString *) filename {
@@ -2219,7 +2233,7 @@ static NSArray *onScreenWindowDescriptions(void) {
     NSRect backgroundBounds = [self _backgroundView].bounds;
     NSPoint toolbarOrigin;
     toolbarOrigin.x = backgroundBounds.origin.x;
-    toolbarOrigin.y = NSMaxY([[self contentView] frame]) - contentHeightDelta;
+    toolbarOrigin.y = NSMaxY([[self contentView] frame]) + [self _tabBarContentInset] - contentHeightDelta;
     [toolbarView setFrameOrigin: toolbarOrigin];
 
     [[self contentView] setAutoresizingMask: NSViewNotSizable];
@@ -2429,6 +2443,42 @@ static NSArray *onScreenWindowDescriptions(void) {
     return NS_EXTRA(NSWindow, self)->_tabGroup;
 }
 
+- (CGFloat) _tabBarHeight {
+    if (![_backgroundView isKindOfClass: [NSThemeFrame class]])
+        return 0;
+    return [NS_EXTRA(NSWindow, self)->_tabGroup isTabBarVisible] ? 28 : 0;
+}
+
+// What the tab bar takes from the content; a full-size content view keeps it all.
+- (CGFloat) _tabBarContentInset {
+    if (NS_EXTRA(NSWindow, self)->_styleMask & NSWindowStyleMaskFullSizeContentView)
+        return 0;
+    return [self _tabBarHeight];
+}
+
+- (void) _layoutTabBar {
+    if (NS_EXTRA(NSWindow, self)->_isDeallocating || ![_backgroundView isKindOfClass: [NSThemeFrame class]] ||
+        ![(NSThemeFrame *) _backgroundView _updateTabStrip])
+        return;
+    [_backgroundView resizeSubviewsWithOldSize: [_backgroundView frame].size];
+    [_backgroundView _updateLayerContextFrames];
+    [_backgroundView setNeedsDisplay: YES];
+    [self resetCursorRects];
+    // The frame's size limits include the bar.
+    [self _sizeLimitsChanged];
+}
+
+- (void) _redrawTabBar {
+    if ([_backgroundView isKindOfClass: [NSThemeFrame class]])
+        [(NSThemeFrame *) _backgroundView _redrawTabStrip];
+}
+
+// A window off the screen is not told that the pointer left.
+- (void) _forgetTabBarPointer {
+    if ([_backgroundView isKindOfClass: [NSThemeFrame class]])
+        [(NSThemeFrame *) _backgroundView _forgetTabStripPointer];
+}
+
 - (BOOL) _isUnselectedTab {
     NSWindowTabGroup *group = NS_EXTRA(NSWindow, self)->_tabGroup;
 
@@ -2439,12 +2489,66 @@ static NSArray *onScreenWindowDescriptions(void) {
     // A tab never shown has nothing to take off the screen.
     if (NS_EXTRA(NSWindow, self)->_isVisible)
         [_platformWindow hideWindow];
+    [self _hideAttachedWindows];
+    [self _forgetTabBarPointer];
     [self _updateOcclusionState];
 }
 
 - (void) _unhideTab {
     [_platformWindow showWindowWithoutActivation];
+    [self _showAttachedWindows];
     [self _updateOcclusionState];
+}
+
+// Child windows and a sheet leave the screen with their window and come back with it. They stay attached and visible
+// (measured on macOS 15.8.3 for tabs; those of a miniaturized window are not visible there, like the window itself).
+- (void) _hideWithParent {
+    if (!NS_EXTRA(NSWindow, self)->_isVisible)
+        return;
+    [_platformWindow hideWindow];
+    [self _hideAttachedWindows];
+    [self _updateOcclusionState];
+}
+
+- (void) _hideAttachedWindows {
+    [[self attachedSheet] _hideWithParent];
+    [[[NS_EXTRA(NSWindow, self)->_childWindows copy] autorelease] makeObjectsPerformSelector: @selector(_hideWithParent)];
+}
+
+- (void) _showAttachedWindows {
+    NSWindow *sheet = [self attachedSheet];
+
+    if (sheet != nil) {
+        [self _setSheetOrigin];
+        [sheet orderWindow: NSWindowAbove relativeTo: [self windowNumber]];
+        [sheet _showAttachedWindows];
+    }
+    for (NSWindow *child in [[NS_EXTRA(NSWindow, self)->_childWindows copy] autorelease]) {
+        [child _parentWindowDidActivate: self];
+        [child _showAttachedWindows];
+    }
+}
+
+- (BOOL) _isOffScreenWithParent {
+    NSWindow *parent = NS_EXTRA(NSWindow, self)->_parentWindow;
+
+    if (parent == nil && [self styleMask] == NSDocModalWindowMask)
+        parent = [self sheetParent];
+    return parent != nil && ([parent isMiniaturized] || [parent _isUnselectedTab] || [parent _isOffScreenWithParent]);
+}
+
+// The tabs of a group are miniaturized as one window, the one on the screen.
+- (NSWindow *) _shownTab {
+    return [self _isUnselectedTab] ? [NS_EXTRA(NSWindow, self)->_tabGroup selectedWindow] : self;
+}
+
+// The other tabs first (macOS 15.8.3, where each has its Will and Did in a row).
+- (void) _postNotificationNameToTabs: (NSString *) name {
+    for (NSWindow *window in [NS_EXTRA(NSWindow, self)->_tabGroup windows]) {
+        if (window != self)
+            [window postNotificationName: name];
+    }
+    [self postNotificationName: name];
 }
 
 // That a tab that was key or main hands this on is a guess.
@@ -2480,6 +2584,7 @@ static NSArray *onScreenWindowDescriptions(void) {
     else
         [self orderWindow: NSWindowAbove relativeTo: number];
     NS_EXTRA(NSWindow, self)->_isReplacingTab = NO;
+    [self _showAttachedWindows];
 }
 
 - (void) _showAsTabInPlaceOf: (NSWindow *) previous restack: (BOOL) restack {
@@ -2487,6 +2592,8 @@ static NSArray *onScreenWindowDescriptions(void) {
     if (restack)
         [self _takeScreenPlaceOfWindowNumber: [previous windowNumber]
                                       mapped: [previous _isMapped]];
+    else
+        [self _showAttachedWindows];
     if (![self _isUnselectedTab])
         [self _takeKeyAndMainFrom: previous];
 }
@@ -2852,7 +2959,7 @@ static NSArray *onScreenWindowDescriptions(void) {
 // report it as unseen (suspended or covered, see -[CGWindow isOccluded]).
 - (NSWindowOcclusionState) occlusionState {
     if (![self isVisible] || [self isMiniaturized] || [_platformWindow isOccluded] ||
-        NS_EXTRA(NSWindow, self)->_isClosingTab)
+        NS_EXTRA(NSWindow, self)->_isClosingTab || [self _isOffScreenWithParent])
         return 0;
     // An unselected tab stays -isVisible off screen (a shown one added to a hidden group stays on).
     // Gap: after setIsVisible:NO on the selected tab, tabs shown earlier report visible.
@@ -2941,7 +3048,7 @@ static NSArray *onScreenWindowDescriptions(void) {
 }
 
 - (BOOL) isMiniaturized {
-    return [_platformWindow isMiniaturized];
+    return [((NSWindow *) [self _shownTab])->_platformWindow isMiniaturized];
 }
 
 - (BOOL) isMovable {
@@ -3099,6 +3206,9 @@ static NSArray *onScreenWindowDescriptions(void) {
     [self _updatePlatformTitlebarKindForStyleMask: NS_EXTRA(NSWindow, self)->_styleMask];
     if ([_backgroundView isKindOfClass: [NSThemeFrame class]])
         [(NSThemeFrame *) _backgroundView _updateStandardWindowButtons];
+    // Where a tab bar goes depends on it too.
+    if ([self _tabBarHeight] > 0)
+        [_backgroundView resizeSubviewsWithOldSize: [_backgroundView frame].size];
 }
 
 - (BOOL) titlebarAppearsTransparent {
@@ -3158,6 +3268,7 @@ static NSArray *onScreenWindowDescriptions(void) {
     if ([_toolbar _view] != nil && ![[_toolbar _view] isHidden]) {
         result.size.height += [[_toolbar _view] frame].size.height;
     }
+    result.size.height += [self _tabBarContentInset];
 
     return result;
 }
@@ -3278,8 +3389,13 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 - (void) addChildWindow: (NSWindow *) child
                 ordered: (NSWindowOrderingMode) ordered
 {
-    if (child == nil || child == self)
+    if (child == nil)
         return;
+    // guess: a window that would become its own ancestor is not added.
+    for (NSWindow *window = self; window != nil; window = [window parentWindow]) {
+        if (window == child)
+            return;
+    }
     NSWindow *previous = [child parentWindow];
     if (previous != nil && previous != self)
         [previous _detachChildWindow: child];
@@ -3330,10 +3446,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 
 - (void) _parentWindowDidDeactivate: (NSWindow *) parent {
     [self orderWindow: NSWindowAbove relativeTo: [NS_EXTRA(NSWindow, self)->_parentWindow windowNumber]];
-}
-
-- (void) _parentWindowDidMiniaturize: (NSWindow *) parent {
-    [self orderOut: nil];
 }
 
 
@@ -3419,7 +3531,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 - (void) makeKeyWindow {
     // An application that is not active does not take the input focus by making a window key.
     // Some window systems map a window to focus it, which a hidden tab must not be.
-    if ([NSApp _mayTakeInputFocus] && ![self _isUnselectedTab])
+    if ([NSApp _mayTakeInputFocus] && ![self _isUnselectedTab] && ![self _isOffScreenWithParent])
         [[self _platformWindow] makeKey];
 
     if (NS_EXTRA(NSWindow, self)->_hasBeenOnScreen) {
@@ -4380,7 +4492,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     case NSWindowAbove:
         [self _willOrderOnScreen: YES];
         NS_EXTRA(NSWindow, self)->_isClosed = NO;
-        if (!wasVisible && ![self isMiniaturized]) {
+        if (!wasVisible && ![_platformWindow isMiniaturized]) {
             [self _constrainFrameBeforeOrderingIn];
             // The standard buttons have no way to tell the window they were
             // hidden, so the frame is decided again when the window is shown.
@@ -4389,7 +4501,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         [self update];
         appearance = [self _willChangeViewAppearanceForVisible: YES];
         NS_EXTRA(NSWindow, self)->_isVisible = YES;
-        [[self _platformWindow] placeAboveWindow: relativeTo];
+        if (![self _isOffScreenWithParent])
+            [[self _platformWindow] placeAboveWindow: relativeTo];
         /* In some instances when a COMMAND is issued from a menu item to bring
            a window front, the window is not displayed right (black,
            incomplete). This may be the right place to do this, maybe not,
@@ -4407,7 +4520,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     case NSWindowBelow:
         [self _willOrderOnScreen: YES];
         NS_EXTRA(NSWindow, self)->_isClosed = NO;
-        if (!wasVisible && ![self isMiniaturized]) {
+        if (!wasVisible && ![_platformWindow isMiniaturized]) {
             [self _constrainFrameBeforeOrderingIn];
             // The standard buttons have no way to tell the window they were
             // hidden, so the frame is decided again when the window is shown.
@@ -4416,7 +4529,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         [self update];
         appearance = [self _willChangeViewAppearanceForVisible: YES];
         NS_EXTRA(NSWindow, self)->_isVisible = YES;
-        [[self _platformWindow] placeBelowWindow: relativeTo];
+        if (![self _isOffScreenWithParent])
+            [[self _platformWindow] placeBelowWindow: relativeTo];
         /* In some instances when a COMMAND is issued from a menu item to bring
            a window front, the window is not displayed right (black,
            incomplete). This may be the right place to do this, maybe not,
@@ -4432,6 +4546,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
         break;
 
     case NSWindowOut:
+        [self _forgetTabBarPointer];
         // Note: _isClosed is deliberately NOT reset here because -[NSWindow close]
         // calls -[self orderOut: nil] with _isClosed = YES already set.
         // Resetting here would immediately defeat double-close protection.
@@ -4489,7 +4604,7 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 - (void) _passKeyToFrontmostWindow {
     for (NSWindow *window in [NSApp orderedWindows]) {
         if (window != self && [window isVisible] && ![window _isUnselectedTab] &&
-            [window canBecomeKeyWindow]) {
+            ![window isMiniaturized] && ![window _isOffScreenWithParent] && [window canBecomeKeyWindow]) {
             [window becomeKeyWindow];
             return;
         }
@@ -5200,7 +5315,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) makeKeyAndOrderFront: (id) sender {
-    if ([self isMiniaturized]) {
+    // Not for a hidden tab of a miniaturized group: ordering it front shows it in place of the miniaturized one.
+    if ([_platformWindow isMiniaturized]) {
         [_platformWindow deminiaturize];
     }
 
@@ -5220,11 +5336,17 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     if (NS_EXTRA(NSWindow, self)->_isVisible == visible) {
         return;
     }
+    // Shows a tab, or takes it out of its group, as ordering it does (macOS 15.8.3).
+    if ([NS_EXTRA(NSWindow, self)->_tabGroup _windowCount] > 1) {
+        [self orderWindow: visible ? NSWindowAbove : NSWindowOut relativeTo: 0];
+        return;
+    }
     [self _willOrderOnScreen: visible];
     NSArray *appearance = [self _willChangeViewAppearanceForVisible: visible];
     NS_EXTRA(NSWindow, self)->_isVisible = visible;
     if (visible) {
-        [[self _platformWindow] showWindowWithoutActivation];
+        if (![self _isOffScreenWithParent])
+            [[self _platformWindow] showWindowWithoutActivation];
     } else {
         [[self _platformWindow] hideWindow];
     }
@@ -5366,14 +5488,17 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
 }
 
 - (void) miniaturize: (id) sender {
+    // Nothing for a hidden tab (macOS 15.8.3).
+    if ([self _isUnselectedTab])
+        return;
     if (![self isMiniaturized]) {
-        [self postNotificationName: NSWindowWillMiniaturizeNotification];
+        [self _postNotificationNameToTabs: NSWindowWillMiniaturizeNotification];
     }
     [[self _platformWindow] miniaturize];
 }
 
 - (void) deminiaturize: (id) sender {
-    [[self _platformWindow] deminiaturize];
+    [[[self _shownTab] _platformWindow] deminiaturize];
 }
 
 // Private setter that applications call to change the miniaturized state. On
@@ -5641,7 +5766,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 }
 
 - (void) _showForActivation {
-    if ([self _isHiddenForDeactivation] && ![self _isUnselectedTab])
+    if ([self _isHiddenForDeactivation] && ![self _isUnselectedTab] && ![self _isOffScreenWithParent])
         [[self _platformWindow] showWindowForAppActivation: _frame];
     NS_EXTRA(NSWindow, self)->_hiddenForDeactivate = NO;
 }
@@ -5981,6 +6106,9 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
         // "adjustment"....
         origin.y++;
     }
+    // macOS 15.8 centres the sheet in the window; hanging it below the tab bar,
+    // as below the toolbar, is Darling's own choice.
+    origin.y -= [self _tabBarHeight];
 
     [sheet setFrameOrigin: origin];
 }
@@ -5997,6 +6125,9 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 {
     NSWindow *sheet = [sheetContext sheet];
 
+    // Before the notification, as on macOS.
+    if ([self _isUnselectedTab])
+        [NS_EXTRA(NSWindow, self)->_tabGroup setSelectedWindow: self];
     [self postNotificationName: NSWindowWillBeginSheetNotification];
 
     if ([sheet styleMask] != NSDocModalWindowMask)
@@ -6128,15 +6259,20 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 }
 
 - (void) platformWindowDeminiaturized: (CGWindow *) window {
+    // Ordered out while it was miniaturized, which ended that as well: nothing is shown again.
+    if (![self isVisible]) {
+        [self _updatePlatformWindowTitle];
+        return;
+    }
     // The window is shown again, so its views appear again.
     NSArray *appearance = [self _willChangeViewAppearanceForVisible: [self isVisible]];
     [NSViewController _didPerformAppearanceTransitions: appearance];
     [self _updatePlatformWindowTitle];
-    if (NS_EXTRA(NSWindow, self)->_sheetContext != nil) {
-        [[NS_EXTRA(NSWindow, self)->_sheetContext sheet] orderWindow: NSWindowAbove
-                                relativeTo: [self windowNumber]];
-    }
-    [self postNotificationName: NSWindowDidDeminiaturizeNotification];
+    [self _showAttachedWindows];
+    // The focus may have arrived while the sheet could not take it yet.
+    if (NS_EXTRA(NSWindow, self)->_isActive)
+        [[self attachedSheet] makeKeyWindow];
+    [self _postNotificationNameToTabs: NSWindowDidDeminiaturizeNotification];
     [self _updateOcclusionState];
     [NSApp updateWindows];
 }
@@ -6149,11 +6285,9 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
     [NSViewController _didPerformAppearanceTransitions: appearance];
 
     [self _updatePlatformWindowTitle];
-    if (NS_EXTRA(NSWindow, self)->_sheetContext != nil) {
-        [[NS_EXTRA(NSWindow, self)->_sheetContext sheet] orderWindow: NSWindowOut relativeTo: 0];
-    }
+    [self _hideAttachedWindows];
 
-    [self postNotificationName: NSWindowDidMiniaturizeNotification];
+    [self _postNotificationNameToTabs: NSWindowDidMiniaturizeNotification];
     [self _updateOcclusionState];
 
     if ([self isKeyWindow]) {
@@ -6164,9 +6298,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
         [self resignMainWindow];
     }
 
-    [NS_EXTRA(NSWindow, self)->_childWindows
-            makeObjectsPerformSelector: @selector(_parentWindowDidMiniaturize:)
-                            withObject: self];
+    if ([[NSApp keyWindow] _isOffScreenWithParent])
+        [[NSApp keyWindow] _passKeyToFrontmostWindow];
     [NS_EXTRA(NSWindow, self)->_drawers makeObjectsPerformSelector: @selector(parentWindowDidMiniaturize:)
                               withObject: self];
 
@@ -6616,6 +6749,20 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
     if ([item action] == @selector(toggleToolbarShown:))
         return _toolbar != nil;
 
+    // Which tab commands are enabled, and the two titles: black-box, macOS 15.8.3.
+    NSWindowTabGroup *group = NS_EXTRA(NSWindow, self)->_tabGroup;
+
+    if ([item action] == @selector(toggleTabBar:)) {
+        // Any other title is the application's own and is kept.
+        if ([[item title] isEqual: @"Show Tab Bar"] || [[item title] isEqual: @"Hide Tab Bar"])
+            [item setTitle: [group isTabBarVisible] ? @"Hide Tab Bar" : @"Show Tab Bar"];
+        return [self tabbingMode] != NSWindowTabbingModeDisallowed && [group _windowCount] < 2;
+    }
+    if ([item action] == @selector(moveTabToNewWindow:) || [item action] == @selector(toggleTabOverview:))
+        return [group _windowCount] > 1;
+    if ([item action] == @selector(mergeAllWindows:))
+        return [[self _windowsForMerging] count] > 0;
+
     return YES;
 }
 
@@ -6853,6 +7000,9 @@ static void collectSubWindows(NSView *view, NSMutableArray *subwindows) {
     } else {
         result = [self contentRectForFrameRect: frame];
     }
+    // The other branch has this from -contentRectForFrameRect:.
+    if ((NS_EXTRA(NSWindow, self)->_styleMask & NSWindowStyleMaskFullSizeContentView) && [self _tabBarHeight] > 0)
+        result.size.height -= [(NSThemeFrame *) _backgroundView _tabStripTopInset] + [self _tabBarHeight];
     result.origin.x -= frame.origin.x;
     result.origin.y -= frame.origin.y;
     return result;
@@ -7105,11 +7255,49 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
     return [self frame];
 }
 
-// Nothing changes on macOS in a plain program (tabs-05-select-out.txt:5-30).
+- (void) _switchToTab: (NSWindow *) target {
+    // Selecting hides this window and runs application code, which may close any of these.
+    [[self retain] autorelease];
+    [[target retain] autorelease];
+    NSWindowTabGroup *group = [[NS_EXTRA(NSWindow, self)->_tabGroup retain] autorelease];
+    BOOL wasKey = [self isKeyWindow];
+
+    [group setSelectedWindow: target];
+    if (wasKey && target != self && [group selectedWindow] == target)
+        [target makeKeyAndOrderFront: nil];
+}
+
+// Black-box, macOS 15.8: only the key window switches, and the ends are joined.
+- (void) _switchTabBy: (NSInteger) offset {
+    NSArray *windows = [NS_EXTRA(NSWindow, self)->_tabGroup windows];
+    NSInteger count = [windows count];
+
+    if (count > 1 && [self isKeyWindow])
+        [self _switchToTab: [windows objectAtIndex: ([windows indexOfObjectIdenticalTo: self] + count + offset) % count]];
+}
+
 - (void) selectNextTab: (id) sender {
+    [self _switchTabBy: 1];
 }
 
 - (void) selectPreviousTab: (id) sender {
+    [self _switchTabBy: -1];
+}
+
+// Shift-Command-] and Shift-Command-[ work without menu items on macOS 15.8; Control-Tab does not.
+- (BOOL) _performTabKeyEquivalent: (NSEvent *) event {
+    NSUInteger wanted = NSEventModifierFlagShift | NSEventModifierFlagCommand;
+    NSUInteger all = wanted | NSEventModifierFlagOption | NSEventModifierFlagControl;
+
+    if (([event modifierFlags] & all) != wanted || [NS_EXTRA(NSWindow, self)->_tabGroup _windowCount] < 2)
+        return NO;
+    if ([[event charactersIgnoringModifiers] isEqual: @"}"])
+        [self selectNextTab: nil];
+    else if ([[event charactersIgnoringModifiers] isEqual: @"{"])
+        [self selectPreviousTab: nil];
+    else
+        return NO;
+    return YES;
 }
 
 - (void) moveTabToNewWindow: (id) sender {
@@ -7137,6 +7325,7 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
         [self makeKeyAndOrderFront: nil];
     else
         [self orderFront: nil];
+    [self _showAttachedWindows];
 }
 
 // A window is open when it, or another tab of its group, is shown. guess: that
@@ -7151,12 +7340,10 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
 
 // Measured on macOS 15.8.3 (T7): the open windows with the receiver's tabbing
 // identifier that allow tabbing are merged, whatever the receiver's own mode.
-// The receiver's tabs come first and its selection stays; a receiver without
-// tabs comes after the frontmost window, which is selected. Miniaturized
-// windows were not measured.
-- (void) mergeAllWindows: (id) sender {
+// Miniaturized windows were not measured.
+- (NSArray *) _windowsForMerging {
     if (![NSWindow allowsAutomaticWindowTabbing])
-        return;
+        return [NSArray array];
 
     NSString *identifier = [self tabbingIdentifier];
     NSArray *own = [NS_EXTRA(NSWindow, self)->_tabGroup windows];
@@ -7168,9 +7355,18 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
             [[window tabbingIdentifier] isEqual: identifier] && [window _isOpenForMerging])
             [others addObject: window];
     }
+    return others;
+}
+
+// The receiver's tabs come first and its selection stays; a receiver without
+// tabs comes after the frontmost window, which is selected (macOS 15.8.3, T7).
+- (void) mergeAllWindows: (id) sender {
+    NSArray *others = [self _windowsForMerging];
+
     if ([others count] == 0)
         return;
 
+    NSArray *own = [NS_EXTRA(NSWindow, self)->_tabGroup windows];
     NSWindow *front = nil;
 
     if ([own count] < 2) {
@@ -7195,8 +7391,15 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
     }
 }
 
+// With two or more tabs the bar stays.
 - (void) toggleTabBar: (id) sender {
-    // No tab bar to show or hide.
+    if ([self tabbingMode] == NSWindowTabbingModeDisallowed)
+        return;
+
+    NSWindowTabGroup *group = [self _tabGroupCreatingIfNeeded];
+
+    if ([group _windowCount] == 1)
+        [group _toggleShownAlone];
 }
 
 - (void) toggleTabOverview: (id) sender {
