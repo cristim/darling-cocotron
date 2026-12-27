@@ -1665,8 +1665,23 @@ static NSUInteger buttonMaskForNumber(int64_t number) {
         [window unmap];
 }
 
-// Menus that were ordered in before their parent's first configure are mapped now that a window
-// has been configured (each decides again which window it belongs to).
+// Popups that were ordered in before their parent had contents are mapped now that a window was configured or
+// showed its first frame (each decides again which window it belongs to, and may go on waiting).
+// The compositor dismissed a pop-up window of the application (Sway does when its parent loses the focus), which only the
+// application may order out: it and the popups on it wait like those whose parent is not shown yet.
+- (void) suspendPopup: (WaylandWindow *) popup {
+    NSMutableArray *children = [NSMutableArray array];
+    for (CFIndex i = 0; i < CFArrayGetCount(_windows); i++) {
+        WaylandWindow *window = (WaylandWindow *) CFArrayGetValueAtIndex(_windows, i);
+        if ([window popupParent] == popup && [window isGenericPopup] && ![window isTooltip])
+            [children addObject: window];
+    }
+    for (WaylandWindow *window in children)
+        [self suspendPopup: window];
+    [popup unmap];
+    [popup waitForParent];
+}
+
 - (void) mapPopupsWaitingForParent {
     NSMutableArray *waiting = [NSMutableArray array];
     for (CFIndex i = 0; i < CFArrayGetCount(_windows); i++) {

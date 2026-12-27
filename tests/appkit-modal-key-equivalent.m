@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Which main-menu key equivalents work during a modal session (documented AppKit behaviour): an item of the main
