@@ -149,8 +149,8 @@ static inline void expandPointCapacity(O2MutablePath *self, size_t delta) {
     }
 }
 
-static void appendMoveTo(O2MutablePathRef self, const O2AffineTransform *matrix,
-                         O2Float x, O2Float y)
+static void appendSubpath(O2MutablePathRef self, const O2AffineTransform *matrix,
+                          O2Float x, O2Float y)
 {
     O2Point point = O2PointMake(x, y);
 
@@ -161,6 +161,18 @@ static void appendMoveTo(O2MutablePathRef self, const O2AffineTransform *matrix,
     expandPointCapacity(self, 1);
     self->_elements[self->_numberOfElements++] = kO2PathElementMoveToPoint;
     self->_points[self->_numberOfPoints++] = point;
+}
+
+// A move takes the place of a move before it. Lines and paths that are added keep it. Observed on macOS 26.7.3 (black
+// box). Test: tests/coregraphics-path-moves.c
+static void appendMoveTo(O2MutablePathRef self, const O2AffineTransform *matrix,
+                         O2Float x, O2Float y)
+{
+    if (self->_numberOfElements > 0 && self->_elements[self->_numberOfElements - 1] == kO2PathElementMoveToPoint) {
+        self->_numberOfElements--;
+        self->_numberOfPoints--;
+    }
+    appendSubpath(self, matrix, x, y);
 }
 
 static void appendLineTo(O2MutablePathRef self, const O2AffineTransform *matrix,
@@ -304,7 +316,7 @@ void O2PathAddLines(O2MutablePathRef self, const O2AffineTransform *matrix,
         if (!pointIsFinite(points[i].x, points[i].y))
             return;
 
-    appendMoveTo(self, matrix, points[0].x, points[0].y);
+    appendSubpath(self, matrix, points[0].x, points[0].y);
     for (i = 1; i < count; i++)
         appendLineTo(self, matrix, points[i].x, points[i].y);
 }
