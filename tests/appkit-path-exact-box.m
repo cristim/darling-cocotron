@@ -37,7 +37,37 @@ int main(void) {
         [b moveToPoint:NSMakePoint(3, 4)];
         expectBox(b.bounds, 3, 4, 0, 0, "only a move");
 
+        // rounding must not add a pixel to the ovals of whole numbers (macOS: to 41 of these)
+        int larger = 0;
+        for (int o = 0; o < 60; o++)
+            for (int s = 1; s < 60; s++) {
+                NSRect r = NSMakeRect(o, o, s, s);
+                larger += !NSEqualRects(NSIntegralRect([NSBezierPath bezierPathWithOvalInRect:r].bounds), r);
+            }
+        printf("%s ovals that need another pixel: %d\n", larger <= 41 ? "ok  " : "FAIL", larger);
+        failures += larger > 41;
+
         CGMutablePathRef p = CGPathCreateMutable();
+        CGPathAddRect(p, NULL, CGRectNull);
+        BOOL nullRect = CGRectIsNull(CGPathGetPathBoundingBox(p));
+        printf("%s CGPath: null rectangle\n", nullRect ? "ok  " : "FAIL");
+        failures += !nullRect;
+        CGPathRelease(p);
+
+        // a path that begins at the origin
+        p = CGPathCreateMutable();
+        CGPathMoveToPoint(p, NULL, 0, 0);
+        CGPathAddLineToPoint(p, NULL, 10, 0);
+        CGPathAddLineToPoint(p, NULL, 10, 10);
+        CGPathCloseSubpath(p);
+        b = [NSBezierPath bezierPathWithCGPath:p];
+        expectBox(b.bounds, 0, 0, 10, 10, "a triangle from a CGPath");
+        BOOL inside = [b elementAtIndex:0] == NSBezierPathElementMoveTo && [b containsPoint:NSMakePoint(8, 2)];
+        printf("%s it begins with a move and has an inside\n", inside ? "ok  " : "FAIL");
+        failures += !inside;
+        CGPathRelease(p);
+
+        p = CGPathCreateMutable();
         BOOL null = CGRectIsNull(CGPathGetPathBoundingBox(p));
         printf("%s CGPath: empty\n", null ? "ok  " : "FAIL");
         failures += !null;

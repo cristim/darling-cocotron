@@ -486,6 +486,10 @@ O2Rect O2PathGetBoundingBox(O2PathRef self) {
     return result;
 }
 
+static double between(double a, double b, double t) {
+    return a + t * (b - a);
+}
+
 // Where the derivative a*t*t + b*t + c of a curve is zero, the curve may reach further than its ends. Division by zero
 // gives a value that the range test refuses.
 static void addExtremes(double a, double b, double c, double p0, double p1, double p2, double p3, double *low, double *high) {
@@ -495,10 +499,11 @@ static void addExtremes(double a, double b, double c, double p0, double p1, doub
     double q = -(b + copysign(sqrt(root), b)) / 2;
     double at[2] = {q / a, c / q};
     for (int i = 0; i < 2; i++) {
-        double t = at[i], u = 1 - t;
+        double t = at[i];
         if (!(t > 0 && t < 1))
             continue;
-        double v = u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+        double a01 = between(p0, p1, t), a12 = between(p1, p2, t), a23 = between(p2, p3, t);
+        double v = between(between(a01, a12, t), between(a12, a23, t), t);
         *low = fmin(*low, v);
         *high = fmax(*high, v);
     }
@@ -548,7 +553,8 @@ O2Rect O2PathGetPathBoundingBox(O2PathRef self) {
         y0 = fmin(y0, from.y);
         y1 = fmax(y1, from.y);
     }
-    return O2RectMake(x0, y0, x1 - x0, y1 - y0);
+    // the points of a null rectangle are at infinity
+    return O2RectMake(x0, y0, x0 == x1 ? 0 : x1 - x0, y0 == y1 ? 0 : y1 - y0);
 }
 
 void O2PathApply(O2PathRef self, void *info, O2PathApplierFunction function) {

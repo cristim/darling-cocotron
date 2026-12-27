@@ -62,8 +62,7 @@ static void CGPathConverter(void *info, const CGPathElement *element) {
 
     switch (element->type) {
     case kCGPathElementMoveToPoint:
-        if (!CGPointEqualToPoint(element->points[0], bezier.currentPoint))
-            [bezier moveToPoint: *(CGPoint *) element->points];
+        [bezier moveToPoint: *(CGPoint *) element->points];
         break;
 
     case kCGPathElementAddLineToPoint:
@@ -979,7 +978,8 @@ static void cgArcFromApply(void *info, const CGPathElement *element) {
         return;
 
     // one quarter of the unit circle ends at (e, e), its control points are (f, n) and (n, f)
-    const CGFloat e = M_SQRT1_2, k = 4 * (M_SQRT2 - 1) / 3;
+    // k is 4 * (sqrt(2) - 1) / 3 rounded down, or rounding would push the bounds out of the rectangle
+    const CGFloat e = M_SQRT1_2, k = 0.552284749830793;
     const CGFloat f = e * (1 + k), n = e * (1 - k);
     const NSPoint unit[13] = {
         {e, -e}, {f, -n}, {f, n}, {e, e}, {n, f}, {-n, f}, {-e, e},
