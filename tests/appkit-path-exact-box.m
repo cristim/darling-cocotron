@@ -19,6 +19,11 @@ int main(void) {
     @autoreleasepool {
         NSBezierPath *b = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(10, 8, 20, 12)];
         expectBox(b.bounds, 10, 8, 20, 12, "oval");
+        b = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(30, 20, -20, -12)];
+        expectBox(b.bounds, 10, 8, 20, 12, "oval of negative size");
+        BOOL empty = [NSBezierPath bezierPathWithOvalInRect:CGRectNull].elementCount == 0;
+        printf("%s oval of the null rectangle\n", empty ? "ok  " : "FAIL");
+        failures += !empty;
 
         b = [NSBezierPath bezierPath];
         [b moveToPoint:NSMakePoint(0, 0)];

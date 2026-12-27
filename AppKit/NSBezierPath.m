@@ -72,11 +72,11 @@ static void CGPathConverter(void *info, const CGPathElement *element) {
 
     switch (element->type) {
     case kCGPathElementMoveToPoint:
-        [bezier moveToPoint: *(CGPoint *) element->points];
+        [bezier moveToPoint: element->points[0]];
         break;
 
     case kCGPathElementAddLineToPoint:
-        [bezier lineToPoint: *(CGPoint *) element->points];
+        [bezier lineToPoint: element->points[0]];
         break;
 
     case kCGPathElementAddQuadCurveToPoint:
@@ -84,12 +84,13 @@ static void CGPathConverter(void *info, const CGPathElement *element) {
         break;
 
     case kCGPathElementAddCurveToPoint:
-        [bezier curveToPoint: *(CGPoint *) &element->points[2]
-                controlPoint1: *(CGPoint *) &element->points[0]
-                controlPoint2: *(CGPoint *) &element->points[1]];
+        [bezier curveToPoint: element->points[2]
+                controlPoint1: element->points[0]
+                controlPoint2: element->points[1]];
         break;
 
     case kCGPathElementCloseSubpath:
+        // a CGPath's close brings no move with it
         appendClose(bezier);
         break;
 
@@ -283,8 +284,8 @@ static void appendSegment(NSMutableData *data, uint8_t type, NSPoint point) {
 // "iiifffi": winding rule, line cap, line join, line width, miter limit,
 // flatness and dash count, followed, when the count is not 0, by the dash phase
 // and then the dash lengths as single floats. A curve is three groups: control
-// point 1, control point 2, end point. That a
-// quadratic curve is two groups is inferred from the keyed form. Not documented.
+// point 1, control point 2, end point. Not documented.
+// That a quadratic curve is two groups is inferred from the keyed form.
 // Evidence: archive written by NSArchiver on macOS 27 for a path with a curve,
 // a close, two subpaths and a dash pattern (tier 2, MC13.7 and its fixture
 // bezierpath.typedstream); the phase-before-lengths order is confirmed by
@@ -424,6 +425,47 @@ static void appendSegment(NSMutableData *data, uint8_t type, NSPoint point) {
     NSBezierPath *newPath = [self bezierPath];
     CGPathApply(path, newPath, CGPathConverter);
     return newPath;
+}
+
+static CGPathRef createCGPath(NSBezierPath *self) {
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPoint *points = self->_points;
+
+    for (int i = 0; i < self->_numberOfElements; i++) {
+        switch (self->_elements[i]) {
+        case NSMoveToBezierPathElement:
+            CGPathMoveToPoint(path, NULL, points[0].x, points[0].y);
+            points += 1;
+            break;
+        case NSLineToBezierPathElement:
+            CGPathAddLineToPoint(path, NULL, points[0].x, points[0].y);
+            points += 1;
+            break;
+        case NSCurveToBezierPathElement:
+            CGPathAddCurveToPoint(path, NULL, points[0].x, points[0].y, points[1].x, points[1].y, points[2].x,
+                                  points[2].y);
+            points += 3;
+            break;
+        case NSBezierPathElementQuadraticCurveTo:
+            CGPathAddQuadCurveToPoint(path, NULL, points[0].x, points[0].y, points[1].x, points[1].y);
+            points += 2;
+            break;
+        case NSClosePathBezierPathElement:
+            CGPathCloseSubpath(path);
+            break;
+        }
+    }
+    return path;
+}
+
+- (CGPathRef) CGPath {
+    return (CGPathRef) [(id) createCGPath(self) autorelease];
+}
+
+- (void) setCGPath: (CGPathRef) path {
+    [self removeAllPoints];
+    if (path != NULL)
+        CGPathApply(path, self, CGPathConverter);
 }
 
 + (NSBezierPath *) bezierPath {
@@ -667,6 +709,19 @@ static int numberOfPointsForOperator(int op) {
     for (i = 0; i < pcount; i++, pi++)
         associated[i] = _points[pi];
 
+    // the point of a close element is the start of its subpath (observed on macOS 26.7.3)
+    if (_elements[index] == NSClosePathBezierPathElement && associated != NULL) {
+        for (i = index; i > 0;) {
+            i--;
+            if (_elements[i] != NSClosePathBezierPathElement)
+                pi -= numberOfPointsForOperator(_elements[i]);
+            if (_elements[i] == NSMoveToBezierPathElement) {
+                associated[0] = _points[pi];
+                break;
+            }
+        }
+    }
+
     return _elements[index];
 }
 
@@ -727,37 +782,6 @@ static int numberOfPointsForOperator(int op) {
 
 - (BOOL) isEmpty {
     return (_numberOfElements == 0) ? YES : NO;
-}
-
-static CGPathRef createCGPath(NSBezierPath *self) {
-    CGMutablePathRef path = CGPathCreateMutable();
-    CGPoint *points = self->_points;
-
-    for (int i = 0; i < self->_numberOfElements; i++) {
-        switch (self->_elements[i]) {
-        case NSMoveToBezierPathElement:
-            CGPathMoveToPoint(path, NULL, points[0].x, points[0].y);
-            points += 1;
-            break;
-        case NSLineToBezierPathElement:
-            CGPathAddLineToPoint(path, NULL, points[0].x, points[0].y);
-            points += 1;
-            break;
-        case NSCurveToBezierPathElement:
-            CGPathAddCurveToPoint(path, NULL, points[0].x, points[0].y, points[1].x, points[1].y, points[2].x,
-                                  points[2].y);
-            points += 3;
-            break;
-        case NSBezierPathElementQuadraticCurveTo:
-            CGPathAddQuadCurveToPoint(path, NULL, points[0].x, points[0].y, points[1].x, points[1].y);
-            points += 2;
-            break;
-        case NSClosePathBezierPathElement:
-            CGPathCloseSubpath(path);
-            break;
-        }
-    }
-    return path;
 }
 
 // The box of the drawn path, without the control points. Observed on macOS 26.7.3 (black box).
@@ -1133,35 +1157,6 @@ static void appendClose(NSBezierPath *self) {
     appendClose(self);
 }
 
-static void cgApplier(void *info, const CGPathElement *element) {
-    NSBezierPath *self = (NSBezierPath *) info;
-
-    switch (element->type) {
-
-    case kCGPathElementMoveToPoint:
-        [self moveToPoint: element->points[0]];
-        break;
-
-    case kCGPathElementAddLineToPoint:
-        [self lineToPoint: element->points[0]];
-        break;
-
-    case kCGPathElementAddQuadCurveToPoint:
-        [self curveToPoint: element->points[1] controlPoint: element->points[0]];
-        break;
-
-    case kCGPathElementAddCurveToPoint:
-        [self curveToPoint: element->points[2]
-                controlPoint1: element->points[0]
-                controlPoint2: element->points[1]];
-        break;
-
-    case kCGPathElementCloseSubpath:
-        appendClose(self);
-        break;
-    }
-}
-
 static void cgArcApply(void *info, const CGPathElement *element) {
     NSBezierPath *self = (NSBezierPath *) info;
 
@@ -1212,30 +1207,29 @@ static void cgArcFromApply(void *info, const CGPathElement *element) {
     }
 }
 
-// Unlike the ellipse of a CGPath, an oval starts 45 degrees before its right end and is not closed. With a negative
-// width or height the points are mirrored. The null rectangle adds nothing. Observed on macOS 26.7.3 (black box).
-// Test: tests/appkit-bezier-path-oval-points.m
+// Four curves of a quarter turn each, counterclockwise from -45 degrees, and no close element (observed on
+// macOS 26.7.3)
 - (void) appendBezierPathWithOvalInRect: (NSRect) rect {
     if (CGRectIsNull(rect))
         return;
 
-    // one quarter of the unit circle ends at (e, e), its control points are (f, n) and (n, f)
-    // k is 4 * (sqrt(2) - 1) / 3 rounded down, or rounding would push the bounds out of the rectangle
-    const CGFloat e = M_SQRT1_2, k = 0.552284749830793;
-    const CGFloat f = e * (1 + k), n = e * (1 - k);
-    const NSPoint unit[13] = {
-        {e, -e}, {f, -n}, {f, n}, {e, e}, {n, f}, {-n, f}, {-e, e},
-        {-f, n}, {-f, -n}, {-e, -e}, {-n, -f}, {n, -f}, {e, -e},
-    };
-    CGFloat halfWidth = rect.size.width / 2, halfHeight = rect.size.height / 2;
-    NSPoint p[13];
+    CGFloat rx = rect.size.width / 2, ry = rect.size.height / 2;
+    NSPoint center = NSMakePoint(rect.origin.x + rx, rect.origin.y + ry);
+    // control point distance of a quarter turn: 4 * (sqrt(2) - 1) / 3 rounded down, or rounding would push the bounds
+    // out of the rectangle
+    CGFloat k = 0.552284749830793;
+    CGFloat angle = -M_PI_4;
 
-    for (int i = 0; i < 13; i++)
-        p[i] = NSMakePoint(rect.origin.x + halfWidth + unit[i].x * halfWidth,
-                           rect.origin.y + halfHeight + unit[i].y * halfHeight);
-    [self moveToPoint: p[0]];
-    for (int i = 1; i < 13; i += 3)
-        [self curveToPoint: p[i + 2] controlPoint1: p[i] controlPoint2: p[i + 1]];
+    [self moveToPoint: NSMakePoint(center.x + rx * cos(angle), center.y + ry * sin(angle))];
+    for (int i = 0; i < 4; i++) {
+        CGFloat next = angle + M_PI_2;
+        [self curveToPoint: NSMakePoint(center.x + rx * cos(next), center.y + ry * sin(next))
+                controlPoint1: NSMakePoint(center.x + rx * (cos(angle) - k * sin(angle)),
+                                           center.y + ry * (sin(angle) + k * cos(angle)))
+                controlPoint2: NSMakePoint(center.x + rx * (cos(next) + k * sin(next)),
+                                           center.y + ry * (sin(next) - k * cos(next)))];
+        angle = next;
+    }
 }
 
 - (void) appendBezierPathWithArcFromPoint: (NSPoint) point
