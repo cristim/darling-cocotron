@@ -1180,7 +1180,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
         [self breakUndoCoalescing];
         NSUndoReplaceCharacters *replace = [[[NSUndoReplaceCharacters alloc]
                 initWithAffectedRange: range
-                        layoutManager: [self _backingLayoutManager]
+                        layoutManager: [self layoutManager]
                           undoManager: [self undoManager]
                      replacementRange: NSMakeRange(moved.location, newLength)] autorelease];
         [replace setAffectedRange: moved];
