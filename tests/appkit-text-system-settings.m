@@ -115,3 +115,4 @@ int main(void)
     puts("text system settings: PASS");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

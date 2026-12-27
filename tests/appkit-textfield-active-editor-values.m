@@ -134,3 +134,4 @@ int main(void) {
     [pool drain];
     _exit(failures ? 1 : 0);
 }
+// CFLAGS: -framework AppKit -framework Foundation

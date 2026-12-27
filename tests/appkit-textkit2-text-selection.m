@@ -361,3 +361,4 @@ int main(void) {
     puts("PASS: NSTextSelection");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

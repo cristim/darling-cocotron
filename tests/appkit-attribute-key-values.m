@@ -50,3 +50,4 @@ int main(void) {
     printf(failures ? "FAILED\n" : "PASSED\n");
     return failures ? 1 : 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

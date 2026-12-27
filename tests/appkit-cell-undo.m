@@ -242,3 +242,4 @@ int main(void) {
     printf("appkit-cell-undo: OK\n");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

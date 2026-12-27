@@ -122,3 +122,4 @@ int main(void) {
     printf("ok\n");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

@@ -129,3 +129,4 @@ int main(void) {
     [pool release];
     return failures ? 1 : 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

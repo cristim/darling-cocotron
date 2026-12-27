@@ -115,3 +115,4 @@ int main(void) {
     }
     return failures ? 1 : 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation

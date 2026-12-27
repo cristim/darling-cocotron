@@ -272,3 +272,4 @@ int main(void)
     puts("textview font commands: PASS");
     return 0;
 }
+// CFLAGS: -framework AppKit -framework Foundation
