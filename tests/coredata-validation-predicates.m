@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework CoreData
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Validation predicates of a property description applied by NSManagedObject validation, from:
