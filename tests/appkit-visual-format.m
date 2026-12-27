@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation
 // Copyright (C) 2026 Lubos Dolezel
 // Visual format language parsing and the constraint update/layout passes.
 // Needs Foundation's NSLayoutConstraint implementation.
