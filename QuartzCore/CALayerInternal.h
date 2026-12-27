@@ -65,6 +65,8 @@ static inline BOOL CASurfaceChangedSince(IOSurfaceRef surface, uint32_t seed) {
 - (void) _setContext: (CALayerContext *) context;
 // Asks the layer's context for a frame; safe to call from any thread.
 - (void) _startContextTimer;
+// Asks for the action of a property that is about to change, and runs it.
+- (void) _requestImplicitActionForKey: (NSString *) key;
 - (NSNumber *) _textureId;
 - (void) _setTextureId: (NSNumber *) value;
 // The contents object last uploaded to the layer's texture.
@@ -103,6 +105,8 @@ static inline BOOL CASurfaceChangedSince(IOSurfaceRef surface, uint32_t seed) {
 - (BOOL) _drawsOwnContent;
 // Lock-free check for whether any animations are currently attached to the layer.
 - (BOOL) _hasAnyAnimations;
+// -displayIfNeeded, also for a layer to redraw because of its animations at its local time.
+- (void) _displayIfNeededAtTime: (CFTimeInterval) time;
 // Versions of the values that determine this layer's appearance in a shadow.
 // Placement excludes the shadow root's transform, position, opacity, colour and offset.
 - (uint32_t) _shadowIdentity;
@@ -132,6 +136,10 @@ static inline BOOL CASurfaceChangedSince(IOSurfaceRef surface, uint32_t seed) {
 // Applies the values the model layer's animations have at the given time to
 // another layer, the presentation copy (CARenderer.m).
 void _CALayerApplyAnimations(CALayer *model, CALayer *presentation, CFTimeInterval time);
+
+// Whether an animation that shows at the given time changes a key for which the class of the
+// layer asks to redraw it (+needsDisplayForKey:).
+__attribute__((visibility("hidden"))) BOOL _CALayerRedrawsForAnimations(CALayer *layer, CFTimeInterval time);
 
 // Reads (set NO) or writes a member of a transform named as in the key paths
 // transform.rotation.z or transform.scale.x (CALayer.m).
@@ -167,3 +175,5 @@ __attribute__((visibility("hidden"))) BOOL CALayerSetRectComponent(CGRect *rect,
                          rootFrame: (CGRect *) rootFrame
                             atTime: (CFTimeInterval) time;
 @end
+
+NSMutableDictionary *_CALayerValues(CALayer *self, BOOL create);
