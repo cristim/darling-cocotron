@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // A toolbar item whose view is sized by its own constraints (width and height constraints, no intrinsic content
 // size, autoresizing mask not translated) is as large as those constraints make it, not as large as the view's
 // empty frame; so is one that keeps the default of translating its autoresizing mask while its frame is empty. A

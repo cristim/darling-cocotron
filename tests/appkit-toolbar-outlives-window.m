@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
 // An NSToolbar does not own its window: it is released with the window and, when

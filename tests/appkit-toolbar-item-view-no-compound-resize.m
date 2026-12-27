@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework AppKit
 // Verifies editable NSTextField returns NSViewNoIntrinsicMetric for intrinsic
 // width (even when wrapping with preferredMaxLayoutWidth > 0) and
 // NSToolbarItemView resizes flexible subviews within min/max without compounding.

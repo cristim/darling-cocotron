@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework AppKit
 // Copyright (C) 2026 Cristian Magherusan-Stanciu
 //
 // A selector survey lists three selectors AppKit did not answer: -[NSSearchToolbarItem
