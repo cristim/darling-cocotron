@@ -1019,30 +1019,31 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
     return result;
 }
 
+// Selects what the completion adds to the typed part, so that typing on replaces it; Return and Tab accept it. Evidence:
+// black-box observation on macOS 26. Test: tests/appkit-textview-drop-complete.m
 - (void) insertCompletion: (NSString *) string
         forPartialWordRange: (NSRange) range
                    movement: (NSInteger) movement
                     isFinal: (BOOL) isFinal
 {
-    [self _replaceCharactersInRange: range withString: string];
+    __auto_type extra = NS_EXTRA(NSTextView, self);
 
-    // is this proper behavior? i dunno
-    NS_EXTRA(NSTextView, self)->_rangeForUserCompletion = NSMakeRange(range.location, [string length]);
-    [self setSelectedRange: NS_EXTRA(NSTextView, self)->_rangeForUserCompletion];
-
-    if (isFinal) {
-        // i think that doing something "else", e.g, (just typing, clicking
-        // elsewhere) implies acceptance of the user completion currently
-        // selected.
-        if (movement == NSReturnTextMovement ||
-            movement == NSOtherTextMovement) {
-            [self setSelectedRange: NSMakeRange(range.location +
-                                                        [string length],
-                                                0)];
-            [self endUserCompletion];
-        } else if (movement == NSCancelTextMovement)
-            [self endUserCompletion];
+    if ([self _commandShouldChangeTextInRange: range replacementString: string]) {
+        NSUInteger length = [string length], typed = range.length;
+        [self _replaceCharactersInRange: range withString: string];
+        if (extra->_rangeForUserCompletion.location != NSNotFound) {
+            // The range has the completion inserted before this one.
+            typed = [extra->_userCompletionHint length];
+            extra->_rangeForUserCompletion = NSMakeRange(range.location, length);
+        }
+        if (isFinal && (movement == NSReturnTextMovement || movement == NSTabTextMovement))
+            typed = length;
+        typed = MIN(typed, length);
+        [self setSelectedRange: NSMakeRange(range.location + typed, length - typed)];
+        [self didChangeText];
     }
+    if (isFinal)
+        [self endUserCompletion];
 }
 
 // Nothing can be written without a selection; plain text offers only the
@@ -2631,6 +2632,10 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
     }
 
     NS_EXTRA(NSTextView, self)->_rangeForUserCompletion = [self rangeForUserCompletion];
+    if (NS_EXTRA(NSTextView, self)->_rangeForUserCompletion.location == NSNotFound) {
+        NSBeep();
+        return;
+    }
     NS_EXTRA(NSTextView, self)->_userCompletionHint = [[[NS_EXTRA(NSTextView, self)->_textStorage string]
             substringWithRange: NS_EXTRA(NSTextView, self)->_rangeForUserCompletion] retain];
     NS_EXTRA(NSTextView, self)->_userCompletions =
@@ -4468,6 +4473,9 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
 }
 
 - (NSDragOperation) draggingUpdated: (id<NSDraggingInfo>) sender {
+    if (![self isEditable])
+        return NSDragOperationNone;
+
     NSPoint point = [self convertPoint: [sender draggingLocation]
                               fromView: nil];
     CGFloat fraction = 0;
@@ -4499,7 +4507,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
 }
 
 - (BOOL) prepareForDragOperation: (id<NSDraggingInfo>) sender {
-    return YES;
+    return [self isEditable];
 }
 
 - (BOOL) performDragOperation: (id<NSDraggingInfo>) sender {
@@ -4511,14 +4519,18 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
     NSUInteger location = [self glyphIndexForPoint: point
                     fractionOfDistanceThroughGlyph: &fraction];
 
-    if (location == NSNotFound)
+    if (location == NSNotFound || string == nil)
         return NO;
 
     if (fraction >= 0.5)
         location++;
 
+    // As on macOS, a refused drop counts as done, and the dropped text is selected.
+    if (![self _commandShouldChangeTextInRange: NSMakeRange(location, 0) replacementString: string])
+        return YES;
     [self _replaceCharactersInRange: NSMakeRange(location, 0)
                          withString: string];
+    [self setSelectedRange: NSMakeRange(location, [string length])];
     [self didChangeText];
 
     return YES;
