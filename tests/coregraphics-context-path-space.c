@@ -8,7 +8,7 @@
 
 static int failures;
 
-static void check(int ok, const char *what) {
+static void expect(int ok, const char *what) {
     printf("%s %s\n", ok ? "ok  " : "FAIL", what);
     failures += !ok;
 }
@@ -57,56 +57,56 @@ int main(void) {
     CGContextRef c = context();
     if (c == NULL)
         return 2;
-    check(CGContextCopyPath(c) == NULL, "no path: the copy is NULL");
-    check(CGRectIsNull(CGContextGetPathBoundingBox(c)), "no path: the box is the null rectangle");
-    check(isPoint(CGContextGetPathCurrentPoint(c), 0, 0), "no path: the current point is zero");
+    expect(CGContextCopyPath(c) == NULL, "no path: the copy is NULL");
+    expect(CGRectIsNull(CGContextGetPathBoundingBox(c)), "no path: the box is the null rectangle");
+    expect(isPoint(CGContextGetPathCurrentPoint(c), 0, 0), "no path: the current point is zero");
 
     CGContextScaleCTM(c, 2, 3);
     CGContextAddRect(c, CGRectMake(1, 2, 4, 5));
-    check(copyRuns(c, 5, 1, 2, 1, 7), "scaled: copy");
-    check(isPoint(CGContextGetPathCurrentPoint(c), 1, 2), "scaled: the current point of a closed path is its start");
-    check(isRect(CGContextGetPathBoundingBox(c), 1, 2, 4, 5), "scaled: box");
-    check(CGContextPathContainsPoint(c, CGPointMake(4, 6), kCGPathFill), "scaled: a point inside");
-    check(!CGContextPathContainsPoint(c, CGPointMake(6, 6), kCGPathFill), "scaled: a point that is inside only without the scale");
+    expect(copyRuns(c, 5, 1, 2, 1, 7), "scaled: copy");
+    expect(isPoint(CGContextGetPathCurrentPoint(c), 1, 2), "scaled: the current point of a closed path is its start");
+    expect(isRect(CGContextGetPathBoundingBox(c), 1, 2, 4, 5), "scaled: box");
+    expect(CGContextPathContainsPoint(c, CGPointMake(4, 6), kCGPathFill), "scaled: a point inside");
+    expect(!CGContextPathContainsPoint(c, CGPointMake(6, 6), kCGPathFill), "scaled: a point that is inside only without the scale");
 
     CGContextTranslateCTM(c, 10, 20);
-    check(copyRuns(c, 5, -9, -18, -9, -13), "moved after drawing: copy");
-    check(isPoint(CGContextGetPathCurrentPoint(c), -9, -18), "moved after drawing: current point");
-    check(isRect(CGContextGetPathBoundingBox(c), -9, -18, 4, 5), "moved after drawing: box");
-    check(CGContextPathContainsPoint(c, CGPointMake(-7, -16), kCGPathFill), "moved after drawing: a point inside");
-    check(!CGContextPathContainsPoint(c, CGPointMake(3, 4), kCGPathFill), "moved after drawing: a point where the path was");
+    expect(copyRuns(c, 5, -9, -18, -9, -13), "moved after drawing: copy");
+    expect(isPoint(CGContextGetPathCurrentPoint(c), -9, -18), "moved after drawing: current point");
+    expect(isRect(CGContextGetPathBoundingBox(c), -9, -18, 4, 5), "moved after drawing: box");
+    expect(CGContextPathContainsPoint(c, CGPointMake(-7, -16), kCGPathFill), "moved after drawing: a point inside");
+    expect(!CGContextPathContainsPoint(c, CGPointMake(3, 4), kCGPathFill), "moved after drawing: a point where the path was");
 
     CGContextSaveGState(c);
     CGContextRotateCTM(c, M_PI_2);
-    check(isRect(CGContextGetPathBoundingBox(c), -18, 5, 5, 4), "turned after drawing: box");
+    expect(isRect(CGContextGetPathBoundingBox(c), -18, 5, 5, 4), "turned after drawing: box");
     CGContextRestoreGState(c);
-    check(isRect(CGContextGetPathBoundingBox(c), -9, -18, 4, 5), "restored: box");
+    expect(isRect(CGContextGetPathBoundingBox(c), -9, -18, 4, 5), "restored: box");
     CGContextRelease(c);
 
     c = context();
     CGContextTranslateCTM(c, 30, 10);
     CGContextRotateCTM(c, M_PI_4);
     CGContextAddRect(c, CGRectMake(0, 0, 10, 10));
-    check(isRect(CGContextGetPathBoundingBox(c), -5, -5, 20, 20), "drawn turned by 45 degrees: the box around the box where it was drawn");
+    expect(isRect(CGContextGetPathBoundingBox(c), -5, -5, 20, 20), "drawn turned by 45 degrees: the box around the box where it was drawn");
     CGContextRelease(c);
 
     c = context();
     CGContextAddRect(c, CGRectMake(0, 0, 20, 20));
     CGContextAddRect(c, CGRectMake(5, 5, 10, 10));
-    check(CGContextPathContainsPoint(c, CGPointMake(10, 10), kCGPathFill), "a rectangle in a rectangle: filled");
-    check(!CGContextPathContainsPoint(c, CGPointMake(10, 10), kCGPathEOFill), "a rectangle in a rectangle: a hole with the even-odd rule");
-    check(!CGContextPathContainsPoint(c, CGPointMake(10, 10), kCGPathEOFillStroke), "the same with a stroke");
-    check(isPoint(CGContextGetPathCurrentPoint(c), 5, 5), "the current point is the start of the last closed part");
+    expect(CGContextPathContainsPoint(c, CGPointMake(10, 10), kCGPathFill), "a rectangle in a rectangle: filled");
+    expect(!CGContextPathContainsPoint(c, CGPointMake(10, 10), kCGPathEOFill), "a rectangle in a rectangle: a hole with the even-odd rule");
+    expect(!CGContextPathContainsPoint(c, CGPointMake(10, 10), kCGPathEOFillStroke), "the same with a stroke");
+    expect(isPoint(CGContextGetPathCurrentPoint(c), 5, 5), "the current point is the start of the last closed part");
     CGContextRelease(c);
 
     CGMutablePathRef path = CGPathCreateMutable();
     CGPathAddRect(path, NULL, CGRectMake(20, 20, 20, 20));
     const CGAffineTransform twice = { 2, 0, 0, 2, 0, 0 };
-    check(CGPathContainsPoint(path, &twice, CGPointMake(15, 15), false), "CGPathContainsPoint transforms the point: inside");
-    check(!CGPathContainsPoint(path, &twice, CGPointMake(30, 30), false), "CGPathContainsPoint transforms the point: outside");
-    check(isPoint(CGPathGetCurrentPoint(path), 20, 20), "CGPathGetCurrentPoint of a closed path is its start");
+    expect(CGPathContainsPoint(path, &twice, CGPointMake(15, 15), false), "CGPathContainsPoint transforms the point: inside");
+    expect(!CGPathContainsPoint(path, &twice, CGPointMake(30, 30), false), "CGPathContainsPoint transforms the point: outside");
+    expect(isPoint(CGPathGetCurrentPoint(path), 20, 20), "CGPathGetCurrentPoint of a closed path is its start");
     CGPathAddLineToPoint(path, NULL, 50, 60);
-    check(isPoint(CGPathGetCurrentPoint(path), 50, 60), "CGPathGetCurrentPoint after another line");
+    expect(isPoint(CGPathGetCurrentPoint(path), 50, 60), "CGPathGetCurrentPoint after another line");
     CGPathRelease(path);
 
     printf("%s, %d failures\n", failures ? "FAIL" : "PASS", failures);

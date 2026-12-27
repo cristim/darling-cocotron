@@ -8,7 +8,7 @@
 
 static int failures;
 
-static void check(BOOL ok, const char *what) {
+static void expect(BOOL ok, const char *what) {
     printf("%s %s\n", ok ? "ok  " : "FAIL", what);
     failures += !ok;
 }
@@ -26,7 +26,7 @@ static void oval(const char *name, NSRect rect, const double want[12]) {
         if (ok && i == 0)
             ok = near(p[0], want[8], want[9]) && near(p[1], want[10], want[11]);
     }
-    check(ok, name);
+    expect(ok, name);
 }
 
 int main(void) {
@@ -37,15 +37,15 @@ int main(void) {
         oval("negative width", NSMakeRect(30, 8, -20, 12), (double[]) { l, t, r, t, r, b, l, b, left, low, left, high });
         oval("negative height", NSMakeRect(10, 20, 20, -12), (double[]) { r, b, l, b, l, t, r, t, right, high, right, low });
         oval("both negative", NSMakeRect(30, 20, -20, -12), (double[]) { l, b, r, b, r, t, l, t, left, high, left, low });
-        check([NSBezierPath bezierPathWithOvalInRect:CGRectNull].elementCount == 0, "null rectangle");
+        expect([NSBezierPath bezierPathWithOvalInRect:CGRectNull].elementCount == 0, "null rectangle");
 
         NSBezierPath *path = [NSBezierPath bezierPath];
         [path moveToPoint:NSMakePoint(1, 2)];
         [path lineToPoint:NSMakePoint(3, 4)];
         [path appendBezierPathWithOvalInRect:NSMakeRect(10, 8, 20, 12)];
-        check(path.elementCount == 7 && [path elementAtIndex:2] == NSBezierPathElementMoveTo, "after a line: a part of its own");
-        check(near(path.currentPoint, r, b), "current point");
-        check([path containsPoint:NSMakePoint(20, 14)] && ![path containsPoint:NSMakePoint(11, 9)], "point test");
+        expect(path.elementCount == 7 && [path elementAtIndex:2] == NSBezierPathElementMoveTo, "after a line: a part of its own");
+        expect(near(path.currentPoint, r, b), "current point");
+        expect([path containsPoint:NSMakePoint(20, 14)] && ![path containsPoint:NSMakePoint(11, 9)], "point test");
     }
     printf("%s, %d failures\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;

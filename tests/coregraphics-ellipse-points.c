@@ -27,7 +27,7 @@ static void collect(void *info, const CGPathElement *e) {
 
 static int failures;
 
-static void check(const char *name, CGPathRef path, const CGAffineTransform *m) {
+static void expect(const char *name, CGPathRef path, const CGAffineTransform *m) {
     // the ellipse in (10, 8, 20, 12); the control points are 0.5522847498 of a radius away
     static const double want[26] = {
         30, 14, 30, 17.3137084988, 25.522847498, 20, 20, 20, 14.477152502, 20, 10, 17.3137084988, 10, 14,
@@ -58,7 +58,7 @@ static CGContextRef context(void) {
     return c;
 }
 
-static void checkNothing(const char *name, CGContextRef c) {
+static void expectNothing(const char *name, CGContextRef c) {
     CGPathRef path = c ? CGContextCopyPath(c) : NULL;
     int ok = c != NULL && (path == NULL || CGPathIsEmpty(path));
     printf("%s %s adds nothing for the null rectangle\n", ok ? "ok  " : "FAIL", name);
@@ -73,7 +73,7 @@ int main(void) {
 
     CGMutablePathRef path = CGPathCreateMutable();
     CGPathAddEllipseInRect(path, NULL, rect);
-    check("CGPathAddEllipseInRect", path, NULL);
+    expect("CGPathAddEllipseInRect", path, NULL);
     CGPoint at = CGPathGetCurrentPoint(path);
     int ok = at.x == 30 && at.y == 14;
     printf("%s current point (%g, %g)\n", ok ? "ok  " : "FAIL", at.x, at.y);
@@ -82,26 +82,26 @@ int main(void) {
 
     path = CGPathCreateMutable();
     CGPathAddEllipseInRect(path, &moved, rect);
-    check("CGPathAddEllipseInRect, transformed", path, &moved);
+    expect("CGPathAddEllipseInRect, transformed", path, &moved);
     CGPathRelease(path);
 
     CGPathRef made = CGPathCreateWithEllipseInRect(rect, NULL);
-    check("CGPathCreateWithEllipseInRect", made, NULL);
+    expect("CGPathCreateWithEllipseInRect", made, NULL);
     CGPathRelease(made);
 
     CGContextRef c = context();
     CGContextAddEllipseInRect(c, rect);
     made = CGContextCopyPath(c);
-    check("CGContextAddEllipseInRect", made, NULL);
+    expect("CGContextAddEllipseInRect", made, NULL);
     CGPathRelease(made);
     CGContextRelease(c);
 
     c = context();
     CGContextAddEllipseInRect(c, CGRectNull);
-    checkNothing("CGContextAddEllipseInRect", c);
+    expectNothing("CGContextAddEllipseInRect", c);
     c = context();
     CGContextAddRect(c, CGRectNull);
-    checkNothing("CGContextAddRect", c);
+    expectNothing("CGContextAddRect", c);
 
     // a path does add it
     path = CGPathCreateMutable();
