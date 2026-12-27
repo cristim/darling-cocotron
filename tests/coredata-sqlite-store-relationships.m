@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -framework Foundation -framework CoreData
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
@@ -143,6 +144,7 @@ int main(void) {
 
             // Cascade: deleting the folder deletes its notes; nullify: the tag loses them.
             [context deleteObject:folder];
+            [context processPendingChanges];
             CHECK([a isDeleted]);
             CHECK([[t valueForKey:@"notes"] count] == 0);
             NSError *error = nil;

@@ -1,3 +1,4 @@
+// CFLAGS: -fobjc-arc -framework Foundation -framework CoreData
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
