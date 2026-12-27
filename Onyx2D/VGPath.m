@@ -877,14 +877,11 @@ void VGPathStroke(VGPath *self, O2AffineTransform pathToSurface,
     BOOL dashing = YES;
 
     // An odd number of entries counts twice, so that dashes and gaps swap on
-    // the repeat; a pattern with a negative entry is no pattern. Observed on
-    // macOS 26.7.3 (black box). Test: tests/coregraphics-dash-odd-count.c
+    // the repeat. Observed on macOS 26.7.3 (black box).
+    // Test: tests/coregraphics-dash-odd-count.c
     O2Float *repeated = NULL;
     O2Float dashPatternLength = 0.0f;
     int i;
-    for (i = 0; i < dashPatternSize; i++)
-        if (dashPattern[i] < 0)
-            dashPatternSize = 0;
     if (dashPatternSize & 1) {
         repeated = NSZoneMalloc(NULL, sizeof(O2Float) * dashPatternSize * 2);
         for (i = 0; i < dashPatternSize * 2; i++)
@@ -893,7 +890,7 @@ void VGPathStroke(VGPath *self, O2AffineTransform pathToSurface,
         dashPatternSize *= 2;
     }
     for (i = 0; i < dashPatternSize; i++)
-        dashPatternLength += dashPattern[i];
+        dashPatternLength += RI_MAX(dashPattern[i], 0.0f);
     if (!dashPatternSize || dashPatternLength == 0.0f)
         dashing = NO;
     dashPatternLength = RI_MIN(dashPatternLength, RI_FLOAT_MAX);

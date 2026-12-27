@@ -49,16 +49,15 @@ static O2PathRef createStrokeOutline(O2ContextRef self) {
     O2MutablePathRef path = O2PathCreateMutable();
     O2PathAddPath(path, &toUser, self->_path);
 
-    // As in VGPathStroke, a pattern with a negative length or shorter than a pixel is no pattern (macOS 26.7.3). Neither
-    // is one that a huge path repeats too often to walk through.
+    // As in VGPathStroke, a pattern that is shorter than a pixel where the matrix stretches most is no pattern. Neither is
+    // one that a huge path repeats too often to walk through.
     O2AffineTransform ctm = O2GStateUserSpaceTransform(state);
     O2Rect box = O2PathGetBoundingBox(path);
-    O2Float period = 0, smallest = 0;
-    for (size_t i = 0; i < state->_dashLengthsCount; i++) {
-        period += state->_dashLengths[i];
-        smallest = MIN(smallest, state->_dashLengths[i]);
-    }
-    BOOL dashed = smallest == 0 && period * sqrt(fabs(ctm.a * ctm.d - ctm.b * ctm.c)) >= 1 &&
+    O2Float period = 0;
+    for (size_t i = 0; i < state->_dashLengthsCount; i++)
+        period += state->_dashLengths[i] * (state->_dashLengthsCount & 1 ? 2 : 1);
+    O2Float stretch = (hypot(ctm.a + ctm.d, ctm.b - ctm.c) + hypot(ctm.a - ctm.d, ctm.b + ctm.c)) / 2;
+    BOOL dashed = period * stretch >= 1 &&
                   box.size.width + box.size.height < period * 100000;
     O2PathRef line = dashed ? O2PathCreateCopyByDashingPath(path, NULL, state->_dashPhase,
                                       state->_dashLengths, state->_dashLengthsCount)

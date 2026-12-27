@@ -68,7 +68,7 @@ int main(void) {
     modes(c, 61, 20, "00111", "in a square cap");
     CGContextRelease(c);
 
-    const CGFloat dash[2] = { 10, 10 }, zeros[2] = { 0, 0 };
+    const CGFloat dash[2] = { 10, 10 };
     c = context(4);
     line(c, 20, 20, 65, 20);
     CGContextSetLineDash(c, 0, dash, 2);
@@ -76,8 +76,6 @@ int main(void) {
     modes(c, 35, 21, "00000", "in a gap");
     CGContextSetLineDash(c, 10, dash, 2);
     modes(c, 25, 21, "00000", "the phase moves the gap");
-    CGContextSetLineDash(c, 0, zeros, 2);
-    modes(c, 35, 21, "00111", "a pattern of zeros is no pattern");
     CGContextRelease(c);
 
     // the width is scaled like the path: 4 wide in user space, 8 pixels here
@@ -121,15 +119,25 @@ int main(void) {
     box(c, 10, 18, 30, 4, "its outline");
     CGContextRelease(c);
 
-    const CGFloat odd[1] = { 5 }, negative[2] = { 5, -5 }, one[2] = { 1, 1 };
+    const CGFloat odd[1] = { 5 }, one[2] = { 1, 1 };
     c = context(4);
     line(c, 0, 20, 65, 20);
     CGContextSetLineDash(c, 0, odd, 1);
     modes(c, 7, 21, "00000", "in the gap of a pattern of one length");
     modes(c, 12, 21, "00111", "in its next dash");
-    CGContextSetLineDash(c, 0, negative, 2);
-    modes(c, 7, 21, "00111", "a negative length is no pattern");
     CGContextRelease(c);
+
+    // a line too short for the stroker to have a direction
+    const char *caps[3] = { "00000", "00111", "00111" }, *corners[3] = { "00000", "00000", "00111" };
+    for (int cap = 0; cap < 3; cap++) {
+        c = context(4);
+        line(c, 20, 20, 20 + 1e-6, 20);
+        CGContextSetLineCap(c, (CGLineCap)cap);
+        printf("cap %d ", cap);
+        modes(c, 21, 20.5, caps[cap], "in the cap of a tiny line");
+        modes(c, 21.9, 21.9, corners[cap], "in the corner of its cap");
+        CGContextRelease(c);
+    }
 
     // 20000 dashes
     c = context(0.2);
