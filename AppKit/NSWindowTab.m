@@ -54,6 +54,7 @@
     title = [title copy];
     [NS_EXTRA(NSWindowTab, self)->_title release];
     NS_EXTRA(NSWindowTab, self)->_title = title;
+    [[NS_EXTRA(NSWindowTab, self)->_window _tabGroupIfMade] _redrawTabBars];
 }
 
 - (NSString *) toolTip {
@@ -64,6 +65,7 @@
     toolTip = [toolTip copy];
     [NS_EXTRA(NSWindowTab, self)->_toolTip release];
     NS_EXTRA(NSWindowTab, self)->_toolTip = toolTip;
+    [[NS_EXTRA(NSWindowTab, self)->_window _tabGroupIfMade] _redrawTabBars];
 }
 
 - (NSAttributedString *) attributedTitle {
@@ -74,18 +76,19 @@
     title = [title copy];
     [NS_EXTRA(NSWindowTab, self)->_attributedTitle release];
     NS_EXTRA(NSWindowTab, self)->_attributedTitle = title;
+    [[NS_EXTRA(NSWindowTab, self)->_window _tabGroupIfMade] _redrawTabBars];
 }
 
 - (NSView *) accessoryView {
     return NS_EXTRA(NSWindowTab, self)->_accessoryView;
 }
 
-// macOS also puts the view into its tab bar, which Darling does not draw.
 - (void) setAccessoryView: (NSView *) view {
     [view setTranslatesAutoresizingMaskIntoConstraints: NO];
     [view retain];
     [NS_EXTRA(NSWindowTab, self)->_accessoryView release];
     NS_EXTRA(NSWindowTab, self)->_accessoryView = view;
+    [[NS_EXTRA(NSWindowTab, self)->_window _tabGroupIfMade] _redrawTabBars];
 }
 
 @end
