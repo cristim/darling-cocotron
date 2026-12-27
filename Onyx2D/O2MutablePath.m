@@ -620,13 +620,15 @@ void O2PathAddPath(O2MutablePathRef self, const O2AffineTransform *matrix,
         return;
 
     size_t opsCount = O2PathNumberOfElements(path);
-    const unsigned char *ops = O2PathElements(path);
     size_t pointCount = O2PathNumberOfPoints(path);
-    const O2Point *points = O2PathPoints(path);
     size_t i;
 
     expandOperatorCapacity(self, opsCount);
     expandPointCapacity(self, pointCount);
+
+    // only now: a path can be added to itself, and its arrays may have moved
+    const unsigned char *ops = O2PathElements(path);
+    const O2Point *points = O2PathPoints(path);
 
     for (i = 0; i < opsCount; i++)
         self->_elements[self->_numberOfElements++] = ops[i];

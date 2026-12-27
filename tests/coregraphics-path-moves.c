@@ -31,6 +31,13 @@ static void expect(CGPathRef path, const char *types, const char *first, const c
     CGPathRelease(path);
 }
 
+// one less for each element that is a move to (1, 2) or a line to (3, 4)
+static void countWrong(void *info, const CGPathElement *e) {
+    double x = e->type == kCGPathElementMoveToPoint ? 1 : 3;
+    if (e->type <= kCGPathElementAddLineToPoint && e->points[0].x == x && e->points[0].y == x + 1)
+        --*(int *)info;
+}
+
 static CGMutablePathRef moved(double x, double y) {
     CGMutablePathRef p = CGPathCreateMutable();
     CGPathMoveToPoint(p, NULL, x, y);
@@ -75,6 +82,19 @@ int main(void) {
     CGPathAddPath(p, NULL, other);
     CGPathRelease(other);
     expect(p, "001", "1,2", "move, path");
+
+    // a path that is added to itself doubles
+    p = moved(1, 2);
+    CGPathAddLineToPoint(p, NULL, 3, 4);
+    for (int i = 0; i < 12; i++) {
+        const CGAffineTransform same = { 1, 0, 0, 1, 0, 0 };
+        CGPathAddPath(p, i % 2 ? &same : NULL, p);
+    }
+    int wrong = 0;
+    CGPathApply(p, &wrong, countWrong);
+    printf("%s a path added to itself: %d elements missing or wrong\n", wrong == -8192 ? "ok  " : "FAIL", wrong + 8192);
+    failures += wrong != -8192;
+    CGPathRelease(p);
 
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef c = CGBitmapContextCreate(NULL, 32, 32, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
