@@ -985,6 +985,8 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
     WaylandWindow *other = otherNumber != 0 ? (WaylandWindow *) [WaylandWindow windowWithWindowNumber: otherNumber] : nil;
     if ([other isKindOfClass: [WaylandWindow class]] && other != self)
         [_cgsWindow orderToplevelAbove: other->_cgsWindow];
+    else if (otherNumber == 0 && _activated)
+        [_cgsWindow orderToplevelAbove: nil]; // the compositor already shows it in front
 }
 
 - (void) placeBelowWindow: (NSInteger) otherNumber {
