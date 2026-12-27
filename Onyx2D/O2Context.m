@@ -54,10 +54,10 @@ static O2PathRef createStrokeOutline(O2ContextRef self) {
     O2AffineTransform ctm = O2GStateUserSpaceTransform(state);
     O2Rect box = O2PathGetBoundingBox(path);
     O2Float period = 0;
-    for (size_t i = 0; i < state->_dashLengthsCount; i++)
+    for (size_t i = 0; state->_dashLengths != NULL && i < state->_dashLengthsCount; i++)
         period += state->_dashLengths[i] * (state->_dashLengthsCount & 1 ? 2 : 1);
     O2Float stretch = (hypot(ctm.a + ctm.d, ctm.b - ctm.c) + hypot(ctm.a - ctm.d, ctm.b + ctm.c)) / 2;
-    BOOL dashed = period * stretch >= 1 &&
+    BOOL dashed = isfinite(period) && isfinite(state->_dashPhase) && period * stretch >= 1 &&
                   box.size.width + box.size.height < period * 100000;
     O2PathRef line = dashed ? O2PathCreateCopyByDashingPath(path, NULL, state->_dashPhase,
                                       state->_dashLengths, state->_dashLengthsCount)

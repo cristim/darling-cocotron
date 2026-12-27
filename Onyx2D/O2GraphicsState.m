@@ -572,7 +572,7 @@ void O2GStateSetLineDash(O2GState *self, O2Float phase, const O2Float *lengths,
     }
 
     self->_dashPhase = phase;
-    self->_dashLengthsCount = count;
+    self->_dashLengthsCount = lengths != NULL ? count : 0;
 
     if (self->_dashLengths != NULL)
         NSZoneFree(NULL, self->_dashLengths);

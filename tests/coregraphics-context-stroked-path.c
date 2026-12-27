@@ -119,12 +119,14 @@ int main(void) {
     box(c, 10, 18, 30, 4, "its outline");
     CGContextRelease(c);
 
-    const CGFloat odd[1] = { 5 }, one[2] = { 1, 1 };
+    const CGFloat odd[1] = { 5 }, endless[2] = { INFINITY, 5 }, one[2] = { 1, 1 };
     c = context(4);
     line(c, 0, 20, 65, 20);
     CGContextSetLineDash(c, 0, odd, 1);
     modes(c, 7, 21, "00000", "in the gap of a pattern of one length");
     modes(c, 12, 21, "00111", "in its next dash");
+    CGContextSetLineDash(c, 0, endless, 2);
+    modes(c, 7, 21, "00111", "a pattern with an infinite length is solid");
     CGContextRelease(c);
 
     // a line too short for the stroker to have a direction
