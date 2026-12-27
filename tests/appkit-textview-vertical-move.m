@@ -102,6 +102,30 @@ int main(void) {
         check("the end of a wrapped line", down, 9, 0);
         [view setFrameSize: NSMakeSize(400, 300)];
 
+        // Hebrew runs from the right, and its first letter is above the first one of the next line. macOS goes one letter further
+        // except from the end of the line; the letter below is right too.
+        setText(@"\u05D0\u05D0\u05D0\u05D0\n\u05D0\u05D0\u05D0\u05D0\n");
+        for (NSUInteger i = 0; i <= 4; i++) {
+            [view setSelectedRange: NSMakeRange(i, 0)];
+            [view moveDown: nil];
+            NSUInteger place = [view selectedRange].location;
+            if (place != i + 5 && (place != i + 6 || i == 4)) {
+                failures++;
+                printf("FAIL Hebrew, down from %lu: %lu\n", (unsigned long) i, (unsigned long) place);
+            }
+        }
+
+        // A line of 20,000 characters that does not wrap.
+        NSString *longLine = [@"" stringByPaddingToLength: 20000 withString: @"W" startingAtIndex: 0];
+        [[view textContainer] setWidthTracksTextView: NO];
+        [[view textContainer] setContainerSize: NSMakeSize(1e7, 1e7)];
+        setText([NSString stringWithFormat: @"WWWW\n%@\nWWWW", longLine]);
+        [view setSelectedRange: NSMakeRange(3, 0)];
+        check("into a long line", down, 8, 0);
+        check("out of a long line", down, 20009, 0);
+        [[view textContainer] setContainerSize: NSMakeSize(400, 1e7)];
+        [[view textContainer] setWidthTracksTextView: YES];
+
         // No place is inside an emoji: units 1-2 and 3-4 of the last line.
         setText(@"WWWWWW\na\U0001F600\U0001F600");
         for (NSUInteger i = 0; i <= 6; i++) {

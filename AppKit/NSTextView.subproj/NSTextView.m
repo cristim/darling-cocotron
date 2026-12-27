@@ -95,6 +95,7 @@ NSString *const NSTouchBarItemIdentifierTextFormat =
 - (NSUInteger) _linkedCharacterIndexAtPoint: (NSPoint) point;
 - (NSUInteger) glyphIndexForPoint: (NSPoint) point
         fractionOfDistanceThroughGlyph: (CGFloat *) fraction;
+- (NSUInteger) _insertionIndexForPoint: (NSPoint) point;
 - (void) _updateTypingAttributes;
 - (void) _updateTextKit2ObjectsForReplacedContainer; // NSTextKit2.m
 // NSTextKit2.m: a view on a TextKit 2 stack that a client built (its container has a text layout manager).
@@ -1759,29 +1760,37 @@ static BOOL isLineBreak(unichar c) {
 
     if (length == 0 || (index >= length && isLineBreak([string characterAtIndex: length - 1])))
         return NSMakeRange(length, 0);
+    // The answer covers only what is laid out.
+    [[self layoutManager] ensureLayoutForCharacterRange: NSMakeRange(MIN(index, length - 1), 1)];
     return [[self layoutManager] _softLineRangeForCharacterAtIndex: index];
 }
 
-// The insertion point in the line that is nearest to the x position.
+// The insertion point in the line that is nearest to the x position in the text container.
 - (NSUInteger) _insertionPointInLine: (NSRange) line nearestTo: (CGFloat) x {
     NSString *string = [self string];
-    NSUInteger length = [string length], index = line.location, nearest = index;
-    CGFloat distance = CGFLOAT_MAX;
+    if (line.length == 0)
+        return line.location;
 
-    while (index <= length) {
-        CGFloat d = fabs(NSMinX([self _viewRectForCharacterRange: NSMakeRange(index, 0)]) - x);
-        if (d < distance) {
-            distance = d;
-            nearest = index;
-        }
-        if (index == length || isLineBreak([string characterAtIndex: index]))
-            break;
-        index = NSMaxRange([string rangeOfComposedCharacterSequenceAtIndex: index]);
-        // The end of a wrapped line is the start of the next one.
-        if (index >= NSMaxRange(line) && index < length)
-            break;
-    }
-    return nearest;
+    NSRect rect = [[self layoutManager] lineFragmentRectForGlyphAtIndex: line.location effectiveRange: NULL];
+    NSSize inset = NS_EXTRA(NSTextView, self)->_textContainerInset;
+    NSUInteger end = NSMaxRange(line);
+    NSUInteger index = [self _insertionIndexForPoint: NSMakePoint(x + inset.width, NSMidY(rect) + inset.height)];
+    if (index == NSNotFound || index < line.location)
+        return line.location;
+    // The end of a wrapped line is the start of the next one, and the end of a paragraph is before its line break.
+    if (index >= end && (end < [string length] || isLineBreak([string characterAtIndex: end - 1])))
+        return end >= 2 && isLineBreakPair(string, end - 2) ? end - 2 : startOfCharacterBefore(string, end);
+    return MIN(index, end);
+}
+
+// The x position in the text container of an insertion point, at the start of its line if it is also the end of a wrapped one.
+- (CGFloat) _xOfInsertionPoint: (NSUInteger) index {
+    __auto_type extra = NS_EXTRA(NSTextView, self);
+    NSSelectionAffinity affinity = extra->_selectionAffinity;
+    extra->_selectionAffinity = NSSelectionAffinityDownstream;
+    NSRect rect = [self _viewRectForCharacterRange: NSMakeRange(index, 0)];
+    extra->_selectionAffinity = affinity;
+    return NSMinX(rect) - [self textContainerOrigin].x;
 }
 
 // As on macOS, the caret goes to the insertion point nearest to the x position where the movement began, also past shorter lines;
@@ -1801,7 +1810,7 @@ static BOOL isLineBreak(unichar c) {
         anchor = from == end ? range.location : end;
     }
     CGFloat goal = extra->_hasVerticalGoal ? extra->_verticalGoal
-            : NSMinX([self _viewRectForCharacterRange: NSMakeRange(extending ? from : range.location, 0)]);
+            : [self _xOfInsertionPoint: extending ? from : range.location];
 
     NSRange line = [self _lineOfInsertionPoint: from];
     if (!down)
@@ -1812,11 +1821,14 @@ static BOOL isLineBreak(unichar c) {
         to = next.location <= line.location ? length : [self _insertionPointInLine: next nearestTo: goal];
     }
 
-    if (extending) {
-        [self _setAndScrollToRange: NSMakeRange(MIN(anchor, to), MAX(anchor, to) - MIN(anchor, to)) upstream: to < anchor];
-        extra->_selectionOrigin = anchor;
-    } else
-        [self _setAndScrollToRange: NSMakeRange(to, 0)];
+    if (!extending)
+        anchor = to;
+    NSRange moved = NSMakeRange(MIN(anchor, to), MAX(anchor, to) - MIN(anchor, to));
+    [self _setAndScrollToRange: moved upstream: to <= anchor];
+    // A delegate can have chosen another selection.
+    if (!NSEqualRanges([self selectedRange], moved))
+        return;
+    extra->_selectionOrigin = anchor;
     extra->_verticalGoal = goal;
     extra->_hasVerticalGoal = YES;
 }
@@ -2442,6 +2454,9 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
 
     if (index == NSNotFound || index >= [string length])
         return index;
+    // The end of a line, before its line break, can be reported between CR and LF.
+    if (index > 0 && isLineBreakPair(string, index - 1))
+        return index - 1;
     // Only the first glyph of an emoji or an accented letter has a width; a hit on another one is a hit at its end.
     NSRange character = [string rangeOfComposedCharacterSequenceAtIndex: index];
     return fraction >= 0.5 || index > character.location ? NSMaxRange(character) : character.location;
