@@ -37,6 +37,11 @@ static NSWindingRule _defaultWindingRule = NSNonZeroWindingRule;
 static NSLineCapStyle _defaultLineCapStyle = NSButtLineCapStyle;
 static NSLineJoinStyle _defaultLineJoinStyle = NSMiterLineJoinStyle;
 
+// How often a curve is cut in half at most, or a huge one is cut almost without end, and one with a point that is not
+// finite for ever. macOS 26.7.3 stops at the same number of pieces (black box, -bezierPathByFlatteningPath).
+// Test: tests/appkit-path-huge-curves.m
+#define MAX_CURVE_CUTS 17
+
 static BOOL curveIsFlat(CGFloat desiredFlatness, CGPoint start, CGPoint cp1,
                         CGPoint cp2, CGPoint end)
 {
@@ -54,8 +59,7 @@ static BOOL curveIsFlat(CGFloat desiredFlatness, CGPoint start, CGPoint cp1,
         ux = vx;
     if (uy < vy)
         uy = vy;
-    // a curve with points that are not finite never gets flat
-    return !isfinite(ux + uy) || ux + uy <= desiredFlatness;
+    return (ux + uy <= desiredFlatness);
 }
 
 static void appendClose(NSBezierPath *self);
@@ -832,6 +836,7 @@ static int numberOfPointsForOperator(int op) {
                              to: (CGPoint) toPoint
                            tan1: (CGPoint) tan1
                            tan2: (CGPoint) tan2
+                           cuts: (int) cuts
 {
     int count = 0;
 
@@ -842,7 +847,7 @@ static int numberOfPointsForOperator(int op) {
         return 0;
     }
 
-    if (curveIsFlat([self flatness], fromPoint, tan1, tan2, toPoint)) {
+    if (cuts == MAX_CURVE_CUTS || curveIsFlat([self flatness], fromPoint, tan1, tan2, toPoint)) {
         // Flat enough curve : handle it like a segment
         if (((fromPoint.y <= point.y) &&
              (toPoint.y > point.y)) // an upward crossing
@@ -878,17 +883,28 @@ static int numberOfPointsForOperator(int op) {
                                    toCurveFrom: sub1_start
                                             to: sub1_end
                                           tan1: sub1_cp1
-                                          tan2: sub1_cp2];
+                                          tan2: sub1_cp2
+                                          cuts: cuts + 1];
         count += [self countYCrossingFromPoint: point
                                    toCurveFrom: sub2_start
                                             to: sub2_end
                                           tan1: sub2_cp1
-                                          tan2: sub2_cp2];
+                                          tan2: sub2_cp2
+                                          cuts: cuts + 1];
     }
     return count;
 }
 
 // Based on http://softsurfer.com/Archive/algorithm_0103/algorithm_0103.htm
+
+- (int) countYCrossingFromPoint: (NSPoint) point
+                    toCurveFrom: (CGPoint) fromPoint
+                             to: (CGPoint) toPoint
+                           tan1: (CGPoint) tan1
+                           tan2: (CGPoint) tan2
+{
+    return [self countYCrossingFromPoint: point toCurveFrom: fromPoint to: toPoint tan1: tan1 tan2: tan2 cuts: 0];
+}
 
 - (BOOL) containsPoint: (NSPoint) point {
     if ([self isEmpty]) {
@@ -1448,10 +1464,10 @@ static inline CGFloat degreesToRadians(CGFloat degrees) {
 
 static NSUInteger doFlattenBezierCurve(CGFloat desiredFlatness, CGPoint start,
                                        CGPoint cp1, CGPoint cp2, CGPoint end,
-                                       NSUInteger *index, CGPoint *points)
+                                       NSUInteger *index, CGPoint *points, int cuts)
 {
     int count = 0;
-    if (curveIsFlat(desiredFlatness, start, cp1, cp2, end) == NO) {
+    if (cuts < MAX_CURVE_CUTS && curveIsFlat(desiredFlatness, start, cp1, cp2, end) == NO) {
         // Subdivide the curve - Hearn & Baker Computer Graphics pp460-461
         CGPoint sub1_start = start;
         CGPoint sub1_cp1 =
@@ -1470,9 +1486,9 @@ static NSUInteger doFlattenBezierCurve(CGFloat desiredFlatness, CGPoint start,
         CGPoint sub1_end = sub2_start;
 
         count += doFlattenBezierCurve(desiredFlatness, sub1_start, sub1_cp1,
-                                      sub1_cp2, sub1_end, index, points);
+                                      sub1_cp2, sub1_end, index, points, cuts + 1);
         count += doFlattenBezierCurve(desiredFlatness, sub2_start, sub2_cp1,
-                                      sub2_cp2, sub2_end, index, points);
+                                      sub2_cp2, sub2_end, index, points, cuts + 1);
         return count;
     } else {
         // We're flat enough
@@ -1491,7 +1507,7 @@ static NSUInteger flattenBezierCurve(CGFloat desiredFlatness, CGPoint start,
 {
     NSUInteger index = 0;
     return doFlattenBezierCurve(desiredFlatness, start, cp1, cp2, end, &index,
-                                points);
+                                points, 0);
 }
 
 - (NSBezierPath *) bezierPathByFlatteningPath {
@@ -1520,13 +1536,14 @@ static NSUInteger flattenBezierCurve(CGFloat desiredFlatness, CGPoint start,
             CGPoint currentPoint = [path currentPoint];
             NSUInteger count = flattenBezierCurve([self flatness], currentPoint,
                                                   pts[0], pts[1], pts[2], nil);
-            CGPoint flattenedPoints[count];
+            CGPoint *flattenedPoints = malloc(count * sizeof(CGPoint)); // up to 2 MB
             flattenBezierCurve([self flatness], currentPoint, pts[0], pts[1],
                                pts[2], &flattenedPoints[0]);
             int p = 0;
             for (p = 0; p < count; p++) {
                 [path lineToPoint: flattenedPoints[p]];
             }
+            free(flattenedPoints);
         } break;
         case NSClosePathBezierPathElement:
             [path closePath];

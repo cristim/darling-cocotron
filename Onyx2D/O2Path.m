@@ -311,10 +311,15 @@ int _countWindingAroundPointByLine(O2Point point, O2Point lineStart,
     return 0;
 }
 
+// How often a curve is cut in half at most, or a huge one is cut almost without end, and one with a point that is not
+// finite for ever. macOS 26.7.3 stops at the same number of pieces (black box, -bezierPathByFlatteningPath).
+// Test: tests/appkit-path-huge-curves.m
+#define MAX_CURVE_CUTS 17
+
 // Count the crossings on the Y axis from the point to a bezier curve
-int _countYCrossingFromPointToCurve(O2Point point, O2Point curveFromPoint,
-                                    O2Point curveToPoint, O2Point tan1,
-                                    O2Point tan2, BOOL evenOdd)
+static int _countYCrossingFromPointToCurve(O2Point point, O2Point curveFromPoint,
+                                           O2Point curveToPoint, O2Point tan1,
+                                           O2Point tan2, BOOL evenOdd, int cuts)
 {
     int count = 0;
 
@@ -327,7 +332,7 @@ int _countYCrossingFromPointToCurve(O2Point point, O2Point curveFromPoint,
         return 0;
     }
 
-    if (_curveIsFlat(0.6, curveFromPoint, tan1, tan2, curveToPoint)) {
+    if (cuts == MAX_CURVE_CUTS || _curveIsFlat(0.6, curveFromPoint, tan1, tan2, curveToPoint)) {
         if (evenOdd) {
             // Flat enough curve : handle it like a segment
             count += _countEvenOddCrossingOfPointAndLine(point, curveFromPoint,
@@ -355,9 +360,9 @@ int _countYCrossingFromPointToCurve(O2Point point, O2Point curveFromPoint,
         O2Point sub1_end = sub2_start;
 
         count += _countYCrossingFromPointToCurve(point, sub1_start, sub1_end,
-                                                 sub1_cp1, sub1_cp2, evenOdd);
+                                                 sub1_cp1, sub1_cp2, evenOdd, cuts + 1);
         count += _countYCrossingFromPointToCurve(point, sub2_start, sub2_end,
-                                                 sub2_cp1, sub2_cp2, evenOdd);
+                                                 sub2_cp1, sub2_cp2, evenOdd, cuts + 1);
     }
     return count;
 }
@@ -422,7 +427,7 @@ BOOL O2PathContainsPoint(O2PathRef self, const O2AffineTransform *xform,
 
             // And carry on
             cn += _countYCrossingFromPointToCurve(point, currentPoint, toPoint,
-                                                  control1, control2, evenOdd);
+                                                  control1, control2, evenOdd, 0);
             currentPoint = toPoint;
             points += 2;
         } break;
@@ -431,7 +436,7 @@ BOOL O2PathContainsPoint(O2PathRef self, const O2AffineTransform *xform,
             toPoint = points[2];
             cn += _countYCrossingFromPointToCurve(point, currentPoint, toPoint,
                                                   points[0], points[1],
-                                                  evenOdd);
+                                                  evenOdd, 0);
             currentPoint = toPoint;
             points += 3;
             break;
