@@ -197,6 +197,8 @@ CA_EXPORT CAToneMapMode const CAToneMapModeIfSupported;
         uint32_t _shadowIdentity;
         uint32_t _shadowGeneration;
         uint32_t _shadowRootGeneration;
+        BOOL _showsAnimation; // displayed last for an animation of a key it draws from
+        unsigned long _changeStamp;
     NS_EXTRA_IVARS_END(CALayer)
 }
 
