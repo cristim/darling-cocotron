@@ -1708,7 +1708,351 @@ static id fetchedPropertyValue(NSManagedObject *object, NSString *keyPath) {
     _hasChanges = NO;
     [[NSNotificationCenter defaultCenter] postNotificationName: NSManagedObjectContextDidSaveNotification
                                                         object: self
+<<<<<<< 09e6af5cc8232c68d194e5e56c28f3af6805db3b
                                                       userInfo: _DarlingChangeNotificationInfo(inserted, updated, deleted, nil)];
+=======
+                                                      userInfo: changes];
+    return YES;
+}
+
+- (BOOL) _isValidatingSave {
+    return _state->validatingSave;
+}
+
+// Every pending object with what a save would write of it.
+- (NSMapTable *) _pendingState {
+    NSMapTable *state = [NSMapTable mapTableWithKeyOptions: NSPointerFunctionsObjectPointerPersonality
+                                              valueOptions: NSPointerFunctionsStrongMemory];
+    NSMutableSet *pending = [NSMutableSet setWithSet: _insertedObjects];
+
+    [pending unionSet: _updatedObjects];
+    [pending unionSet: _deletedObjects];
+    for (NSManagedObject *object in pending)
+        [state setObject: [NSArray arrayWithObjects: [NSNumber numberWithBool: [object isDeleted]],
+                                                     [NSDictionary dictionaryWithDictionary: [object _changedIDs]], nil]
+                  forKey: object];
+    return state;
+}
+
+// willSave goes to every pending object, again as long as it changes something. macOS 26.7.3 fails a save that is
+// still dirty after 1000 rounds; here the rounds end silently after 100.
+- (void) _sendWillSave {
+    NSMapTable *state = [self _pendingState];
+
+    for (int round = 0; round < 100; round++) {
+        NSMutableArray *objects = [NSMutableArray array];
+        for (id object in state)
+            [objects addObject: object];
+        [objects makeObjectsPerformSelector: @selector(willSave)];
+        [self processPendingChanges];
+
+        NSMapTable *after = [self _pendingState];
+        if (sameChanges(state, after))
+            break;
+        state = after;
+    }
+}
+
+// validateForInsert:, validateForUpdate: and validateForDelete: of what is inserted, updated and deleted. One failure
+// is the error, several are an NSValidationMultipleErrorsError that lists them under NSDetailedErrorsKey. A NO without
+// an error fails too and reports none (macOS 26.7.3).
+- (BOOL) _validateForSave: (NSError **) error {
+    NSMutableSet *inserted = [NSMutableSet setWithSet: _insertedObjects];
+    NSMutableSet *updated = [NSMutableSet setWithSet: _updatedObjects];
+    NSMutableSet *deleted = [NSMutableSet setWithSet: _deletedObjects];
+    NSMutableArray *errors = [NSMutableArray array];
+    BOOL valid = YES;
+
+    // Copies: a validator may change other objects.
+    [inserted minusSet: _deletedObjects];
+    [updated minusSet: _insertedObjects];
+    [updated minusSet: _deletedObjects];
+    [deleted minusSet: _insertedObjects];
+    _state->validatingSave = YES;
+    @try {
+        for (NSManagedObject *object in inserted) {
+            NSError *failure = nil;
+            if (![object validateForInsert: &failure]) {
+                valid = NO;
+                if (failure != nil)
+                    [errors addObject: failure];
+            }
+        }
+        for (NSManagedObject *object in updated) {
+            NSError *failure = nil;
+            if (![object validateForUpdate: &failure]) {
+                valid = NO;
+                if (failure != nil)
+                    [errors addObject: failure];
+            }
+        }
+        for (NSManagedObject *object in deleted) {
+            NSError *failure = nil;
+            if (![object validateForDelete: &failure]) {
+                valid = NO;
+                if (failure != nil)
+                    [errors addObject: failure];
+            }
+        }
+    } @finally {
+        _state->validatingSave = NO;
+    }
+    if (valid)
+        return YES;
+    if (error != NULL && [errors count] > 0) {
+        if ([errors count] == 1)
+            *error = [errors objectAtIndex: 0];
+        else
+            *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSValidationMultipleErrorsError
+                                     userInfo: [NSDictionary dictionaryWithObjectsAndKeys: errors, NSDetailedErrorsKey,
+                                                @"There is more than one problem with the values.", NSLocalizedDescriptionKey, nil]];
+    }
+    return NO;
+}
+
+// What a save may write of value, an ID or a set of them: not of an object the save deletes, and a temporary ID only
+// of an inserted object (an undone insertion has no row). Memory keeps what it has.
+- (id) _storableIDs: (id) value {
+    if ([value isKindOfClass: [NSSet class]]) {
+        NSMutableSet *kept = [NSMutableSet set];
+
+        for (NSManagedObjectID *objectID in value)
+            if ([self _storableIDs: objectID] != nil)
+                [kept addObject: objectID];
+        return kept;
+    }
+    if (![value isKindOfClass: [NSManagedObjectID class]])
+        return value;
+    NSManagedObject *object = [self objectRegisteredForID: value];
+
+    if (object != nil && [_deletedObjects containsObject: object])
+        return nil;
+    if (![value isTemporaryID])
+        return value;
+    // a read may have registered an object under the ID, which is not an inserted one
+    for (NSManagedObjectContext *context = self; context != nil; context = context->_parentContext)
+        if ([[context objectRegisteredForID: value] isInserted])
+            return value;
+    return nil;
+}
+
+// The changes of object as they go into the parent context.
+- (NSDictionary *) _storableChangesOf: (NSManagedObject *) object {
+    NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary: [object _changedIDs]];
+
+    for (NSString *key in [[[object entity] relationshipsByName] allKeys]) {
+        id value = [values objectForKey: key];
+
+        if (value != nil)
+            [values setObject: [self _storableIDs: value] ?: [NSNull null] forKey: key];
+    }
+    return values;
+}
+
+// The objects whose relationships point to an object this save deletes. The deleted objects keep what one-way
+// relationships lose by it, for an undo of the deletion to give back (macOS 26.7.3).
+- (NSSet *) _referrersOfDeletedObjects {
+    NSMutableSet *referrers = [NSMutableSet set];
+
+    if ([_deletedObjects count] == 0)
+        return referrers;
+    for (NSManagedObject *object in _deletedObjects)
+        [object _setDroppedReferences: [NSMutableArray array]];
+    for (NSManagedObject *object in [_registeredObjects allObjects]) {
+        if ([_deletedObjects containsObject: object])
+            continue;
+        for (NSRelationshipDescription *relationship in [[[object entity] relationshipsByName] allValues]) {
+            id value = [object _primitiveIDsForKey: [relationship name]];
+
+            for (NSManagedObjectID *objectID in [value isKindOfClass: [NSSet class]] ? value
+                    : (value != nil ? [NSSet setWithObject: value] : nil)) {
+                NSManagedObject *target = [self objectRegisteredForID: objectID];
+
+                if (target == nil || ![_deletedObjects containsObject: target])
+                    continue;
+                [referrers addObject: object];
+                if ([relationship inverseRelationship] == nil)
+                    [[target _droppedReferences] addObject: [NSArray arrayWithObjects: object, [relationship name], nil]];
+            }
+        }
+    }
+    return referrers;
+}
+
+- (BOOL) _prepareSave: (NSError **) error {
+    if (_state->bypassesSaveHooks)
+        return YES;
+    // Validation comes first, then willSave (macOS 26.7.3).
+    NSMapTable *validated = [self _pendingState];
+    if (![self _validateForSave: error])
+        return NO;
+    [self _sendWillSave];
+    // What validators and willSave changed, inserted or deleted is validated before it is written (macOS 26.7.3).
+    return sameChanges(validated, [self _pendingState]) || [self _validateForSave: error];
+}
+
+// The changes and deletions whose stored object is no longer the one they were made from. The caller holds the
+// coordinator's lock. Nil, with the error, when a store cannot be read.
+- (NSArray *) _saveConflicts: (NSError **) error {
+    NSMutableArray *conflicts = [NSMutableArray array];
+    NSMutableSet *changed = [NSMutableSet setWithSet: _updatedObjects];
+
+    [changed unionSet: _deletedObjects];
+    [changed minusSet: _insertedObjects];
+    for (NSManagedObject *object in changed) {
+        NSAtomicStore *store = (NSAtomicStore *) [[object objectID] persistentStore];
+
+        if (![store isKindOfClass: [NSAtomicStore class]])
+            continue;
+        long long version = [store _versionForObjectID: [object objectID]];
+        long long known = [object _storeVersion];
+
+        // taken for a deleted row, a failed read would have a policy drop the changes
+        if (version == DarlingVersionUnread || known == DarlingVersionUnread) {
+            if (error != NULL)
+                *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSPersistentStoreSaveError userInfo: nil];
+            return nil;
+        }
+        // a row that is gone already is what a deletion asks for
+        if (version == known || (version == 0 && [_deletedObjects containsObject: object])
+                || (version != 0 && ![store isKindOfClass: [NSSQLitePersistentStore class]]))
+            continue;
+        NSDictionary *row = version == 0 ? [NSDictionary dictionary]
+                : [object _snapshotOfValues: [object _valuesInStore]];
+        NSMergeConflict *conflict = [[NSMergeConflict alloc] initWithSource: object newVersion: (NSUInteger) version
+                oldVersion: (NSUInteger) MAX(known, 0) cachedSnapshot: row persistedSnapshot: nil];
+
+        [conflicts addObject: conflict];
+        [conflict release];
+    }
+    return conflicts;
+}
+
+// Neither in its store nor about to be written to it.
+- (BOOL) _isLost: (NSManagedObjectID *) objectID {
+    NSAtomicStore *store = (NSAtomicStore *) [objectID persistentStore];
+
+    if ([objectID isTemporaryID] || ![store isKindOfClass: [NSAtomicStore class]] || [store _versionForObjectID: objectID] != 0)
+        return NO;
+    NSManagedObject *object = [self objectRegisteredForID: objectID];
+
+    return ![_insertedObjects containsObject: object]
+            && !([_updatedObjects containsObject: object] && [object _storeVersion] == 0);
+}
+
+- (BOOL) _isPendingObject: (NSManagedObject *) object {
+    return [_updatedObjects containsObject: object] || [_insertedObjects containsObject: object]
+            || [_deletedObjects containsObject: object];
+}
+
+- (void) _setMergedIDs: (id) value forKey: (NSString *) key of: (NSManagedObject *) object {
+    [object _setUnused: NO];
+    [object willChangeValueForKey: key];
+    [object _setPrimitiveIDs: value forKey: key];
+    [object didChangeValueForKey: key];
+    if (![_insertedObjects containsObject: object]) {
+        [_updatedObjects addObject: object];
+        [_pendingUpdated addObject: object];
+        [object _setInserted: NO updated: YES deleted: NO];
+        _hasChanges = YES;
+        [self _requestProcessPendingChanges];
+    }
+}
+
+// Settles the conflicts of this context's objects as the merge type says. Merging: none of it is a change of this
+// context or a step to undo.
+- (void) _settleConflicts: (NSArray *) conflicts mergeType: (NSMergePolicyType) type {
+    BOOL wasMerging = _mergingChanges;
+    DarlingRelationshipMerge *merge = [[DarlingRelationshipMerge alloc]
+            initWithContext: self type: type];
+
+    _mergingChanges = YES;
+    @try {
+        NSMutableArray *ours = [NSMutableArray array];
+
+        for (NSMergeConflict *conflict in conflicts) {
+            NSManagedObject *object = [conflict sourceObject];
+
+            if ([object managedObjectContext] != self)
+                continue;
+            NSUInteger version = [conflict newVersionNumber];
+            // only the overwrite policy writes a deleted row again
+            BOOL discarded = version == 0 && type != NSOverwriteMergePolicyType;
+            BOOL restored = type == NSRollbackMergePolicyType && !discarded && [_deletedObjects containsObject: object];
+            // a row that is written again has what was read
+            NSDictionary *stored = version == 0 ? [object _committedValues]
+                    : [conflict persistedSnapshot] ?: [conflict cachedSnapshot];
+
+            [merge addConflicting: object stored: stored gone: discarded restored: restored];
+            [ours addObject: conflict];
+        }
+        NSMutableSet *pending = [NSMutableSet setWithSet: _updatedObjects];
+
+        [pending unionSet: _insertedObjects];
+        [pending unionSet: _deletedObjects];
+        // everything is decided before the first value changes
+        [merge collectChangesOf: pending];
+        [merge decide];
+
+        for (NSMergeConflict *conflict in ours) {
+            NSManagedObject *object = [conflict sourceObject];
+            NSUInteger version = [conflict newVersionNumber];
+
+            if (type == NSRollbackMergePolicyType || (version == 0 && type != NSOverwriteMergePolicyType))
+                [self refreshObject: object mergeChanges: NO];
+            else
+                // a deletion has no values to merge: it goes ahead against the version found
+                [object _resolveWithMergeType: ([_deletedObjects containsObject: object]
+                                                        ? NSMergeByPropertyObjectTrumpMergePolicyType : type)
+                                 storedValues: [conflict persistedSnapshot] ?: [conflict cachedSnapshot]
+                                      version: (long long) version];
+        }
+        [merge apply];
+    } @finally {
+        _mergingChanges = wasMerging;
+        [merge release];
+    }
+}
+
+// Writes every edge the save changes at both of its ends.
+- (void) _followChanges {
+    BOOL wasMerging = _mergingChanges;
+    DarlingRelationshipMerge *merge = [[DarlingRelationshipMerge alloc]
+            initWithContext: self type: NSErrorMergePolicyType]; // the type decides nothing here
+    NSMutableSet *pending = [NSMutableSet setWithSet: _updatedObjects];
+
+    [pending unionSet: _insertedObjects];
+    [pending unionSet: _deletedObjects];
+    _mergingChanges = YES;
+    @try {
+        [merge collectChangesOf: pending];
+        [merge followChanges];
+        [merge apply];
+    } @finally {
+        _mergingChanges = wasMerging;
+        [merge release];
+    }
+    if ([_pendingUpdated count] > 0)
+        [self processPendingChanges];
+}
+
+// Hands the conflicts to the merge policy, which may be a subclass of the app's, before anything is written.
+- (BOOL) _resolveSaveConflicts: (NSError **) error handed: (NSMutableDictionary *) handed {
+    [_storeCoordinator lock];
+    NSArray *conflicts = [self _saveConflicts: error];
+    [_storeCoordinator unlock];
+
+    if (conflicts == nil)
+        return NO;
+    for (NSMergeConflict *conflict in conflicts)
+        [handed setObject: [NSNumber numberWithUnsignedInteger: [conflict newVersionNumber]]
+                   forKey: [[conflict sourceObject] objectID]];
+    if ([conflicts count] == 0 || ![_mergePolicy respondsToSelector: @selector(resolveConflicts:error:)])
+        return YES;
+    if (![_mergePolicy resolveConflicts: conflicts error: error])
+        return NO;
+    [self processPendingChanges];
+>>>>>>> refs/lane/apple-bump/own-older5
     return YES;
 }
 
