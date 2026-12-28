@@ -126,7 +126,9 @@ static void testNames(void)
     expectName(font, 1, list(@"zh-Hans", nil), @"測試", @"zh");
     expectName(font, 1, list(@"fr", nil), @"Nom", @"fr");
     expectName(font, 1, list(@"ru", nil), @"Test Family", @"en-US");
-    expectName(font, 1, [NSArray array], @"Old Name", @"en");
+    CFStringRef language = NULL;
+    NSString *own = [(NSString *) CTFontCopyLocalizedNameByIDWithLanguages(font, 1, (CFArrayRef) [NSLocale preferredLanguages], &language) autorelease];
+    expectName(font, 1, [NSArray array], own, (NSString *) language);
     // macOS does not set the language here, Darling gives en-US
     NSString *full = [(NSString *) CTFontCopyLocalizedNameByIDWithLanguages(font, 4, (CFArrayRef) list(@"ja", nil), NULL) autorelease];
     expect(@"the only full name", full, @"Test Family Full");
@@ -152,7 +154,17 @@ static void expectKey(CTFontRef font, NSString *what, CFStringRef key, NSString 
     expect([NSString stringWithFormat: @"%@, %@", what, (NSString *) key], [(NSString *) CTFontCopyName(font, key) autorelease], name);
 }
 
-// CTFontCopyName does not depend on the language of the user.
+static void expectLocalized(CTFontRef font, CFStringRef key, int nameID)
+{
+    CFStringRef actual = NULL, language = NULL;
+    NSArray *languages = [NSLocale preferredLanguages];
+    NSString *name = [(NSString *) CTFontCopyLocalizedNameByIDWithLanguages(font, nameID, (CFArrayRef) languages, &language) autorelease];
+    NSString *what = [NSString stringWithFormat: @"localized %@", (NSString *) key];
+    expect(what, [(NSString *) CTFontCopyLocalizedName(font, key, &actual) autorelease], name);
+    expect([what stringByAppendingString: @", language"], (NSString *) actual, (NSString *) language);
+}
+
+// CTFontCopyName does not depend on the language of the user, CTFontCopyLocalizedName does.
 static void testKeys(void)
 {
     const struct { CFStringRef key; int nameID; } keys[] = {
@@ -183,6 +195,9 @@ static void testKeys(void)
         expectKey(full, @"English and French", keys[i].key, [NSString stringWithFormat: nameID <= 7 ? @"Mac %d" : @"Windows %d", nameID]);
         expectKey(foreign, @"French only", keys[i].key, [NSString stringWithFormat: @"French %d", nameID]);
         expectKey(bare, @"no such name", keys[i].key, nil);
+        expectLocalized(full, keys[i].key, nameID);
+        expectLocalized(foreign, keys[i].key, nameID);
+        expectLocalized(bare, keys[i].key, nameID);
     }
     expectKey(full, @"no key", CFSTR("Unknown"), nil);
     CFRelease(full);
