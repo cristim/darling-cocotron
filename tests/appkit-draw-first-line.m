@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Without NSStringDrawingUsesLineFragmentOrigin only the first line of a text is measured and drawn, with its baseline at the

@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The methods by which an application changes a text view record no undo; the user's commands do (the results are those of

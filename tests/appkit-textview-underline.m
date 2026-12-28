@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
 Guest test: -[NSTextView underline:] toggles as macOS 26.7.3 and 10.14.4 do (the test runs there too): the first character
 of a selection decides, so one that starts underlined loses the underline as a whole and one that starts plain is

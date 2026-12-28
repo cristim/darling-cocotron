@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
  * Guest test: the value setters of an NSTextField that has an active field editor (setStringValue:,
  * setAttributedStringValue:, setObjectValue:, setIntValue:) keep the editor and show the new value in it

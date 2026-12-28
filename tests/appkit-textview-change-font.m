@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
 Guest test: -[NSTextView changeFont:] with a selection that ends at the end of the text. The font change is made by the
 shared font manager (as macOS does: it ignores the sender's own convertFont:), so this runs on macOS 26.7.3 and 10.14.4 too.

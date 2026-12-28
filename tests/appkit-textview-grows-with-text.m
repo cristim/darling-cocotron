@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
  * A vertically resizable NSTextView that is the document view of an
  * NSScrollView grows to hold all of its text, so the scroll view can scroll
