@@ -1732,6 +1732,24 @@ static CGFloat rowHeightAtIndex(NSTableView *self, NSInteger index) {
     [self scrollRectToVisible: [self rectOfColumn: index]];
 }
 
+// QUIRK: the table answers these, its scroll view does not. They go to the top or bottom of the document, content insets
+// included, and keep the horizontal position and the selection: Tier 2 (black-box), macOS 26,
+// tests/appkit-table-scroll-document.m
+- (void) _darlingScrollToDocumentY: (CGFloat) y {
+    NSClipView *clipView = [[self enclosingScrollView] contentView];
+
+    // The clip view constrains a point beyond the document to its first or last position.
+    [clipView scrollToPoint: NSMakePoint([clipView bounds].origin.x, y)];
+}
+
+- (void) scrollToBeginningOfDocument: (id) sender {
+    [self _darlingScrollToDocumentY: -CGFLOAT_MAX];
+}
+
+- (void) scrollToEndOfDocument: (id) sender {
+    [self _darlingScrollToDocumentY: CGFLOAT_MAX];
+}
+
 // This also resizes the row heights cache size as appropriate.
 - (void) noteHeightOfRowsWithIndexesChanged: (NSIndexSet *) indexSet {
     NSInteger numberOfRows = [self numberOfRows];
@@ -4243,7 +4261,9 @@ static void markSubtreeNeedsDisplay(NSView *view) {
 // Hands out a view for the identifier: one that left the table earlier, else
 // one made from the nib registered for the identifier, else nil. The caller
 // owns the placement; the table keeps track of the view once it is returned
-// from tableView:viewForTableColumn:row:.
+// from tableView:viewForTableColumn:row:. A view that is handed out again is sent
+// prepareForReuse, as the documentation of NSView says (test: tests/appkit-table-view-reuse.m).
+// GUESS, not tested: it is sent here, and not when the view leaves the table.
 - (NSView *) makeViewWithIdentifier: (NSString *) identifier owner: (id) owner {
     if (identifier == nil)
         return nil;
@@ -4254,6 +4274,7 @@ static void markSubtreeNeedsDisplay(NSView *view) {
         NSView *view = [[[queue lastObject] retain] autorelease];
 
         [queue removeLastObject];
+        [view prepareForReuse];
         return view;
     }
 
