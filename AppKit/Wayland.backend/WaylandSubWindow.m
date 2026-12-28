@@ -301,6 +301,10 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
     // An empty frame hides the content until the next nonempty one.
     if (!validFrameOrEmpty(frame)) return;
     _frame = frame; [self updateGeometry];
+    // They are placed from the parent's height and this frame, and a layer that got its new frame first does not ask again.
+    // Not in -updateGeometry: placing them commits the parent, which a configure that is being applied is not ready for.
+    for (WaylandMetalSurface *metal in [self metalSurfaces])
+        [self placeMetalSurface: metal frame: metal->frame];
 }
 - (void) setClipRect: (CGRect) clip {
     if (CGRectEqualToRect(clip, _clipRect)) return;
@@ -627,13 +631,15 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
 - (void) attachMetalSubsurfaces {
     if ([_parent isInvalidated])
         return;
-    NSArray *list = nil;
-    @synchronized(self) {
-        list = [[_metalSurfaces objectEnumerator] allObjects];
-    }
-    for (WaylandMetalSurface *metal in list) {
+    for (WaylandMetalSurface *metal in [self metalSurfaces]) {
         [self attachSubsurfaceOfMetalSurface: metal];
         [self placeMetalSurface: metal frame: metal->frame];
+    }
+}
+
+- (NSArray *) metalSurfaces {
+    @synchronized(self) {
+        return [[_metalSurfaces objectEnumerator] allObjects];
     }
 }
 
