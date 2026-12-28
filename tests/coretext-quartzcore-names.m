@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Undocumented constants of CoreText and QuartzCore that Books imports. The values were printed on macOS 26.7.3.
 // clang -framework Foundation -framework CoreText -framework QuartzCore coretext-quartzcore-names.m
 

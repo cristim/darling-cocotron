@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 // Copyright (C) 2026 Lubos Dolezel
 //
 // A string that is wrapped and ends its last visible line with an ellipsis keeps the lines before that one

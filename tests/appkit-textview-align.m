@@ -1,3 +1,4 @@
+// CFLAGS: -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore
 /*
 Guest test: the NSTextView alignment commands (alignCenter:, alignRight:, ...) on paragraphs and carets.
 They selected the whole line after the command (a caret became a selection that the next keystroke replaced), copied the first
