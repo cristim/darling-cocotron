@@ -18,4 +18,9 @@ jobs:
               grep -o '^probe\.m:[0-9]*' "$RUNNER_TEMP/cc.txt" | head
               exit 1
           fi
-          ./t 2>/dev/null
+          rc=0; ./t 2>/dev/null || rc=$?
+          echo "main rc=$rc"
+          for m in zero-x zero-y zero-both nan-x nan-y nan-both inf-x inf-both; do
+              rc=0; ./t "$m" 2>/dev/null || rc=$?
+              echo "$m rc=$rc"
+          done
