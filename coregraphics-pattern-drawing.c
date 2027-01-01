@@ -184,14 +184,14 @@ static void uncolored(const char *name, Draw draw, const char *rows) {
     expect(c, name, rows);
 }
 
-// A shape that touches only what a cell draws before its origin
+// A shape that touches only what a cell draws before its origin: macOS leaves it out
 static void besideTheCell(void) {
     CGContextRef c = begin();
     CGContextSetPatternPhase(c, CGSizeMake(6, 6));
     setPattern(c, make(farBefore, CGRectMake(0, 0, 2, 2), CGAffineTransformIdentity, 4096, 4096, true), 1);
     CGContextFillRect(c, CGRectMake(0, 0, 3, 3));
     expect(c, "large step, a shape beside the cell",
-           "........ ........ ........ ........ ........ .RR..... .RR..... ........");
+           "........ ........ ........ ........ ........ ........ ........ ........");
 }
 
 #define CLEAR "........ ........ ........ ........ ........ ........ ........ ........"
