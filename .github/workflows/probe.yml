@@ -10,13 +10,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sw_vers -productVersion
-          if clang -w probe.m -framework AppKit -framework CoreGraphics -o t > "$RUNNER_TEMP/cc.txt" 2>&1; then
-              echo "build ok"
-          else
-              rc=$?
-              echo "build failed rc=$rc"
-              grep -o '^probe\.m:[0-9]*' "$RUNNER_TEMP/cc.txt" | head
-              exit 1
-          fi
-          rc=0; ./t 2>/dev/null || rc=$?
-          echo "main rc=$rc"
+          build() {
+              if clang -w "$1" -framework AppKit -framework CoreGraphics -framework Foundation -o t > "$RUNNER_TEMP/cc.txt" 2>&1; then
+                  echo "build ok $1"
+              else
+                  echo "build failed $1"
+                  grep -o "^$1:[0-9]*" "$RUNNER_TEMP/cc.txt" | head
+                  exit 1
+              fi
+          }
+          for f in coregraphics-pattern-drawing.c appkit-color-pattern-image.m; do
+              build "$f"
+              rc=0; ./t 2>/dev/null || rc=$?
+              echo "$f rc=$rc"
+          done
