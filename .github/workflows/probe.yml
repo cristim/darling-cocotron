@@ -5,17 +5,17 @@ on:
 jobs:
   probe:
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: |
           sw_vers -productVersion
-          if clang -w -fobjc-arc test.m -framework Foundation -framework CoreText -o t > "$RUNNER_TEMP/cc.txt" 2>&1; then
+          if clang -w handler-test.m -framework CoreText -framework CoreFoundation -framework Foundation -o u > "$RUNNER_TEMP/cc.txt" 2>&1; then
               echo "build ok"
           else
-              rc=$?
-              echo "build failed rc=$rc"
-              grep -o '^test\.m:[0-9]*' "$RUNNER_TEMP/cc.txt" | head
+              echo "build failed"
+              grep -o '^handler-test\.m:[0-9]*' "$RUNNER_TEMP/cc.txt" | head
               exit 1
           fi
-          bash run.sh
+          perl -e 'alarm 200; exec @ARGV' ./u 2>/dev/null
+          echo "test rc=$?"
