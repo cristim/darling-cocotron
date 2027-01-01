@@ -105,169 +105,44 @@ static void fill(const char *name, CGPatternRef p, CGSize phase) {
 #define Z CGSizeZero
 #define CELL(xs, ys) make(NULL, cell, CGRectMake(0, 0, 4, 4), ID, xs, ys, true)
 
-static int released;
-static void release(void *info) { released++; }
-
-static void steps(const char *name, CGFloat xs, CGFloat ys) {
-    char label[64];
-    fill(name, CELL(xs, ys), Z);
-    snprintf(label, sizeof(label), "%s-phase-2-1", name);
-    fill(label, CELL(xs, ys), CGSizeMake(2, 1));
-    snprintf(label, sizeof(label), "%s-phase-minus-2-1", name);
-    fill(label, CELL(xs, ys), CGSizeMake(-2, -1));
-}
-
-static void alone(const char *which) {
-    CGFloat xs = 4, ys = 4, bad = strncmp(which, "nan", 3) == 0 ? NAN : strncmp(which, "inf", 3) == 0 ? INFINITY : 0;
-    if (strstr(which, "-x") || strstr(which, "-both")) xs = bad;
-    if (strstr(which, "-y") || strstr(which, "-both")) ys = bad;
-    CGPatternRef p = CELL(xs, ys);
-    printf("%s created=%d\n", which, p != NULL);
-    fflush(stdout);
-    if (p == NULL)
-        return;
+static void area(const char *name, CGPatternRef p, CGRect where) {
     CGContextRef c = begin();
-    CGContextSetRGBFillColor(c, 0, 1, 0, 1);
     setPattern(c, p);
-    CGContextFillRect(c, CGRectMake(0, 0, N, N));
-    end(c, which);
+    CGContextFillRect(c, where);
+    end(c, name);
 }
 
-int main(int argc, char **argv) {
+int main(void) {
     @autoreleasepool {
         alarm(40);
         rgb = CGColorSpaceCreateDeviceRGB();
-        if (argc > 1) {
-            alone(argv[1]);
-            return 0;
-        }
-        steps("step-4096", 4096, 4096);
-        steps("step-32768", 32768, 32768);
-        steps("step-4194304", 4194304, 4194304);
-        steps("step-wide-x", 4194304, 4);
-        steps("step-wide-y", 4, 4194304);
-        steps("step-max", CGFLOAT_MAX, CGFLOAT_MAX);
-
-        fill("large-cell", make(NULL, stripes, CGRectMake(0, 0, 3000, 4), ID, 3000, 4, true), CGSizeMake(-2992, 0));
-        fill("large-cell-matrix-2", make(NULL, stripes, CGRectMake(0, 0, 3000, 4),
-             CGAffineTransformMakeScale(2, 2), 3000, 4, true), CGSizeMake(-5984, 0));
-
-        CGFloat at30 = 30, at62 = 62, at98 = 98, six = 6;
-        calls = 0;
-        fill("overlap-32-step-1", make(&at30, mark, CGRectMake(0, 0, 32, 4), ID, 1, 4, true), Z);
-        printf("overlap-32-step-1 calls>100=%d\n", calls > 100);
-        fill("overlap-64-step-1", make(&at62, mark, CGRectMake(0, 0, 64, 4), ID, 1, 4, true), Z);
-        fill("overlap-100x100-step-1", make(&at98, corner, CGRectMake(0, 0, 100, 100), ID, 1, 1, true), Z);
-
-        fill("same-bounds-outside", make(&six, corner, CGRectMake(0, 0, 4, 4), ID, 4, 4, true), Z);
-        fill("big-bounds-outside", make(&six, corner, CGRectMake(0, 0, 5, 5), ID, 4, 4, true), Z);
-        fill("big-bounds-two", make(NULL, two, CGRectMake(0, 0, 8, 8), ID, 4, 4, true), Z);
-        fill("x-small-y-same-two", make(NULL, two, CGRectMake(0, 0, 2, 4), ID, 4, 4, true), Z);
-        fill("x-same-y-small-two", make(NULL, two, CGRectMake(0, 0, 4, 2), ID, 4, 4, true), Z);
-        fill("small-bounds-far", make(&six, corner, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), Z);
-
-        fill("rotate-45", make(NULL, cell, CGRectMake(0, 0, 4, 4), CGAffineTransformMakeRotation(M_PI_4), 4, 4, true), Z);
-        fill("step-fraction-2.5", make(NULL, dot, CGRectMake(0, 0, 1, 1), ID, 2.5, 2.5, true), Z);
-        fill("step-fraction-3.5", CELL(3.5, 3.5), Z);
-
-        CGColorSpaceRef based = CGColorSpaceCreatePattern(rgb), plain = CGColorSpaceCreatePattern(NULL);
-        CGFloat comps[4] = {0, 1, 0, 1}, one = 1;
-        CGPatternRef p = CELL(4, 4);
+        const CGRect bitmap = CGRectMake(0, 0, N, N), wide = CGRectMake(-64, -64, 128, 128);
+        CGFloat at5 = 5, at20 = 20, at30 = 30, at1500 = 1500, minus = -1;
+#define ROW(x, w) make(&x, mark, CGRectMake(0, 0, w, 4), ID, 1, 4, true)
+        area("overlap-mark-5", ROW(at5, 32), bitmap);
+        area("overlap-mark-5-wide-fill", ROW(at5, 32), wide);
+        area("overlap-mark-20-wide-fill", ROW(at20, 32), wide);
+        area("overlap-mark-30-wide-fill", ROW(at30, 32), wide);
+        area("overlap-mark-1500-wide-fill", ROW(at1500, 2000), CGRectMake(-4096, 0, 8192, 8));
+        area("before-origin", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), bitmap);
+        area("before-origin-wide-fill", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), wide);
+        area("before-origin-huge-step", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4096, 4096, true), wide);
+        fill("before-origin-huge-step-phase-2", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4096, 4096, true),
+             CGSizeMake(2, 2));
+        fill("two-huge-step-phase-2", make(NULL, two, CGRectMake(0, 0, 2, 2), ID, 4096, 4096, true), CGSizeMake(2, 2));
+        fill("step-2.5-matrix-2", make(NULL, dot, CGRectMake(0, 0, 1, 1), CGAffineTransformMakeScale(2, 2), 2.5, 2.5,
+             true), Z);
+        fill("step-huge-matrix-2", make(NULL, cell, CGRectMake(0, 0, 4, 4), CGAffineTransformMakeScale(2, 2), 4096,
+             4096, true), Z);
+        CGFloat one = 1;
+        CGColorSpaceRef plain = CGColorSpaceCreatePattern(NULL);
+        CGPatternRef stencil = make(NULL, stripes, CGRectMake(0, 0, 4, 4), ID, 4, 4, false);
         CGContextRef c = begin();
-        CGContextSetRGBFillColor(c, 0, 1, 0, 1);
-        CGContextSetFillColorSpace(c, based);
-        CGContextFillRect(c, CGRectMake(0, 0, N, N));
-        end(c, "based-space-no-pattern");
-        c = begin();
-        CGContextSetFillColorSpace(c, based);
-        CGContextSetFillPattern(c, p, comps);
-        CGContextFillRect(c, CGRectMake(0, 0, N, N));
-        end(c, "colored-pattern-in-based-space");
-        CGColorRef color = CGColorCreateWithPattern(based, p, comps);
-        printf("colored-in-based-color created=%d\n", color != NULL);
-        if (color != NULL) {
-            c = begin();
-            CGContextSetFillColorWithColor(c, color);
-            CGContextFillRect(c, CGRectMake(0, 0, N, N));
-            end(c, "colored-in-based-color");
-            CGColorRelease(color);
-        }
-        CGPatternRef stencil = make(NULL, dot, CGRectMake(0, 0, 4, 4), ID, 4, 4, false);
-        c = begin();
         CGContextSetRGBFillColor(c, 0, 1, 0, 1);
         CGContextSetFillColorSpace(c, plain);
         CGContextSetFillPattern(c, stencil, &one);
-        CGContextFillRect(c, CGRectMake(0, 0, N, N));
-        end(c, "uncolored-pattern-in-plain-space");
-        CGPatternRelease(stencil);
-        CGPatternRelease(p);
-
-        @autoreleasepool {
-            CGPatternCallbacks cb = {0, cell, release};
-            CGPatternRef q = CGPatternCreate(NULL, CGRectMake(0, 0, 4, 4), ID, 4, 4,
-                                             kCGPatternTilingConstantSpacing, true, &cb);
-            CGColorRef k = CGColorCreateWithPattern(plain, q, &one);
-            c = begin();
-            CGContextSetFillColorWithColor(c, k);
-            CGContextFillRect(c, CGRectMake(0, 0, N, N));
-            CGContextSetFillPattern(c, q, &one);
-            CGContextFillRect(c, CGRectMake(0, 0, N, N));
-            CGPatternRelease(q);
-            CGColorRelease(k);
-            printf("released-while-in-context=%d\n", released);
-            CGContextRelease(c);
-        }
-        printf("released-after=%d\n", released);
-
-        // a layer
-        c = begin();
-        CGLayerRef layer = CGLayerCreateWithContext(c, CGSizeMake(6, 6), NULL);
-        CGContextRef inside = CGLayerGetContext(layer);
-        setPattern(inside, CELL(4, 4));
-        CGContextFillRect(inside, CGRectMake(0, 0, 6, 6));
-        CGContextDrawLayerAtPoint(c, CGPointMake(1, 1), layer);
-        CGLayerRelease(layer);
-        end(c, "layer-6-at-1-1");
-
-        // a bitmap of 8x8 pixels that is 4x4 points
-        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL pixelsWide: N pixelsHigh: N
-                bitsPerSample: 8 samplesPerPixel: 4 hasAlpha: YES isPlanar: NO
-                colorSpaceName: NSDeviceRGBColorSpace bytesPerRow: N * 4 bitsPerPixel: 32];
-        [rep setSize: NSMakeSize(4, 4)];
-        memset([rep bitmapData], 0, N * N * 4);
-        NSGraphicsContext *g = [NSGraphicsContext graphicsContextWithBitmapImageRep: rep];
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext setCurrentContext: g];
-        setPattern([g CGContext], CELL(4, 4));
-        CGContextFillRect([g CGContext], CGRectMake(0, 0, 4, 4));
-        [g flushGraphics];
-        [NSGraphicsContext restoreGraphicsState];
-        show("rep-scale-2", [rep bitmapData], N, N);
-
-        // NSColor with a 2x2 image, in that bitmap and in a plain context
-        static const unsigned char d[16] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
-        CFDataRef data = CFDataCreate(NULL, d, 16);
-        CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
-        CGImageRef image = CGImageCreate(2, 2, 8, 32, 8, rgb, kCGImageAlphaPremultipliedLast, provider, NULL, false,
-                                         kCGRenderingIntentDefault);
-        NSImage *img = [[NSImage alloc] initWithCGImage: image size: NSMakeSize(2, 2)];
-        memset([rep bitmapData], 0, N * N * 4);
-        g = [NSGraphicsContext graphicsContextWithBitmapImageRep: rep];
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext setCurrentContext: g];
-        [[NSColor colorWithPatternImage: img] setFill];
-        CGContextFillRect([g CGContext], CGRectMake(0, 0, 4, 4));
-        [g flushGraphics];
-        [NSGraphicsContext restoreGraphicsState];
-        show("ns-rep-scale-2", [rep bitmapData], N, N);
-
-        c = begin();
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext setCurrentContext: [NSGraphicsContext graphicsContextWithCGContext: c flipped: NO]];
-        [[NSColor colorWithPatternImage: img] set];
-        NSRectFill(NSMakeRect(0, 0, N, N));
-        [NSGraphicsContext restoreGraphicsState];
-        end(c, "ns-rectfill");
+        CGContextFillRect(c, bitmap);
+        end(c, "uncolored-in-plain-space-own-colors");
     }
     return 0;
 }
