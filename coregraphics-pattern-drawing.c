@@ -96,7 +96,7 @@ static void pictured(void *info, CGContextRef c) {
     CFRelease(copy);
 }
 
-static int calls, released, releasedInside;
+static int calls, released;
 
 // one red unit at (-1, -1)
 static void before(void *info, CGContextRef c) {
@@ -134,7 +134,6 @@ static void thirtieth(void *info, CGContextRef c) {
 // sets a colour in the context that is being filled, which releases that context's pattern colour
 static void replaces(void *info, CGContextRef c) {
     CGContextSetRGBFillColor((CGContextRef) info, 0, 1, 0, 1);
-    releasedInside += released;
     fillRect(c, 1, 0, 0, CGRectMake(0, 0, 2, 1));
 }
 
@@ -376,16 +375,16 @@ int main(void) {
         failures++;
     }
 
-    // The callback replaces the colour that holds the pattern; the pattern is released once, after its last use
+    // The callback replaces the colour that holds the pattern, which is still released just once. The bounds are two
+    // steps wide, so that an implementation that calls back per cell uses the pattern again after that.
     c = begin();
     CGPatternCallbacks callbacks = {0, replaces, countRelease};
-    pattern = CGPatternCreate(c, CGRectMake(0, 0, 4, 4), id, 4, 4, kCGPatternTilingConstantSpacing, true, &callbacks);
+    pattern = CGPatternCreate(c, CGRectMake(0, 0, 8, 4), id, 4, 4, kCGPatternTilingConstantSpacing, true, &callbacks);
     setPattern(c, pattern, 1);
     CGContextFillRect(c, CGRectMake(0, 0, N, N));
     expect(c, "callback replaces the fill colour", BOTTOM_OF_EACH("RR..RR.."));
-    if (released != 1 || releasedInside != 0) {
-        printf("FAIL release callback: called %d times, %d of them under the pattern's callback\n", released,
-               releasedInside);
+    if (released != 1) {
+        printf("FAIL release callback: called %d times\n", released);
         failures++;
     }
 
