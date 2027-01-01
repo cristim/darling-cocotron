@@ -19,3 +19,14 @@ jobs:
               exit 1
           fi
           ./t 2>/dev/null
+          mkdir -p fix scratch
+          cp a.ttf fix/DarlingVerticalTest.ttf
+          if clang -w names-test.m -framework CoreText -framework CoreGraphics -framework Foundation -o u > "$RUNNER_TEMP/cc2.txt" 2>&1; then
+              echo "test build ok"
+          else
+              echo "test build failed"
+              grep -o '^names-test\.m:[0-9]*' "$RUNNER_TEMP/cc2.txt" | head
+              exit 1
+          fi
+          ./u "$PWD/fix" "$PWD/scratch" 2>/dev/null
+          echo "test rc=$?"
