@@ -10,5 +10,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sw_vers -productVersion
-          clang -Wall test.c -framework CoreFoundation -framework CoreGraphics -framework ColorSync -o t
-          ./t
+          if clang -w test.c -framework CoreFoundation -framework CoreGraphics -framework ColorSync -o t > "$RUNNER_TEMP/cc.txt" 2>&1; then
+              echo "build ok"
+          else
+              rc=$?
+              echo "build failed rc=$rc"
+              grep -o '^test\.c:[0-9]*' "$RUNNER_TEMP/cc.txt" | head
+              exit 1
+          fi
+          ./t 2>/dev/null
