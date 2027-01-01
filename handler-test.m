@@ -51,7 +51,8 @@ static BOOL run(NSArray *input, NSSet *mandatory, int refuse) {
             early = dispatch_semaphore_wait(returned, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0;
         otherThread &= !pthread_equal(pthread_self(), caller) && !pthread_main_np();
         [seen addObject: [NSNumber numberWithInt: state]];
-        [got addObject: progress != NULL ? (id) progress : (id) [NSNull null]];
+        // a copy: macOS goes on changing the dictionary it passed
+        [got addObject: [NSDictionary dictionaryWithDictionary: (NSDictionary *) progress]];
         if (state == kCTFontDescriptorMatchingDidFinish)
             dispatch_semaphore_signal(done);
         return (int) state != refuse;
