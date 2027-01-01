@@ -5,6 +5,21 @@
 #include <pthread.h>
 
 static NSArray *keyNames, *keys;
+static CFSetRef mandatory;
+
+static NSArray *names(NSArray *descriptors) {
+    NSMutableArray *result = [NSMutableArray array];
+    for (id d in descriptors)
+        [result addObject: CFBridgingRelease(CTFontDescriptorCopyAttribute((__bridge CTFontDescriptorRef) d, kCTFontNameAttribute)) ?: @"?"];
+    return result;
+}
+
+static NSArray *reference(NSArray *input) {
+    NSMutableArray *all = [NSMutableArray array];
+    for (id d in input)
+        [all addObjectsFromArray: CFBridgingRelease(CTFontDescriptorCreateMatchingFontDescriptors((__bridge CTFontDescriptorRef) d, mandatory)) ?: @[]];
+    return all;
+}
 static pthread_t caller;
 
 static CTFontDescriptorRef named(CFStringRef attribute, NSString *value) {
@@ -40,7 +55,17 @@ static void describe(NSDictionary *info, NSArray *input) {
         } else
             printf("other");
     }
-    if (known != info.count) printf(" unknownKeys %lu", (unsigned long) (info.count - known));
+    for (id key in info) {
+        if ([keys containsObject: key]) continue;
+        id value = info[key];
+        printf(" unknownKey(length %lu number %d %g array %d)", (unsigned long) [key length], [value isKindOfClass: [NSNumber class]],
+               [value isKindOfClass: [NSNumber class]] ? [value doubleValue] : -1, [value isKindOfClass: [NSArray class]]);
+    }
+    NSArray *result = info[keys[2]];
+    if (result) {
+        id source = info[keys[0]];
+        printf(" namesAsCreateMatching=%d", [names(result) isEqualToArray: names(reference(source ? @[source] : input))]);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -56,6 +81,8 @@ int main(int argc, char **argv) {
         NSString *kind = @(argv[1]), *mode = argc > 3 ? @(argv[3]) : @"";
         int refuse = argc > 2 ? atoi(argv[2]) : -1;
         if ([kind isEqualToString: @"constants"]) {
+            printf("source value is CTFontDescriptorMatchingSourceDescriptor %d\n",
+                   [keys[0] isEqualToString: @"CTFontDescriptorMatchingSourceDescriptor"]);
             for (NSUInteger i = 0; i < keys.count; i++)
                 printf("%s value is guess %d\n", [keyNames[i] UTF8String],
                        [keys[i] isEqualToString: [@"CTFontDescriptorMatching" stringByAppendingString: keyNames[i]]]);
@@ -78,11 +105,14 @@ int main(int argc, char **argv) {
                                  @"yesyes": @[yes, yes2], @"nono": @[no, no2], @"family": @[family], @"empty": @[],
                                  @"twice": @[yes, yes], @"wrongfamily": @[wrongFamily]};
         NSArray *input = inputs[kind];
-        CFSetRef mandatory = NULL;
         if ([mode isEqualToString: @"mandName"])
             mandatory = (CFSetRef) CFBridgingRetain([NSSet setWithObject: (__bridge id) kCTFontNameAttribute]);
         if ([mode isEqualToString: @"mandFamily"])
             mandatory = (CFSetRef) CFBridgingRetain([NSSet setWithObject: (__bridge id) kCTFontFamilyNameAttribute]);
+        CFArrayRef plain = input.count ? CTFontDescriptorCreateMatchingFontDescriptors((__bridge CTFontDescriptorRef) input[0], NULL) : NULL;
+        CFArrayRef must = input.count ? CTFontDescriptorCreateMatchingFontDescriptors((__bridge CTFontDescriptorRef) input[0], mandatory) : NULL;
+        printf("CreateMatching of the first: NULL set %ld, given set %ld (-1 is NULL)\n", plain ? CFArrayGetCount(plain) : -1L,
+               must ? CFArrayGetCount(must) : -1L);
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         __block int count = 0, inside = 0, overlapped = 0;
         __block BOOL returned = NO;
