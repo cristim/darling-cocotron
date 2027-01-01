@@ -105,25 +105,51 @@ static void fill(const char *name, CGPatternRef p, CGSize phase) {
 #define Z CGSizeZero
 #define CELL(xs, ys) make(NULL, cell, CGRectMake(0, 0, 4, 4), ID, xs, ys, true)
 
-static void row(const char *name, CGFloat at, CGFloat width) {
-    unsigned char d[40 * 4];
-    memset(d, 0, sizeof(d));
-    CGContextRef c = CGBitmapContextCreate(d, 40, 1, 8, 160, rgb, kCGImageAlphaPremultipliedLast);
-    setPattern(c, make(&at, mark, CGRectMake(0, 0, width, 1), ID, 1, 1, true));
-    calls = 0;
-    CGContextFillRect(c, CGRectMake(0, 0, 40, 1));
-    show(name, d, 40, 1);
-    printf("%s-calls=%d\n", name, calls);
-    CGContextRelease(c);
+static CGContextRef outer;
+static void replaces(void *info, CGContextRef c) {
+    calls++;
+    CGContextSetRGBFillColor(outer, 0, 1, 0, 1);
+    rect(c, 1, 0, 0, CGRectMake(0, 0, 2, 1));
 }
+static int released;
+static void release(void *info) { released++; }
 
 int main(void) {
     @autoreleasepool {
         alarm(40);
         rgb = CGColorSpaceCreateDeviceRGB();
-        row("row-mark-30-bounds-32", 30, 32);
-        row("row-mark-20-bounds-64", 20, 64);
-        row("row-mark-30-bounds-2000", 30, 2000);
+        CGFloat minus = -1, one = 1;
+        fill("same-16-outside-phase-4", make(&minus, corner, CGRectMake(0, 0, 16, 16), ID, 16, 16, true),
+             CGSizeMake(4, 4));
+        fill("same-16-two-phase-4", make(NULL, two, CGRectMake(0, 0, 16, 16), ID, 16, 16, true), CGSizeMake(4, 4));
+
+        static const unsigned char d[16] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+        CFDataRef data = CFDataCreate(NULL, d, 16);
+        CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+        CGImageRef image = CGImageCreate(2, 2, 8, 32, 8, rgb, kCGImageAlphaPremultipliedLast, provider, NULL, false,
+                                         kCGRenderingIntentDefault);
+        CGContextRef c = begin();
+        calls = 0;
+        setPattern(c, CELL(4, 4));
+        CGContextDrawImage(c, CGRectMake(0, 0, 8, 8), image);
+        printf("image-with-pattern-fill-calls=%d\n", calls);
+        end(c, "image-with-pattern-fill");
+
+        CGColorSpaceRef plain = CGColorSpaceCreatePattern(NULL);
+        CGPatternCallbacks cb = {0, replaces, release};
+        CGPatternRef q = CGPatternCreate(NULL, CGRectMake(0, 0, 4, 4), ID, 4, 4, kCGPatternTilingConstantSpacing,
+                                         true, &cb);
+        outer = c = begin();
+        CGContextSetFillColorSpace(c, plain);
+        CGContextSetFillPattern(c, q, &one);
+        CGPatternRelease(q);
+        calls = 0;
+        CGContextFillRect(c, CGRectMake(0, 0, N, N));
+        printf("replacing-callback-calls>0=%d released=%d\n", calls > 0, released);
+        show("replacing-callback", px, N, N);
+        CGContextFillRect(c, CGRectMake(0, 0, 4, 4));
+        printf("replacing-callback-released=%d\n", released);
+        end(c, "replacing-callback-next-fill");
     }
     return 0;
 }
