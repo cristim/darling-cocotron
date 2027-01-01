@@ -135,67 +135,51 @@ static void tiled(const char *name, CGFloat scale, CGRect rect) {
     end(c, name);
 }
 
+static void straddle(void *info, CGContextRef c) {
+    CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+    CGContextFillRect(c, CGRectMake(1, 1, 2, 2));
+}
+static void two(void *info, CGContextRef c) {
+    everywhere(info, c);
+    CGContextSetRGBFillColor(c, 0, 0, 1, 1);
+    CGContextFillRect(c, CGRectMake(0, 0, 1, 1));
+}
+static void nocolor(void *info, CGContextRef c) {
+    CGContextFillRect(c, CGRectMake(0, 0, 2, 1));
+}
+static void stencilStroke(void *info, CGContextRef c) {
+    CGContextStrokeRect(c, CGRectMake(0.5, 0.5, 2, 2));
+}
+
 int main(void) {
     @autoreleasepool {
         rgb = CGColorSpaceCreateDeviceRGB();
-        fill("plain", CELL(ID, 4, 4), ID, Z, 1);
-        fill("ctm-translate-1-2", CELL(ID, 4, 4), T(1, 2), Z, 1);
-        fill("ctm-scale-2", CELL(ID, 4, 4), S(2, 2), Z, 1);
-        fill("step-6-5", CELL(ID, 6, 5), ID, Z, 1);
-        fill("step-3-3", CELL(ID, 3, 3), ID, Z, 1);
-        fill("step-neg", CELL(ID, -6, -5), ID, Z, 1);
-        fill("matrix-scale-2", CELL(S(2, 2), 4, 4), ID, Z, 1);
-        fill("matrix-translate-1-2", CELL(T(1, 2), 4, 4), ID, Z, 1);
-        fill("matrix-flip-y", CELL(S(1, -1), 4, 4), ID, Z, 1);
-        fill("matrix-rotate-90", CELL(CGAffineTransformMake(0, 1, -1, 0, 0, 0), 4, 4), ID, Z, 1);
-        fill("phase-1-2", CELL(ID, 4, 4), ID, CGSizeMake(1, 2), 1);
-        fill("phase-1-2-ctm-scale-2", CELL(ID, 4, 4), S(2, 2), CGSizeMake(1, 2), 1);
-        fill("phase-1-0-matrix-scale-2", CELL(S(2, 2), 4, 4), ID, CGSizeMake(1, 0), 1);
-        fill("bounds-origin-2-2", make(cell, CGRectMake(2, 2, 4, 4), ID, 4, 4, true), ID, Z, 1);
-        fill("bounds-clip", make(everywhere, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), ID, Z, 1);
-        fill("alpha-half", CELL(ID, 4, 4), ID, Z, 0.5);
-        uncolored("uncolored", stencil);
-        uncolored("uncolored-sets-red", stencilColored);
-        fill("image-cell", make(pictured, CGRectMake(0, 0, 2, 2), ID, 2, 2, true), ID, Z, 1);
-        fill("image-cell-matrix-2", make(pictured, CGRectMake(0, 0, 2, 2), S(2, 2), 2, 2, true), ID, Z, 1);
-        fill("image-cell-ctm-2", make(pictured, CGRectMake(0, 0, 2, 2), ID, 2, 2, true), S(2, 2), Z, 1);
+        fill("clip-straddle", make(straddle, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), ID, Z, 1);
+        fill("clip-two", make(two, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), ID, Z, 1);
+        fill("clip-two-same-step", make(two, CGRectMake(0, 0, 4, 4), ID, 4, 4, true), ID, Z, 1);
+        fill("no-color", make(nocolor, CGRectMake(0, 0, 4, 4), ID, 4, 4, true), ID, Z, 1);
+        uncolored("uncolored-stroke", stencilStroke);
 
         CGContextRef c = begin();
-        setPattern(c, CELL(ID, 4, 4), 1);
-        CGContextSaveGState(c);
-        CGContextSetRGBFillColor(c, 1, 1, 1, 1);
-        CGContextRestoreGState(c);
-        CGContextFillRect(c, CGRectMake(0, 0, 4, 4));
-        end(c, "restored");
-
-        c = begin();
-        CGColorSpaceRef s = CGColorSpaceCreatePattern(NULL);
-        CGContextSetStrokeColorSpace(c, s);
-        CGPatternRef p = CELL(ID, 4, 4);
-        CGFloat one = 1;
-        CGContextSetStrokePattern(c, p, &one);
-        CGContextSetLineWidth(c, 4);
-        CGContextStrokeRect(c, CGRectMake(2, 2, 4, 4));
-        end(c, "stroke");
-
-        c = begin();
-        CGColorRef color = CGColorCreateWithPattern(s, p, &one);
-        CGContextSetFillColorWithColor(c, color);
+        CGContextSetRGBFillColor(c, 0, 1, 0, 1);
+        setPattern(c, make(nocolor, CGRectMake(0, 0, 4, 4), ID, 4, 4, true), 1);
         CGContextFillRect(c, CGRectMake(0, 0, N, N));
-        CGColorRelease(color);
-        CGPatternRelease(p);
+        end(c, "no-color-after-green");
+
+        c = begin();
+        CGContextSetAlpha(c, 0.5);
+        setPattern(c, CELL(ID, 4, 4), 0.5);
+        CGContextFillRect(c, CGRectMake(0, 0, N, N));
+        end(c, "alpha-half-twice");
+
+        c = begin();
+        CGContextSetRGBFillColor(c, 1, 1, 1, 1);
+        CGContextFillRect(c, CGRectMake(0, 0, N, N));
+        CGColorSpaceRef s = CGColorSpaceCreatePattern(NULL);
+        CGContextSetFillColorSpace(c, s);
+        CGContextFillRect(c, CGRectMake(0, 0, 4, 4));
         CGColorSpaceRelease(s);
-        end(c, "with-color");
-
-        tiled("tiled", 1, CGRectMake(1, 0, 2, 2));
-        tiled("tiled-4", 1, CGRectMake(0, 0, 4, 4));
-        tiled("tiled-ctm-2", 2, CGRectMake(0, 0, 2, 2));
-
-        nsfill("ns-plain", ID, NO, NSZeroPoint);
-        nsfill("ns-flipped", CGAffineTransformMake(1, 0, 0, -1, 0, N), YES, NSZeroPoint);
-        nsfill("ns-translate-1-1", T(1, 1), NO, NSZeroPoint);
-        nsfill("ns-scale-2", S(2, 2), NO, NSZeroPoint);
-        nsfill("ns-phase-1-1", ID, NO, NSMakePoint(1, 1));
+        end(c, "space-without-pattern");
     }
     return 0;
 }
