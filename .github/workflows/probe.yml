@@ -10,5 +10,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sw_vers -productVersion
-          clang -Wall probe.c -framework CoreFoundation -framework CoreGraphics -framework ColorSync -o probe
-          ./probe
+          clang -Wall test.c -framework CoreFoundation -framework CoreGraphics -framework ColorSync -o t
+          ./t
