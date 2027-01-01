@@ -1,0 +1,14 @@
+name: probe
+on:
+  push:
+    branches: [ci-proof/colorsync-space]
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers -productVersion
+          clang -Wall probe.c -framework CoreFoundation -framework CoreGraphics -framework ColorSync -o probe
+          ./probe
