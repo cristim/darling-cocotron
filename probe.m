@@ -105,44 +105,25 @@ static void fill(const char *name, CGPatternRef p, CGSize phase) {
 #define Z CGSizeZero
 #define CELL(xs, ys) make(NULL, cell, CGRectMake(0, 0, 4, 4), ID, xs, ys, true)
 
-static void area(const char *name, CGPatternRef p, CGRect where) {
-    CGContextRef c = begin();
-    setPattern(c, p);
-    CGContextFillRect(c, where);
-    end(c, name);
+static void row(const char *name, CGFloat at, CGFloat width) {
+    unsigned char d[40 * 4];
+    memset(d, 0, sizeof(d));
+    CGContextRef c = CGBitmapContextCreate(d, 40, 1, 8, 160, rgb, kCGImageAlphaPremultipliedLast);
+    setPattern(c, make(&at, mark, CGRectMake(0, 0, width, 1), ID, 1, 1, true));
+    calls = 0;
+    CGContextFillRect(c, CGRectMake(0, 0, 40, 1));
+    show(name, d, 40, 1);
+    printf("%s-calls=%d\n", name, calls);
+    CGContextRelease(c);
 }
 
 int main(void) {
     @autoreleasepool {
         alarm(40);
         rgb = CGColorSpaceCreateDeviceRGB();
-        const CGRect bitmap = CGRectMake(0, 0, N, N), wide = CGRectMake(-64, -64, 128, 128);
-        CGFloat at5 = 5, at20 = 20, at30 = 30, at1500 = 1500, minus = -1;
-#define ROW(x, w) make(&x, mark, CGRectMake(0, 0, w, 4), ID, 1, 4, true)
-        area("overlap-mark-5", ROW(at5, 32), bitmap);
-        area("overlap-mark-5-wide-fill", ROW(at5, 32), wide);
-        area("overlap-mark-20-wide-fill", ROW(at20, 32), wide);
-        area("overlap-mark-30-wide-fill", ROW(at30, 32), wide);
-        area("overlap-mark-1500-wide-fill", ROW(at1500, 2000), CGRectMake(-4096, 0, 8192, 8));
-        area("before-origin", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), bitmap);
-        area("before-origin-wide-fill", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4, 4, true), wide);
-        area("before-origin-huge-step", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4096, 4096, true), wide);
-        fill("before-origin-huge-step-phase-2", make(&minus, corner, CGRectMake(0, 0, 2, 2), ID, 4096, 4096, true),
-             CGSizeMake(2, 2));
-        fill("two-huge-step-phase-2", make(NULL, two, CGRectMake(0, 0, 2, 2), ID, 4096, 4096, true), CGSizeMake(2, 2));
-        fill("step-2.5-matrix-2", make(NULL, dot, CGRectMake(0, 0, 1, 1), CGAffineTransformMakeScale(2, 2), 2.5, 2.5,
-             true), Z);
-        fill("step-huge-matrix-2", make(NULL, cell, CGRectMake(0, 0, 4, 4), CGAffineTransformMakeScale(2, 2), 4096,
-             4096, true), Z);
-        CGFloat one = 1;
-        CGColorSpaceRef plain = CGColorSpaceCreatePattern(NULL);
-        CGPatternRef stencil = make(NULL, stripes, CGRectMake(0, 0, 4, 4), ID, 4, 4, false);
-        CGContextRef c = begin();
-        CGContextSetRGBFillColor(c, 0, 1, 0, 1);
-        CGContextSetFillColorSpace(c, plain);
-        CGContextSetFillPattern(c, stencil, &one);
-        CGContextFillRect(c, bitmap);
-        end(c, "uncolored-in-plain-space-own-colors");
+        row("row-mark-30-bounds-32", 30, 32);
+        row("row-mark-20-bounds-64", 20, 64);
+        row("row-mark-30-bounds-2000", 30, 2000);
     }
     return 0;
 }
